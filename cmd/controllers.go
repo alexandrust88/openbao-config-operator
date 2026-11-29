@@ -119,6 +119,7 @@ var kindControllers = []kindController{
 	{"secrets/RandomSecret", secretscontroller.SetupRandomSecret, false},
 	{"secrets/SSHCA", secretscontroller.SetupSSHCA, false},
 	{"secrets/SSHRole", secretscontroller.SetupSSHRole, true},
+	{"secrets/SSHZeroAddressConfig", secretscontroller.SetupSSHZeroAddressConfig, false},
 	{"secrets/TOTPKey", secretscontroller.SetupTOTPKey, false},
 	{"secrets/TransitCacheConfig", secretscontroller.SetupTransitCacheConfig, false},
 	{"secrets/TransitKey", secretscontroller.SetupTransitKey, false},

@@ -104,6 +104,7 @@
 - {"group":"secrets.obco.dev","plural":"randomsecrets","scope":"Namespaced"}
 - {"group":"secrets.obco.dev","plural":"sshcas","scope":"Namespaced"}
 - {"group":"secrets.obco.dev","plural":"sshroles","scope":"Namespaced"}
+- {"group":"secrets.obco.dev","plural":"sshzeroaddressconfigs","scope":"Namespaced"}
 - {"group":"secrets.obco.dev","plural":"terraformcloudsecretsconfigs","scope":"Namespaced","plugin":true}
 - {"group":"secrets.obco.dev","plural":"terraformcloudsecretsroles","scope":"Namespaced","plugin":true}
 - {"group":"secrets.obco.dev","plural":"totpkeys","scope":"Namespaced"}

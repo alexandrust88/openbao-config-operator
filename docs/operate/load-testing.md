@@ -134,7 +134,7 @@ applied for `refs`, 5.8 s and 9.1 s for `members`.
 ### Resources
 
 The idle manager used about 4,400 goroutines with 68 controllers running, each with its workers,
-informers and queues; a default install starts 74 controllers, one per built-in kind. The count
+informers and queues; a default install starts 75 controllers, one per built-in kind. The count
 stayed flat through every scenario and after deletion, so nothing leaks. RSS was about 55 MiB idle, 125 to 160 MiB with 1,000 objects and 232 MiB with 5,000. CPU peaked at
 70 % of one core during the mixed N=1000 ramp; in steady state it was 7.5 % at N=1000 and 31 % at
 N=5000 with the 1 minute interval (81 drift checks/s).
@@ -249,7 +249,7 @@ A 10x5x10 tree (1,150 objects, 660 mounts) on the same host:
 - `--max-concurrent-reconciles` (default 4 per kind) and `--max-concurrent-reconciles-high-volume`
   (default 8, for kinds with many objects such as `ACLPolicy`, roles, entities and groups): creates
   scale with workers per kind until OpenBao or the Kubernetes API slows down. Raise them for a few
-  kinds with thousands of objects. Every worker is a goroutine on each of the 74 built-in
+  kinds with thousands of objects. Every worker is a goroutine on each of the 75 built-in
   controllers, so do not raise them for everything.
 - `--drift-interval-critical` and `--drift-interval-standard`: the steady OpenBao read rate is N
   divided by the interval, for example 5,000 objects at 10 minutes is 8.3 reads/s. Repair of

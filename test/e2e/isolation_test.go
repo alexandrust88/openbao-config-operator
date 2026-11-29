@@ -204,7 +204,7 @@ var _ = Describe("tenant isolation", Ordered, func() {
 		expectConnectionRefused("borrowed-sa", corev1alpha1.ReasonAuthenticationFailed)
 		Expect(conditionField(tenantBNamespace, connectionResource, "borrowed-sa", commonv1alpha1.ConditionReady,
 			"message")).To(ContainSubstring("serviceaccount " + tenantBNamespace + "/obco-a"))
-		mustRunStdin(borrowedServiceAccountPolicy, "kubectl", "create", "-f", "-")
+		mustRunStdin(borrowedServiceAccountPolicy, "create", "-f", "-")
 		expectRefused(policyResource, "via-borrowed-sa", commonv1alpha1.ReasonConnectionNotReady)
 
 		By("tenant-b's own ServiceAccount on tenant-a's OpenBao namespace and role")
@@ -287,8 +287,8 @@ func expectNotWritten(path string) {
 	}
 }
 
-func mustRunStdin(stdin, name string, args ...string) {
-	_, err := runStdin(stdin, name, args...)
+func mustRunStdin(stdin string, args ...string) {
+	_, err := runStdin(stdin, "kubectl", args...)
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 }
 

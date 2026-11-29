@@ -8,6 +8,8 @@ This page is for contributors working in a clone. It says what each check proves
 not. Run the narrowest check that proves a change first, then widen. Report the commands you ran
 and their results; a skipped test is not a pass.
 
+For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/crypto-lab.md).
+
 ## Canonical checks
 
 | Command | What it proves | Limits |
@@ -30,18 +32,42 @@ and their results; a skipped test is not a pass.
 | `make test-samples` | Every generated sample in `examples-generated/` passes server-side validation, CEL included, against envtest with the real CRDs | No OpenBao; not run by a CI workflow, but `make test-docs` (CI job `docs-examples`) dry-runs the same samples |
 | `bin/helm unittest charts/openbao-config-operator` | The chart's unit tests in `charts/openbao-config-operator/tests` pass: CRDs, deployment, RBAC, plugin kinds and resources render as asserted | Rendering only; no install. CI installs the helm-unittest plugin before this step; locally install it yourself |
 | `make test-namespaces` | Every built-in kind through each connection mode (root, child through `spec.openbaoNamespace`, connection based in a child, AppRole login inside a child) against one `bao server -dev` per mode and the manager built from `./cmd`; logins pointed outside their namespace are refused without a write, and the audit log shows where each object was written | Dev mode only; skips locally without `bao` (fails in CI) |
-| `make test-conformance` | Every built-in kind passes the no-write test (examples applied, a further drift pass writes nothing) and the default test (minimal spec, then each optional field set and removed) against `bao server -dev` and the manager built from `./cmd` | A pull request measures only the kinds it touches (`hack/ci/conformance-kinds.sh`); push to `main`, the weekly run and a manual run measure every kind. Kinds in `test/conformance/exceptions.yaml` are `n/a` for the named test |
-| `make test-livekit` | The live kit in `examples/live` renders with kustomize, every built-in kind has a minimal and a full example that sets every spec field, every rendered object passes server-side validation, and the root and child overlays reach `Ready` against `bao server -dev` | Logins are rewritten to AppRole; CRL URLs point at a controlled local HTTP fixture, and plugin checksums match locally built test binaries. Does not exercise Kubernetes auth; runs in pull request CI. Explicit prerequisite exceptions are not live passes |
-| `make test-e2e` | In a disposable kind cluster, installs the Helm chart and a three-node self-initialising OpenBao Raft cluster with TLS and PVCs; exercises Kubernetes authentication, configuration writes, drift repair, source Secret rotation, steady state and deletion; checks TLS rejection, active-Service routing, OpenBao pod replacement with retained PVC/data, and manager leader failover | Needs Docker, kubectl and Helm on the `PATH`; the Makefile downloads kind. This command runs the focused Go suite, including the two-tenant isolation test; the CI workflow also runs `test/livekit/kind.sh` across connection modes and the quickstart, tutorial and uninstall scripts (`hack/docs/`). A compiled suite is not evidence of a successful cluster run |
+| `make test-conformance` | Checks built-in kinds for no writes after a further drift pass and tests eligible top-level optional fields by setting and removing them against `bao server -dev` and the manager built from `./cmd` | A pull request measures only the kinds it touches (`hack/ci/conformance-kinds.sh`); push to `main`, the weekly run and a manual run measure every kind. Kinds in `test/conformance/exceptions.yaml` are `n/a` for the named test. Rejected mutations and fields without usable values are reported separately; this is not independent readback of every spec leaf |
+| `make test-livekit` | The live kit in `examples/live` renders with kustomize, built-in examples contain counted spec fields or documented omissions, every rendered object passes server-side validation, and the root and child overlays reach `Ready` against `bao server -dev` | Logins are rewritten to AppRole; CRL URLs point at a controlled local HTTP fixture, and plugin checksums match locally built test binaries. Does not exercise Kubernetes auth; runs in pull request CI. Explicit prerequisite exceptions are not live passes |
+| `make test-e2e` | In a disposable kind cluster, installs the Helm chart and a three-node self-initialising OpenBao Raft cluster with TLS and PVCs; exercises Kubernetes authentication, configuration writes, drift repair, source Secret rotation, steady state and deletion; verifies Orphan versus Delete in root and child namespaces, nested OpenBao namespace teardown, auth-mount removal and recovery, and Kubernetes namespace cleanup; checks TLS rejection, active-Service routing, OpenBao pod replacement with retained PVC/data, and manager leader failover | Needs Docker, kubectl and Helm on the `PATH`; the Makefile downloads kind. This command runs the focused Go suite, including the two-tenant isolation test; the CI workflow also runs `test/livekit/kind.sh` across connection modes and the quickstart, tutorial and uninstall scripts (`hack/docs/`). A compiled suite is not evidence of a successful cluster run |
 | `go test ./<package> -run '^$' -fuzz '^<FuzzTest>$' -fuzztime 1m` | The fuzz targets hold for generated input: OpenBao paths, login paths and namespaces (`internal/openbao`), JWT audience parsing (`internal/connection`), the ownership path, field comparison and write-only hashing (`internal/engine`), and import names (`internal/importer`) | Seed corpora run in `make test`; the weekly and on-demand fuzz workflow explores new inputs |
+
+## Lifecycle regression coverage
+
+Lifecycle checks run at three levels. Engine tests exercise the shared state machine with
+controlled failures; integration tests exercise kind-specific API behaviour against OpenBao;
+kind e2e tests exercise real Kubernetes finalizers, namespace garbage collection and the installed chart.
+
+| Lifecycle contract | Regression coverage |
+| --- | --- |
+| Create, conflict, adoption and duplicate ownership | Engine and integration tests; e2e confirms an orphan remains unchanged until explicitly adopted, in root and child OpenBao namespaces |
+| Orphan versus Delete | Engine and kind-specific integration tests; e2e reads remote policies after deleting their CRs in root and child namespaces |
+| Destructive deletion | E2e verifies a TransitKey remains while `DeleteGuarded`, then either deletes after annotation approval or remains after switching to Orphan |
+| Policy transitions | Engine tests cover Orphan to Delete and Manage to Observe to Manage, preserving ownership without extra writes |
+| Paused deletion | Engine tests verify resource-, Kubernetes namespace- and server-level pauses prevent remote calls until resumed |
+| Failed cleanup | Engine tests verify permission errors, outages and timeouts retain finalizers, then finish after recovery; another controller's finalizers remain untouched |
+| Missing parents | E2e removes auth and secrets mounts while dependent CRs remain; child cleanup succeeds, retained configuration recovers after parent recreation, and deleted secret values do not return |
+| OpenBao namespace deletion | E2e verifies nested namespaces block parent deletion, removal proceeds child-first, and contained data is lost even for Orphan children |
+| Kubernetes namespace deletion | E2e verifies guarded key material and orphaned remote objects survive while eligible Delete objects are removed through a surviving cluster connection |
+| Retry safety | Engine tests verify repeated reconciliation does not repeat completed remote deletion; e2e separately checks steady-state writes and failover |
+
+These shared lifecycle checks are not a claim that every CRD has every lifecycle permutation
+executed live. Some kinds only support Orphan or reset a singleton configuration; external-plugin
+kinds need their backend. The inventory below records those prerequisites. Conformance teardown
+is cleanup, not proof of remote deletion: it may remove stuck finalizers to dispose of its fixtures.
 
 ## Live CRD coverage
 
 `go test -tags integration ./test/livekit -run '^TestLiveInventory$' -count=1 -v`
 checks the rendered overlays that the default live run actually executes against the CRD catalogue.
-An example file alone does not count. `TestLiveInventory` currently classifies all 126 CRDs:
+An example file alone does not count. `TestLiveInventory` currently classifies all 127 CRDs:
 
-- 68 kinds must have an executable overlay scenario without a prerequisite exception.
+- 69 kinds must have an executable overlay scenario without a prerequisite exception.
 - Three kinds, `DatabaseConnection`, `DatabaseRole` and `DatabaseStaticRole`, need PostgreSQL, so only the kind
   e2e run (`test/livekit/kind.sh`, which starts PostgreSQL) applies their overlays.
 - Three built-in kinds use dedicated integration fixtures. `RabbitMQConfig` and `RabbitMQRole` have integration
@@ -71,6 +97,45 @@ TLS active-node Service. Its result artefacts retain test logs, JUnit results an
 CI rejects an empty or skipped focused e2e suite. The conformance workflow retains its matrix and
 logs and rejects a skipped matrix suite. Live evidence still requires the corresponding jobs to
 finish successfully; inventory, compilation and workflow linting cannot substitute for that run.
+
+## Spec-field evidence
+
+The field evidence ledger in `hack/coverage-evidence/spec-fields.csv` inventories every
+CRD spec leaf, including plugin-gated kinds. Run its gate with:
+
+```sh
+go test ./test/coverageevidence -count=1 -v
+```
+
+It runs in the ordinary CI test job and rejects missing or stale field entries and broken
+test references. Its classifications distinguish examples, readiness checks, independent
+remote readback, functional behaviour and admission checks. An `unknown` entry means the
+assertion has not been catalogued; it does not establish that the field is unimplemented.
+The ledger links test source, not successful executions. The corresponding live job must pass.
+
+Example presence is not a live field-coverage percentage. An adapter that omits a field
+from both its write and comparison can still report Ready. Independent tests must assert
+the expected OpenBao API value or demonstrate its effect, including relevant update,
+omission and deletion behaviour. Arbitrary maps and external backends also require
+explicitly bounded contracts; one example cannot prove every possible combination.
+
+The kind runtime-field regression uses server-generated IDs and mount accessors in root
+and child OpenBao namespaces. It checks identity aliases and memberships, OIDC assignments,
+MFA enforcement, access grants and role-scoped quotas through direct OpenBao reads. The
+identity integration suite additionally injects out-of-band changes and checks repair.
+These checks supplement full-field overlays; neither suite proves every CRD field or all
+identity-provider login flows.
+
+External-key tests configure OpenBao's built-in Transit provider. They check encryption and
+signing across provider and consumer keys, verify a PKI issuer's public key and issued
+certificate, and retain provider keys after deleting consumer resources. `PKIKey` creation,
+external key type and deletion are checked separately. Reuse through
+`intermediate/generate/existing` is not covered, so that operation is not claimed as working.
+This local provider does not establish compatibility with hardware-specific providers.
+
+Audit collector tests assert actual HTTP and TCP request/response delivery for root and child
+operations, device recovery and delivery stopping after deletion. Syslog transport remains
+outside those tests.
 
 ## Conformance timing
 

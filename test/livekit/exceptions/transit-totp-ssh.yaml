@@ -1,8 +1,8 @@
 fullFields:
   TransitKey:
-    externalKeyRef: type external-key needs an OpenBao external keys configuration (sys/external-keys, an HSM or cloud KMS), which bao server -dev does not have
+    externalKeyRef: type external-key needs provider configuration and mount grants absent from these overlays; covered by TestIntegrationExternalKeys
 enumValues:
   TransitKey:
     type:
-      external-key: needs an OpenBao external keys configuration (sys/external-keys, an HSM or cloud KMS), which bao server -dev does not have
+      external-key: needs external-key provider setup absent from these overlays; TestIntegrationExternalKeys uses the built-in Transit provider
 notReady: []

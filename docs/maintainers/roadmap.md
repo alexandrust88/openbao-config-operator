@@ -20,12 +20,12 @@ before you begin a large one.
   (0.1.x to 0.5.0) were withdrawn. The [changelog](../../CHANGELOG.md) lists the changes of each release.
 - The API groups are `<area>.obco.dev/v1alpha1`, under a domain the project owns
   ([ADR 0025](../adr/0025-move-the-api-to-obco-dev.md)).
-- 74 built-in kinds implemented and integration-tested against `bao server -dev`, and 52 experimental plugin
+- 75 built-in kinds implemented and integration-tested against `bao server -dev`, and 52 experimental plugin
   kinds behind `--enable-plugin-kinds` ([kind catalogue](../kinds.md)).
 - Engine: path-index ownership with a server-side marker, `Create`/`Orphan` defaults, the destructive-delete
   guard, drift tiers with a per-server request budget, observe mode with the `obc-import` CLI, the write circuit
   breaker and pause ([architecture](../architecture.md#operational-safety)).
-- Evidence: [API coverage](../api-coverage.md) per OpenBao release (92.2% of configuration paths typed on 2.7.2,
+- Evidence: [API coverage](../api-coverage.md) per OpenBao release (93.0% of configuration paths typed on 2.7.2,
   built-in kinds only), the conformance run (no-write and default tests per kind: on pull requests for the kinds a
   change touches, every kind weekly and on `main`), the two-tenant isolation e2e test, and a
   [load test](../operate/load-testing.md) up to 5,000 objects with zero writes at rest.

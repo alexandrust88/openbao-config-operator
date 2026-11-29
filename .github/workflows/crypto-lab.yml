@@ -1,0 +1,116 @@
+name: crypto lab
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/crypto-lab.yml'
+      - '.github/actions/setup-go/**'
+      - 'hack/lab/**'
+      - 'hack/e2e/**'
+      - 'test/e2e/**'
+      - 'api/**'
+      - 'internal/**'
+      - 'cmd/**'
+      - 'config/**'
+      - 'charts/**'
+      - 'Makefile'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Crypto integration profile
+        type: choice
+        default: all
+        options:
+          - all
+          - bouncyhsm
+          - softhsm
+          - pki
+          - nethsm
+  schedule:
+    - cron: '17 3 * * 6'
+
+permissions: {}
+
+concurrency:
+  group: crypto-lab-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  crypto:
+    name: crypto / ${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        # NetHSM is a compatibility probe; failures remain failures, including on scheduled runs.
+        profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.profile != 'all' && format('["{0}"]', inputs.profile) || github.event_name == 'pull_request' && '["bouncyhsm", "softhsm", "pki"]' || '["bouncyhsm", "softhsm", "pki", "nethsm"]') }}
+    env:
+      LAB_CONTEXT: kind-openbao-config-operator-lab
+      PROFILE: ${{ matrix.profile }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+      - name: Validate crypto harness
+        run: |
+          python3 -m unittest discover -s hack/lab/hsm -p 'test_*.py'
+          python3 -m unittest discover -s hack/lab/nethsm -p 'test_*.py'
+          python3 -m unittest discover -s hack/lab/pki -p 'test_*.py'
+          shellcheck -x hack/lab/hsm/*.sh hack/lab/nethsm/*.sh hack/lab/pki-up.sh hack/lab/pki-test.sh
+      - name: Install lab tools
+        run: |
+          make kind helm
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+      - name: Deploy and verify crypto integration
+        run: |
+          set -euo pipefail
+          {
+            hack/lab/up.sh raft
+            case "$PROFILE" in
+              bouncyhsm|softhsm) hack/lab/hsm/run.sh "$PROFILE" ;;
+              nethsm) hack/lab/nethsm/run.sh ;;
+              pki)
+                hack/lab/pki-up.sh
+                hack/lab/pki-test.sh
+                ;;
+              *) echo "Unknown crypto profile" >&2; exit 2 ;;
+            esac
+          } 2>&1 | tee "$RUNNER_TEMP/crypto.log"
+      - name: Pod diagnostics
+        if: failure()
+        run: |
+          kubeconfig=.tmp/lab/openbao-config-operator-lab/kubeconfig
+          if [ -f "$kubeconfig" ]; then
+            kubectl --kubeconfig "$kubeconfig" get pods -A -o wide > "$RUNNER_TEMP/crypto-pods.txt"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: crypto-${{ matrix.profile }}-results
+          path: |
+            ${{ runner.temp }}/crypto.log
+            ${{ runner.temp }}/crypto-pods.txt
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Delete disposable cluster
+        if: always()
+        run: |
+          if [ -x bin/kind ]; then
+            bin/kind delete cluster --name openbao-config-operator-lab
+          fi
+      - name: Record profile outcome
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          printf '## Crypto integration: %s\n\nResult: **%s**.\n' "$PROFILE" "$RESULT" >> "$GITHUB_STEP_SUMMARY"

@@ -95,15 +95,12 @@
 - kind: KubernetesSecretsConfig
   test: defaults
   reason: without kubernetes_host OpenBao reads KUBERNETES_SERVICE_HOST, which a local bao server -dev does not have
-- kind: JWTAuthConfig
-  test: defaults
-  reason: every minimal config names a discovery URL, JWKS URL or public key that OpenBao fetches or parses on write; the examples point at hosts that do not exist
-- kind: Logger
-  test: defaults
-  reason: OpenBao only accepts the names of loggers the server already has; the minimal spec takes the example's metadata name, which is not one
 - kind: AccessLevel
   test: nowrite
   reason: a template read by AccessGrant and AccessLayout; it writes nothing to OpenBao and has no drift requeue, so there are no reconciles to count
+- kind: Logger
+  test: optional-fields
+  reason: level is required; the only optional kind-specific field is name, which selects an existing server logger
 - kind: PasswordPolicy
   test: optional-fields
   reason: the spec has no optional field besides the common and path-selecting ones (name)
@@ -133,7 +130,7 @@
   reason: OpenBao cannot update a secret ID; every optional field (cidrList, metadata, numUses, ttl, tokenBoundCIDRs, the role) is fixed at creation and immutable in the CRD
 - kind: IdentityGroupAlias
   test: optional-fields
-  reason: every optional field is one of the one-of, immutable selectors of the alias's group or mount, so none can be set and removed on a live object
+  reason: the mount selector is immutable and the group selector is required by a one-of rule, so neither can be independently set and removed from the minimal object
 - kind: IdentityGroupMembership
   test: optional-fields
   reason: every optional field is one of the one-of, immutable selectors of the group or member, so none can be set and removed on a live object
@@ -165,3 +162,7 @@
 - kind: CertAuthCRL
   test: optional-fields
   reason: the minimal spec needs one of crl or url; neither can be removed independently, and TestIntegrationConfigGaps tests paired PEM-to-URL updates
+
+- kind: SSHZeroAddressConfig
+  test: optional-fields
+  reason: roles and allowAnyAddress are required; mountPath selects immutable identity, so there is no optional mutable setting

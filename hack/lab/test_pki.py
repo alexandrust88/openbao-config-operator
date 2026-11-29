@@ -44,12 +44,27 @@ class PKITrustTest(unittest.TestCase):
         run("x509", "-req", "-in", name + ".csr", *signing, "-days", "2",
             "-extfile", str(extension), "-out", name + ".crt")
 
-    def payload(self, name, ca):
-        return {key: base64.b64encode((self.directory / filename).read_bytes()).decode()
-                for key, filename in {"tls.crt": name + ".crt", "tls.key": name + ".key", "ca.crt": ca + ".crt"}.items()}
+    def payload(self, name, ca, include_chain=True):
+        files = {key: (self.directory / filename).read_bytes()
+                 for key, filename in {"tls.crt": name + ".crt", "tls.key": name + ".key", "ca.crt": ca + ".crt"}.items()}
+        if include_chain:
+            files["tls.crt"] += self.intermediate
+        return {key: base64.b64encode(value).decode() for key, value in files.items()}
 
     def test_expected_chain(self):
         self.check_tls(self.payload("leaf", "intermediate"), self.root, self.intermediate)
+
+    def test_missing_delivered_intermediate_is_rejected(self):
+        with self.assertRaisesRegex(RuntimeError, "missing its intermediate"):
+            self.check_tls(self.payload("leaf", "intermediate", include_chain=False), self.root, self.intermediate)
+
+    def test_unrelated_delivered_intermediate_is_rejected(self):
+        payload = self.payload("leaf", "intermediate", include_chain=False)
+        payload["tls.crt"] = base64.b64encode(
+            (self.directory / "leaf.crt").read_bytes() + (self.directory / "other-intermediate.crt").read_bytes()
+        ).decode()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.check_tls(payload, self.root, self.intermediate)
 
     def test_unrelated_self_signed_output_is_rejected(self):
         with self.assertRaises(subprocess.CalledProcessError):

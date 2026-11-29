@@ -11,6 +11,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -815,5 +816,59 @@ func TestReusedLiveListSeesObserveSwitchedToManage(t *testing.T) {
 	assertCondition(t, got, commonv1alpha1.ConditionSynced, "False", commonv1alpha1.ReasonConflict)
 	if *lists != 1 {
 		t.Fatalf("live LISTs = %d, want 1", *lists)
+	}
+}
+
+type cleanupMarkerAdapter struct {
+	v2MarkerAdapter
+	observeErr error
+}
+
+func (a cleanupMarkerAdapter) Observe(context.Context, openbao.Client, *testResource) (Payload, bool, error) {
+	return nil, false, a.observeErr
+}
+
+func TestDeleteMarkedObjectAfterParentRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		blocked bool
+	}{
+		{"namespace gone", &openbao.ResponseError{StatusCode: 404, Errors: []string{"namespace not found"}}, false},
+		{"mount gone", &openbao.ResponseError{StatusCode: 404, Errors: []string{"no handler for route auth/removed/config"}}, false},
+		{"permission denied", &openbao.ResponseError{StatusCode: 403, Errors: []string{"permission denied"}}, true},
+		{"server unavailable", &openbao.ResponseError{StatusCode: 503, Errors: []string{"service unavailable"}}, true},
+		{"deadline", context.DeadlineExceeded, true},
+		{"other observer not found", openbao.ErrNotFound, true},
+		{"unsupported plugin", ErrUnsupported, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			obj := deletable(v2Owned(v2At(testName, time.Now(), v2Marker), policyPath))
+			obj.Finalizers = []string{DefaultFinalizer}
+			adapter := cleanupMarkerAdapter{observeErr: fmt.Errorf("observe marker: %w", tc.err)}
+			h := newHarnessWith(t, adapter, Options{ClusterID: v2Cluster}, obj)
+			h.deleteResource()
+			_, err := h.reconcile()
+			if tc.blocked {
+				if !errors.Is(err, tc.err) {
+					t.Fatalf("cleanup error = %v, want %v", err, tc.err)
+				}
+				got := h.get()
+				if !slices.Contains(got.Finalizers, DefaultFinalizer) {
+					t.Fatal("failed marker lookup released the finalizer")
+				}
+				assertCondition(t, got, commonv1alpha1.ConditionSynced, "False", commonv1alpha1.ReasonCleanupBlocked)
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := h.k8s.Get(context.Background(), client.ObjectKeyFromObject(obj), &testResource{}); !apierrors.IsNotFound(err) {
+					t.Fatalf("resource retained after its parent was removed: %v", err)
+				}
+			}
+			if h.store.deleteCount() != 0 || h.writes() != 0 {
+				t.Fatal("cleanup attempted a remote mutation after a failed marker lookup")
+			}
+		})
 	}
 }

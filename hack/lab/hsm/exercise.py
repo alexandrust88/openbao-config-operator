@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Shared black-box external-key consumer checks against a configured PKCS#11 provider."""
+import base64
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import hashlib
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import identity as lab
+
+STAGE = 'provider setup'
+
+
+def managed(profile, tenant, kind, name, spec, policy='Delete'):
+    common = {'connectionRef': {'name': lab.CONNECTION}, 'deletionPolicy': policy}
+    if tenant != 'root':
+        common['openbaoNamespace'] = 'lab-' + tenant
+    result = lab.obj(kind, f'{profile}-{tenant}-{name}', api='secrets.obco.dev/v1alpha1', spec={**common, **spec})
+    if policy == 'Delete':
+        result['metadata']['annotations'] = {'obco.dev/allow-destructive-delete': 'true'}
+    return result
+
+
+def delete(obj):
+    lab.kube('-n', lab.NAMESPACE, 'delete', obj['kind'] + '.secrets.obco.dev', obj['metadata']['name'], '--wait=true', '--timeout=180s')
+
+
+def assert_not_ready(obj, reference):
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        current = json.loads(lab.kube('-n', lab.NAMESPACE, 'get', obj['kind'] + '.secrets.obco.dev', obj['metadata']['name'], '-o', 'json'))
+        for condition in current.get('status', {}).get('conditions', []):
+            if condition['type'] == 'Ready' and condition['status'] == 'False' and condition.get('observedGeneration') == current['metadata']['generation']:
+                message = condition.get('message', '').lower()
+                if f'key "{reference}" does not exist' not in message:
+                    raise RuntimeError('negative CR failed for an unrelated reason')
+                return
+        time.sleep(2)
+    raise RuntimeError('invalid external reference did not become NotReady')
+
+
+def subject_key_id(public_der):
+    def element(offset, expected):
+        if offset + 2 > len(public_der) or public_der[offset] != expected:
+            raise RuntimeError('invalid provider SubjectPublicKeyInfo')
+        length = public_der[offset + 1]
+        start = offset + 2
+        if length & 128:
+            count = length & 127
+            if count == 0 or start + count > len(public_der):
+                raise RuntimeError('invalid provider SubjectPublicKeyInfo length')
+            length = int.from_bytes(public_der[start:start + count], 'big')
+            start += count
+        end = start + length
+        if end > len(public_der):
+            raise RuntimeError('truncated provider SubjectPublicKeyInfo')
+        return start, end
+
+    sequence, sequence_end = element(0, 48)
+    if sequence_end != len(public_der):
+        raise RuntimeError('provider SubjectPublicKeyInfo has trailing data')
+    _, algorithm_end = element(sequence, 48)
+    bits, end = element(algorithm_end, 3)
+    if end != sequence_end or bits >= end or public_der[bits] != 0:
+        raise RuntimeError('provider public key has unused bits')
+    return hashlib.sha1(public_der[bits + 1:end], usedforsecurity=False).hexdigest()
+
+
+def run(profile, config, provider_public, restart, provider_check, mappings=None, signing_options=None, outage=None, failover=None):
+    global STAGE
+    pki_signing = {'usePSS': True, 'signatureBits': 256} if (signing_options or {}).get('signature_algorithm') == 'pss' else {}
+    mappings = mappings or {'aes': {'label': 'hsm-aes'}, 'signing': {'label': 'hsm-signing'}}
+    token = lab.read_secret('openbao-e2e', 'openbao')['token']
+    mount, pki = profile + '-transit', profile + '-pki'
+    child = lab.cr('BaoNamespace', 'lab-alpha', {'name': 'lab-alpha'})
+    lab.apply([child]); lab.wait_ready([child])
+
+    def call(tenant, method, path, body=None, expected=(200, 204), error_contains=None):
+        with lab.forward('openbao', 'openbao-active', 8200) as port:
+            status, result = lab.Bao(port).request(tenant, method, path, body, token)
+        if status not in expected:
+            raise RuntimeError(f'{profile}: {method} {path}: unexpected HTTP {status}')
+        if error_contains and not any(error_contains in error for error in result.get('errors', [])):
+            raise RuntimeError('negative operation failed without the expected API error')
+        if status == 400 and expected == (400, 404):
+            errors = ' '.join(result.get('errors', [])).lower()
+            if 'unable to find pki' not in errors and 'not found' not in errors:
+                raise RuntimeError('deletion read failed without an absent-object error')
+        return result.get('data', {})
+
+    def crypto(tenant):
+        message = b'independent PKCS11 external-key regression'
+        encoded = base64.b64encode(message).decode()
+        ciphertext = call(tenant, 'POST', mount + '/encrypt/aes', {'plaintext': encoded})['ciphertext']
+        if call(tenant, 'POST', mount + '/decrypt/aes', {'ciphertext': ciphertext})['plaintext'] != encoded:
+            raise RuntimeError('provider-backed encryption round-trip differs')
+        signature = call(tenant, 'POST', mount + '/sign/signing', {'input': encoded, 'hash_algorithm': 'sha2-256', **(signing_options or {})})['signature']
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            (directory / 'public.der').write_bytes(provider_public)
+            (directory / 'message').write_bytes(message)
+            (directory / 'signature').write_bytes(base64.b64decode(signature.split(':')[-1]))
+            subprocess.run(['openssl', 'pkey', '-pubin', '-inform', 'DER', '-in', str(directory / 'public.der'), '-out', str(directory / 'public.pem')], check=True, capture_output=True)
+            verify_options = ['-sigopt', 'rsa_padding_mode:pss', '-sigopt', 'rsa_pss_saltlen:auto'] if (signing_options or {}).get('signature_algorithm') == 'pss' else []
+            subprocess.run(['openssl', 'dgst', '-sha256', '-verify', str(directory / 'public.pem'), '-signature', str(directory / 'signature'), *verify_options, str(directory / 'message')], check=True, capture_output=True)
+
+    for tenant in ('root', 'alpha'):
+        STAGE = tenant + ' configuration and initial key readback'
+        config_name = profile + '-' + tenant
+        print(profile + ': ' + tenant + ' configuring CRs and checking crypto/PKI', flush=True)
+        mounts = [lab.cr('SecretsMount', profile + '-' + tenant + '-' + kind, {'path': path, 'type': kind}, tenant) for kind, path in [('transit', mount), ('pki', pki)]]
+        lab.apply(mounts); lab.wait_ready(mounts)
+        call(tenant, 'POST', 'sys/external-keys/configs/' + config_name, config)
+        for key, mapping in mappings.items():
+            path = 'sys/external-keys/configs/' + config_name + '/keys/' + key
+            call(tenant, 'POST', path, mapping)
+            call(tenant, 'POST', path + '/grants/' + mount, {})
+            if key == 'signing':
+                call(tenant, 'POST', path + '/grants/' + pki, {})
+        keys = [managed(profile, tenant, 'TransitKey', key, {'mountPath': mount, 'name': key, 'type': 'external-key', 'externalKeyRef': config_name + ':' + key, 'deletionAllowed': True}) for key in ('aes', 'signing')]
+        key = managed(profile, tenant, 'PKIKey', 'key', {'mountPath': pki, 'name': 'provider-key', 'type': 'kms', 'externalKeyRef': config_name + ':signing'})
+        issuer = managed(profile, tenant, 'PKIIssuer', 'issuer', {'mountPath': pki, 'name': 'provider-root', 'type': 'root', 'key': {'source': 'kms', 'externalKeyRef': config_name + ':signing'}, 'certificate': {'commonName': 'HSM ' + tenant, 'ttl': '1h', **pki_signing}})
+        lab.apply(keys + [key, issuer]); lab.wait_ready(keys + [key, issuer])
+        binding = call(tenant, 'GET', mount + '/keys/aes')
+        if binding.get('type') != 'external-key' or binding.get('keys', {}).get('1') != config_name + ':aes':
+            raise RuntimeError('encryption consumer has the wrong external-key binding')
+        observed_key = call(tenant, 'GET', pki + '/key/provider-key')
+        if not observed_key.get('key_id') or observed_key.get('subject_key_id', '').replace(':', '').lower() != subject_key_id(provider_public):
+            raise RuntimeError('PKIKey readback differs from provider public key')
+        original_plaintext = base64.b64encode(b'consumer deletion survival').decode()
+        original_ciphertext = call(tenant, 'POST', mount + '/encrypt/aes', {'plaintext': original_plaintext})['ciphertext']
+        crypto(tenant)
+        ca = call(tenant, 'GET', pki + '/issuer/provider-root')['certificate']
+        role = managed(profile, tenant, 'PKIRole', 'role', {'mountPath': pki, 'name': 'test', 'issuer': {'issuerRef': {'name': issuer['metadata']['name']}}, 'allowedDomains': ['example.test'], 'allowSubdomains': True, 'maxTTL': '15m', **pki_signing})
+        lab.apply([role]); lab.wait_ready([role])
+        leaf = call(tenant, 'POST', pki + '/issue/test', {'common_name': 'app.example.test', 'ttl': '5m'})['certificate']
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            (directory / 'ca.pem').write_text(ca); (directory / 'leaf.pem').write_text(leaf)
+            public = subprocess.run(['openssl', 'x509', '-in', str(directory / 'ca.pem'), '-pubkey', '-noout'], check=True, capture_output=True).stdout
+            der = subprocess.run(['openssl', 'pkey', '-pubin', '-outform', 'DER'], input=public, check=True, capture_output=True).stdout
+            if der != provider_public:
+                raise RuntimeError('CA does not use provider public key')
+            subprocess.run(['openssl', 'verify', '-verify_hostname', 'app.example.test', '-CAfile', str(directory / 'ca.pem'), str(directory / 'leaf.pem')], check=True, capture_output=True)
+        STAGE = tenant + ' negative references and grants'
+        print(profile + ': ' + tenant + ' checking negative cases and lifecycle', flush=True)
+        bad = managed(profile, tenant, 'TransitKey', 'missing', {'mountPath': mount, 'name': 'missing', 'type': 'external-key', 'externalKeyRef': config_name + ':missing'}, 'Orphan')
+        lab.apply([bad]); assert_not_ready(bad, config_name + ':missing')
+        call(tenant, 'GET', mount + '/keys/missing', expected=(404,))
+        crypto(tenant)
+        delete(bad)
+        if tenant == 'alpha':
+            root_ref = profile + '-root:aes'
+            isolated = managed(profile, tenant, 'TransitKey', 'root-only', {'mountPath': mount, 'name': 'root-only', 'type': 'external-key', 'externalKeyRef': root_ref}, 'Orphan')
+            lab.apply([isolated]); assert_not_ready(isolated, root_ref)
+            call(tenant, 'GET', mount + '/keys/root-only', expected=(404,))
+            delete(isolated)
+        denied = mount + '-denied'
+        call(tenant, 'POST', 'sys/mounts/' + denied, {'type': 'transit'})
+        call(tenant, 'POST', denied + '/keys/denied', {'type': 'external-key', 'external_key_ref': config_name + ':aes'}, expected=(400, 403), error_contains='is missing grant for key')
+        orphan = managed(profile, tenant, 'TransitKey', 'orphan', {'mountPath': mount, 'name': 'orphan', 'type': 'external-key', 'externalKeyRef': config_name + ':signing'}, 'Orphan')
+        lab.apply([orphan]); lab.wait_ready([orphan]); delete(orphan)
+        call(tenant, 'GET', mount + '/keys/orphan')
+        STAGE = tenant + ' provider outage, failover and restart'
+        if outage:
+            def unavailable():
+                call(tenant, 'POST', mount + '/sign/signing', {'input': base64.b64encode(b'outage probe').decode(), **(signing_options or {})}, expected=(400, 500, 503), error_contains='CKR_')
+            outage(unavailable)
+            crypto(tenant)
+        if failover:
+            failover(lambda: crypto(tenant))
+        restart()
+        crypto(tenant)
+        STAGE = tenant + ' consumer deletion and provider survival'
+        for obj in keys + [role, issuer, key]:
+            delete(obj)
+        for path in (mount + '/keys/aes', mount + '/keys/signing', pki + '/issuer/provider-root', pki + '/key/provider-key'):
+            call(tenant, 'GET', path, expected=(400, 404))
+        provider_check()
+        lab.apply(keys); lab.wait_ready(keys)
+        if call(tenant, 'POST', mount + '/decrypt/aes', {'ciphertext': original_ciphertext})['plaintext'] != original_plaintext:
+            raise RuntimeError('recreated consumer cannot decrypt ciphertext from its predecessor')
+        crypto(tenant)
+        if tenant == 'alpha':
+            policy = lab.cr('ACLPolicy', profile + '-root-reader', {'name': profile + '-root-reader', 'policy': 'path \"' + mount + '/keys/aes\" { capabilities = [\"read\"] }'})
+            lab.apply([policy]); lab.wait_ready([policy])
+            with lab.forward('openbao', 'openbao-active', 8200) as port:
+                bao = lab.Bao(port)
+                status, response = bao.request('root', 'POST', 'auth/token/create', {'policies': [profile + '-root-reader'], 'no_default_policy': True, 'ttl': '5m'}, token)
+                lab.expect(status, 200, 'scoped token creation')
+                scoped = response['auth']['client_token']
+                try:
+                    status, _ = bao.request('root', 'GET', mount + '/keys/aes', token=scoped)
+                    lab.expect(status, 200, 'root scoped token positive')
+                    status, _ = bao.request('alpha', 'GET', mount + '/keys/aes', token=scoped)
+                    lab.expect(status, 403, 'cross-namespace key access denied')
+                finally:
+                    status, _ = bao.request('root', 'POST', 'auth/token/revoke', {'token': scoped}, token)
+                    lab.expect(status, 204, 'scoped test token revocation')
+        print(profile + ': ' + tenant + ' crypto, PKI, negative, restart, orphan, deletion and provider survival passed')

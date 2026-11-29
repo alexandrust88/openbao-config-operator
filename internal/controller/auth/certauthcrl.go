@@ -2,6 +2,10 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"slices"
@@ -38,6 +42,7 @@ type CertAuthCRLAdapter struct{}
 var (
 	_ engine.Adapter[*authv1alpha1.CertAuthCRL]  = CertAuthCRLAdapter{}
 	_ engine.Observer[*authv1alpha1.CertAuthCRL] = CertAuthCRLAdapter{}
+	_ engine.Writer[*authv1alpha1.CertAuthCRL]   = CertAuthCRLAdapter{}
 	_ engine.Deleter[*authv1alpha1.CertAuthCRL]  = CertAuthCRLAdapter{}
 	_ engine.DriftTier                           = CertAuthCRLAdapter{}
 )
@@ -62,6 +67,30 @@ func (CertAuthCRLAdapter) Desired(_ context.Context, _ engine.Resolver, c *authv
 // Fields implements engine.Adapter.
 func (CertAuthCRLAdapter) Fields() engine.FieldSpec {
 	return engine.FieldSpec{WriteOnly: []string{"crl"}}
+}
+
+// Write records public input evidence only after OpenBao accepts the write; observation cannot verify write-only PEM.
+func (a CertAuthCRLAdapter) Write(ctx context.Context, c openbao.Client, crl *authv1alpha1.CertAuthCRL, desired engine.Payload, _ bool) (engine.Payload, error) {
+	response, err := c.Write(ctx, a.Path(crl), desired)
+	if err != nil {
+		return nil, err
+	}
+	crl.Status.AppliedCRLSHA256 = ""
+	crl.Status.AppliedCRLNumber = ""
+	crl.Status.AppliedCRLGeneration = 0
+	input, _ := desired["crl"].(string)
+	if block, _ := pem.Decode([]byte(input)); block != nil {
+		digest := sha256.Sum256(block.Bytes)
+		crl.Status.AppliedCRLSHA256 = hex.EncodeToString(digest[:])
+		crl.Status.AppliedCRLGeneration = crl.Generation
+		// Older CRLs accepted by OpenBao may not expose a parseable publication number.
+		if parsed, parseErr := x509.ParseRevocationList(block.Bytes); parseErr == nil && parsed.Number != nil {
+			if number := parsed.Number.String(); len(number) <= 128 {
+				crl.Status.AppliedCRLNumber = number
+			}
+		}
+	}
+	return response, nil
 }
 
 // Observe implements engine.Observer.

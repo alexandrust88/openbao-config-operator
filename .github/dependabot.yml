@@ -1,0 +1,45 @@
+version: 2
+updates:
+  # Renovate owns version updates; Dependabot owns advisory-driven security fixes.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [kind/dependencies, kind/security]
+    commit-message:
+      prefix: fix(deps)
+  - package-ecosystem: gomod
+    directory: /test/livekit/pluginfixture
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [kind/dependencies, kind/security]
+    commit-message:
+      prefix: chore(deps)
+  - package-ecosystem: npm
+    directory: /hack/lab/browser
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [kind/dependencies, kind/security]
+    commit-message:
+      prefix: chore(deps)
+  - package-ecosystem: pip
+    directory: /hack/docs
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [kind/dependencies, kind/security]
+    commit-message:
+      prefix: chore(deps)
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup-go
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels: [kind/dependencies, kind/security]
+    commit-message:
+      prefix: chore(deps)

@@ -1,0 +1,39 @@
+FROM ghcr.io/openbao/openbao:2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f AS bao
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS build
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gcc g++ make unzip libc6-dev autoconf automake libtool pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+RUN curl -fsSL https://github.com/harrison314/BouncyHsm/archive/refs/tags/v2.4.0.tar.gz -o source.tgz \
+ && echo '1b697665229dc58bf7a9ed56fed191a259ce0c9aa4b139a658673875f8f4a764  source.tgz' | sha256sum -c - \
+ && tar xzf source.tgz && make -C BouncyHsm-2.4.0/build_linux CC=gcc ARCH_FLAGS="" \
+ && cp BouncyHsm-2.4.0/build_linux/*.so /build/bouncy.so \
+ && curl -fsSL https://github.com/harrison314/BouncyHsm/releases/download/v2.4.0/BouncyHsm.zip -o app.zip \
+ && echo '24317bae53ed3963b0479afb2af1f5f98c58be844232bd07f6a11cffbfca6310  app.zip' | sha256sum -c - \
+ && mkdir /app && unzip -q app.zip -d /app
+RUN curl -fsSL https://github.com/softhsm/SoftHSMv2/archive/refs/tags/2.7.0.tar.gz -o softhsm.tgz \
+ && echo 'be14a5820ec457eac5154462ffae51ba5d8a643f6760514d4b4b83a77be91573  softhsm.tgz' | sha256sum -c - \
+ && tar xzf softhsm.tgz && cd SoftHSMv2-2.7.0 && sh autogen.sh \
+ && ./configure --prefix=/usr/local --with-crypto-backend=openssl --disable-gost \
+ && make -j2 && make DESTDIR=/build/softhsm install
+ARG TARGETARCH
+RUN case "$TARGETARCH" in amd64) target=linux_amd64_v1; sha=c112c670e1bcca7a7b7625b13c0ecf1a43a62cd2651d29bf23befb2ad47c49bf ;; arm64) target=linux_arm64_v8; sha=9485217db9f2797fec0c56037e64559cdef00e0a3a0c7cc34da6492f402e5d59 ;; *) exit 1 ;; esac \
+ && curl -fsSL "https://github.com/openbao/openbao-plugins/releases/download/kms-pkcs11-v0.3.0/openbao-plugin-kms-pkcs11_${target}.tar.gz" -o plugin.tgz \
+ && echo "$sha  plugin.tgz" | sha256sum -c - \
+ && tar xzf plugin.tgz && mv "openbao-plugin-kms-pkcs11_${target}" /build/pkcs11
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:aac50ceef10391e78a899e3d2ccd00bbafa2dcb56ccf4586cbccf00edb84fc21 AS bouncyhsm
+WORKDIR /App
+COPY --from=build /app /App
+RUN mkdir -p /var/BouncyHsm && chown 100:1000 /var/BouncyHsm
+ENV ASPNETCORE_ENVIRONMENT=Docker
+USER 100:1000
+ENTRYPOINT ["dotnet", "BouncyHsm.dll"]
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS openbao
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates opensc openssl curl libstdc++6 && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /plugins /openbao/data /etc/softhsm && chown 100:1000 /openbao/data \
+ && printf 'directories.tokendir = /openbao/data/hsm-tokens\nobjectstore.backend = file\nlog.level = ERROR\n' > /etc/softhsm/softhsm2.conf
+COPY --from=bao /usr/bin/bao /usr/local/bin/bao
+COPY --from=build /build/softhsm/usr/local /usr/local
+COPY --from=build --chmod=0555 /build/pkcs11 /plugins/pkcs11
+COPY --from=build /build/bouncy.so /usr/local/lib/bouncy.so
+COPY --from=build /build/LICENSE /plugins/LICENSE.pkcs11
+USER 100:1000
+ENV SOFTHSM2_CONF=/etc/softhsm/softhsm2.conf

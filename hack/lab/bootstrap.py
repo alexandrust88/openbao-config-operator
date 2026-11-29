@@ -12,10 +12,17 @@ connection = os.environ["LAB_CONNECTION"]
 
 
 def kubectl(*args, data=None):
-    return subprocess.check_output(
-        ["kubectl", "--context", context, *args],
-        input=json.dumps(data).encode() if data is not None else None,
-    )
+    try:
+        result = subprocess.run(
+            ["kubectl", "--context", context, *args],
+            input=json.dumps(data).encode() if data is not None else None,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("kubectl timed out; command payload withheld") from None
+    if result.returncode:
+        raise RuntimeError(f"kubectl failed with exit status {result.returncode}; command payload withheld")
+    return result.stdout
 
 
 def apply(obj):

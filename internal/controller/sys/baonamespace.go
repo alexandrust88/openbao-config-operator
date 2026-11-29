@@ -61,13 +61,19 @@ func (BaoNamespaceAdapter) Fields() engine.FieldSpec { return engine.FieldSpec{}
 // Observe implements engine.Observer.
 func (a BaoNamespaceAdapter) Observe(ctx context.Context, c openbao.Client, n *sysv1alpha1.BaoNamespace) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, a.Path(n))
-	if errors.Is(err, openbao.ErrNotFound) {
+	if errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		n.Status.ID = ""
+		n.Status.NamespaceUUID, n.Status.RemotePath = "", ""
+		n.Status.Locked, n.Status.Tainted = nil, nil
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
 	if tainted, _ := observed["tainted"].(bool); tainted {
+		if err := a.WriteStatus(ctx, c, n, observed); err != nil {
+			return nil, false, err
+		}
 		return nil, false, fmt.Errorf("namespace %s is still being deleted: %w", namespaceName(n), engine.ErrInProgress)
 	}
 	return observed, true, nil
@@ -95,9 +101,33 @@ func (a BaoNamespaceAdapter) Delete(ctx context.Context, c openbao.Client, n *sy
 
 // WriteStatus implements engine.StatusWriter: status.id is the namespace ID.
 func (BaoNamespaceAdapter) WriteStatus(_ context.Context, _ openbao.Client, n *sysv1alpha1.BaoNamespace, observed engine.Payload) error {
+	var uuid, path string
+	for key, output := range map[string]*string{"uuid": &uuid, "path": &path} {
+		if observed[key] == nil {
+			continue
+		}
+		value, ok := observed[key].(string)
+		if !ok {
+			return fmt.Errorf("namespace response has invalid %s", key)
+		}
+		*output = value
+	}
+	var locked, tainted *bool
+	for key, output := range map[string]**bool{"locked": &locked, "tainted": &tainted} {
+		if observed[key] == nil {
+			continue
+		}
+		value, ok := observed[key].(bool)
+		if !ok {
+			return fmt.Errorf("namespace response has invalid %s", key)
+		}
+		*output = &value
+	}
 	if id, ok := observed["id"].(string); ok {
 		n.Status.ID = id
 	}
+	n.Status.NamespaceUUID, n.Status.RemotePath = uuid, path
+	n.Status.Locked, n.Status.Tainted = locked, tainted
 	return nil
 }
 

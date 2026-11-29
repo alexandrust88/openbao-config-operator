@@ -92,4 +92,4 @@ patches:
       kind: ^(KubernetesAuthRole|JWTAuthRole|JWTCELRole|AppRole|CertAuthRole|UserpassUser|KVSecret|RandomSecret|IdentityEntityAlias|IdentityGroupAlias|IdentityGroupMembership|OIDCRole|OIDCAssignment|OIDCClient|PKIRole|PKIConfig|PKIACMEConfig|PKIAutoTidy|DatabaseRole|DatabaseStaticRole|SSHRole|KubernetesSecretsRole|RabbitMQRole)$
   - path: waves/5-access.yaml
     target:
-      kind: ^(AppRoleSecretID|OIDCProvider|MFALoginEnforcement|AccessGrant|AccessLayout)$
+      kind: ^(SSHZeroAddressConfig|AppRoleSecretID|OIDCProvider|MFALoginEnforcement|AccessGrant|AccessLayout)$

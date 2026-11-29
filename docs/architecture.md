@@ -152,7 +152,7 @@ The API packages import nothing from `internal/`, so other projects can import t
 | access level | `AccessLevel` | `internal/controller/access/accesslevel.go`; writes nothing to OpenBao | `accesslevel.access.obco.dev` |
 | engine | every other kind, one controller per kind; external-plugin kinds only with `--enable-plugin-kinds` | `engine.Reconciler` with the kind's adapter | `<kind>.<group>` in lower case, for example `aclpolicy.sys.obco.dev` |
 
-A default install runs 74 controllers, one per built-in kind. Every controller runs only on the leader. Engine
+A default install runs 75 controllers, one per built-in kind. Every controller runs only on the leader. Engine
 controllers run `--max-concurrent-reconciles` workers each, or `--max-concurrent-reconciles-high-volume` for the
 kinds that usually have many objects.
 

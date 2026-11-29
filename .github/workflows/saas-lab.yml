@@ -33,7 +33,9 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (vars.SAAS_REGRESSION_ENABLED == 'true' &&
-       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository))
+       (github.event_name != 'pull_request' ||
+        (github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.user.login != 'dependabot[bot]')))
     name: OIDC regression / ${{ matrix.provider }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90

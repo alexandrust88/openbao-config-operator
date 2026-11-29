@@ -17,7 +17,7 @@
     "**/__fixtures__/**"
   ],
   "labels": [
-    "dependencies"
+    "kind/dependencies"
   ],
   "prHourlyLimit": 2,
   "prConcurrentLimit": 10,
@@ -26,17 +26,9 @@
   "postUpdateOptions": [
     "gomodTidy"
   ],
-  "osvVulnerabilityAlerts": true,
-  "dependencyDashboardOSVVulnerabilitySummary": "unresolved",
+  "osvVulnerabilityAlerts": false,
   "vulnerabilityAlerts": {
-    "labels": [
-      "dependencies",
-      "security"
-    ],
-    "schedule": [
-      "at any time"
-    ],
-    "minimumReleaseAge": null
+    "enabled": false
   },
   "kubernetes": {
     "managerFilePatterns": [
@@ -92,7 +84,8 @@
         ".github/workflows/**",
         "Dockerfile",
         "Makefile",
-        ".devcontainer/**"
+        ".devcontainer/**",
+        "hack/lab/**"
       ],
       "minimumReleaseAge": "7 days"
     },
@@ -122,6 +115,28 @@
         "external-secrets",
         "ghcr.io/external-secrets/external-secrets"
       ]
+    },
+    {
+      "description": "Helm release archives need manual version and platform checksum updates together",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "Makefile"
+      ],
+      "matchPackageNames": [
+        "helm/helm"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Keep trust-manager chart and controller version updates together; wait until both are eligible",
+      "groupName": "lab trust manager",
+      "matchPackageNames": [
+        "trust-manager",
+        "quay.io/jetstack/trust-manager"
+      ],
+      "minimumGroupSize": 2
     }
   ],
   "customManagers": [
@@ -202,16 +217,6 @@
     },
     {
       "customType": "regex",
-      "description": "Dev container tools pinned by version and per-arch sha256",
-      "managerFilePatterns": [
-        "/^\\.devcontainer/post-install\\.sh$/"
-      ],
-      "matchStrings": [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n[A-Z_]+_VERSION=(?<currentValue>\\S+)"
-      ]
-    },
-    {
-      "customType": "regex",
       "description": "Digest-pinned lab browser image in the Python runner",
       "managerFilePatterns": [
         "/^hack/lab/identity\\.py$/"
@@ -232,10 +237,11 @@
     },
     {
       "customType": "regex",
-      "description": "Digest-pinned identity provider and database lab images",
+      "description": "Digest-pinned identity, database and crypto lab images",
       "managerFilePatterns": [
         "/^hack/lab/(?:authentik|zitadel)\\.py$/",
-        "/^hack/lab/databases/.+\\.py$/"
+        "/^hack/lab/databases/.+\\.py$/",
+        "/^hack/lab/(?:pki|hsm|nethsm)/.+\\.py$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+\\s*=\\s*['\"]\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})['\"]"
@@ -243,7 +249,7 @@
     },
     {
       "customType": "regex",
-      "description": "Identity provider and GitOps bootstrap Helm chart versions",
+      "description": "Identity and GitOps bootstrap Helm chart versions",
       "managerFilePatterns": [
         "/^hack/lab/(?:authentik|zitadel)\\.py$/",
         "/^hack/lab/gitops/argocd\\.py$/"
@@ -260,6 +266,16 @@
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>github-releases) depName=(?<depName>fluxcd/flux2)\\n\\s+version: (?<currentValue>[^\\s]+)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Digest-pinned crypto lab images in shell configuration",
+      "managerFilePatterns": [
+        "/^hack/lab/pki-up\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+=\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ]
     }
   ],
@@ -280,5 +296,11 @@
     "managerFilePatterns": [
       "/^gitops/flux/.*\\.yaml$/"
     ]
-  }
+  },
+  "dependencyDashboard": {
+    "osvVulnerabilitySummary": "unresolved"
+  },
+  "ignoreDeps": [
+    "example.com/obco-hsm"
+  ]
 }

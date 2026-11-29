@@ -146,6 +146,29 @@ The operator adds the finalizer `obco.dev/finalizer` only when the effective pol
 An orphaned object stays in OpenBao, unmanaged. Re-creating the resource adopts it again
 (`CreateOrAdopt` or `Adopt`).
 
+## Deleting a namespace or mount
+
+An OpenBao namespace is separate from a Kubernetes namespace. Deleting a `BaoNamespace`
+resource with `deletionPolicy: Delete` and the destructive-delete annotation removes its
+remote namespace and the configuration and data inside it. OpenBao refuses to delete a
+namespace that still contains child namespaces; delete those children first.
+
+Deleting an `AuthMount` with the same opt-in disables the remote auth method, including its
+roles. Kubernetes resources that refer to that mount remain. A reference does not establish
+Kubernetes garbage collection or enforce deletion order: dependent resources can become
+not Ready until the mount is restored or the dependants are removed.
+
+A child's `deletionPolicy: Orphan` protects against deletion through that child's resource.
+It does not preserve data when its containing OpenBao namespace or mount is deleted.
+Restoring a parent lets managed configuration reconcile again, but does not restore lost
+key material, issued credentials or server-generated IDs.
+
+For planned teardown, delete dependent resources first, then their mounts, then child
+OpenBao namespaces before their parents. Keep the connection and its credentials available
+until remote cleanup finishes. Deleting a Kubernetes namespace instead removes its custom
+resources; guarded data is orphaned as described above. If its connection disappears before
+cleanup, the operator also orphans the remote object rather than blocking namespace deletion.
+
 ## Uninstall and CRD deletion
 
 The uninstall steps, including how to remove the operator and leave OpenBao untouched, are in

@@ -237,8 +237,6 @@ func (d *Data) Report() string {
 	}
 	b.WriteString("\nTyped share of configuration is typed / (typed + Endpoint only + unreviewed): actions are not\n" +
 		"configuration and are left out. This is a classification of path templates, not a percentage of runtime tests passed.\n\n" +
-		"For OpenBao 2.7.2, 92.2% means 106 of 115 configuration paths. Those same 106 typed paths are\n" +
-		"30.1% of all 352 writable paths; the remaining 237 action paths are outside configuration scope.\n\n" +
 		"### Why the typed count changes between snapshots\n\n" +
 		"The 2.7.2 snapshot omits 14 typed paths present in 2.6.5 and adds no typed paths: three Kerberos auth,\n" +
 		"three LDAP auth, two RADIUS auth, and six LDAP/OpenLDAP secrets-engine paths. These integrations\n" +

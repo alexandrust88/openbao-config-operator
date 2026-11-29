@@ -69,9 +69,20 @@ Keycloak uses HTTP inside the kind network; OpenBao API calls use HTTPS with the
 
 ESO checks initial delivery, source rotation and cross-tenant rejection. The transit profile reports through its test script.
 
-The PKI profile creates a root, an intermediate issuer, a restricted signing role and Kubernetes authentication in the OpenBao namespace `lab-pki`; cert-manager writes `localhost-tls` in the Kubernetes namespace `obco-lab-pki`. `hack/lab/pki-test.sh` verifies the certificate against the root and intermediate fetched independently from OpenBao, checks the `localhost` and `app.localhost` DNS names and the key match, and checks that the issuer identity can sign a CSR but cannot change policies. It then deletes the TLS Secret and checks that cert-manager recreates it with a new certificate and key.
+The PKI profile creates separate root and child-namespace certificate authorities and restricted
+Kubernetes authentication roles. cert-manager issues certificates in `obco-lab-pki-root` and
+`obco-lab-pki-child`. Checks verify the independent issuer chain, DNS names, key match, wrong-audience
+rejection and cross-tenant denial. Explicit renewal and TLS Secret deletion must each produce a new
+certificate and private key.
 
-The PKI profile does not wait for scheduled renewal and does not use ACME, and the lab CA is not installed in your machine's trust store.
+Additional probes exercise trust-manager CA overlap and retirement with TLS handshakes, lego HTTP-01
+issuance against OpenBao, signed OCSP status and CRL revocation checks, and an OpenBao intermediate
+signed by the step CLI in a Kubernetes Job. The protocol probes run in the root OpenBao namespace;
+cert-manager issuance and authentication run in both root and child. Renewal is explicitly triggered,
+rather than waiting for the scheduler. No lab CA is installed in your workstation's trust store.
+
+To run these checks without local containers, use the [GitHub Actions crypto lab](../project/labs/crypto-lab.md).
+It also provides BouncyHSM, SoftHSM and NetHSM external-key profiles.
 
 ## Add a real external plugin { #add-a-real-external-plugin }
 

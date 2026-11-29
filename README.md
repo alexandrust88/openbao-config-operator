@@ -104,9 +104,9 @@ installation is cluster-wide; namespace isolation requires the documented contro
 
 ## Supported resources and verification
 
-- **74 built-in kinds** (70 typed OpenBao kinds plus the server, two connection kinds and `BaoEndpoint`), with
-  per-kind availability and test evidence in the [kind catalogue](docs/kinds.md). Built-in kinds cover 92.2%
-  of configuration paths on OpenBao 2.7.2 (106 of 115; 30.1% of all 352 writable paths), classified per release in CI ([API coverage](docs/api-coverage.md)).
+- **75 built-in kinds** (71 typed OpenBao kinds plus the server, two connection kinds and `BaoEndpoint`), with
+  per-kind availability and test evidence in the [kind catalogue](docs/kinds.md). Built-in kinds cover 93.0%
+  of configuration paths on OpenBao 2.7.2 (107 of 115; 30.4% of all 352 writable paths), classified per release in CI ([API coverage](docs/api-coverage.md)).
   52 further kinds are experimental and disabled by default behind `--enable-plugin-kinds`; check the catalogue
   for their paths and verification limits.
 - **`BaoEndpoint` escape hatch** for every path without a typed kind, with the same drift, ownership and

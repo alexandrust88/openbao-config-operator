@@ -20,8 +20,8 @@ until plugin support ([phase 5](maintainers/roadmap.md#phases)) works end to end
     [API coverage](api-coverage.md) share for OpenBao 2.7.2, the figure this documentation cites, contains no
     plugin-kind path.
 
-Counts: 126 rows, one per CRD in `config/crd/bases`: 74 built-in kinds and 52 plugin-gated kinds.
-The built-in kinds are `BaoServer`, the two connection kinds, `BaoEndpoint` and 70 typed
+Counts: 127 rows, one per CRD in `config/crd/bases`: 75 built-in kinds and 52 plugin-gated kinds.
+The built-in kinds are `BaoServer`, the two connection kinds, `BaoEndpoint` and 71 typed
 OpenBao kinds. Features without a typed kind are listed under [not typed](#not-typed).
 
 The API groups are `<area>.obco.dev/v1alpha1`.
@@ -161,6 +161,7 @@ adapter returns its full payload with declared defaults. Write-only fields (abse
 | [`TransitKeyConfig`](reference/api/secrets-transitkeyconfig.md) · [example](reference/examples/secrets.md#transitkeyconfig) | `<m>/config/keys` | builtin | 4 | integration-tested | `secrets_gaps_test.go`, live | singleton; `disable_upsert`; no delete, so deletionPolicy is Orphan |
 | [`SSHCA`](reference/api/secrets-sshca.md) · [example](reference/examples/secrets.md#sshca) | `<m>/config/ca` | builtin | 4 | integration-tested | `secrets_engines_test.go`, live | `private_key` write-only (u); generated key cannot be replaced without delete; destructive ([ADR 0013](adr/0013-destructive-delete-guard.md)) |
 | [`SSHRole`](reference/api/secrets-sshrole.md) · [example](reference/examples/secrets.md#sshrole) | `<m>/roles/<name>` | builtin | 4 | integration-tested | `secrets_engines_test.go`, live |  |
+| [`SSHZeroAddressConfig`](reference/api/secrets-sshzeroaddressconfig.md) · [example](reference/examples/secrets.md#sshzeroaddressconfig) | `<m>/config/zeroaddress` | builtin | 4 | integration-tested, live | `internal/controller/secrets/sshzeroaddressconfig_test.go`, `secrets_ssh_zeroaddress_test.go` | Explicit `allowAnyAddress: true` bypasses allowed and excluded CIDRs for listed OTP roles. `Delete` removes the override; `Orphan` retains it. |
 | [`KubernetesSecretsConfig`](reference/api/secrets-kubernetessecretsconfig.md) · [example](reference/examples/secrets.md#kubernetessecretsconfig) | `<m>/config` | builtin | 2 | integration-tested | `secrets_credentials_test.go`, live | `service_account_jwt` write-only |
 | [`KubernetesSecretsRole`](reference/api/secrets-kubernetessecretsrole.md) · [example](reference/examples/secrets.md#kubernetessecretsrole) | `<m>/roles/<name>` | builtin | 2 | integration-tested | `secrets_credentials_test.go`, live |  |
 | [`RabbitMQConfig`](reference/api/secrets-rabbitmqconfig.md) · [example](reference/examples/secrets.md#rabbitmqconfig) | `<m>/config/connection`, `<m>/config/lease` | builtin | 6 | integration-tested | `secrets_credentials_test.go`, live | `password` write-only; two writes (`Writer`); built into 2.7.2; listed under phase 6 pending an [open question](maintainers/roadmap.md#open-questions) |
