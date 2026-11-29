@@ -63,6 +63,24 @@ class ClientSafetyTests(unittest.TestCase):
             client.raw('test')
         self.assertTrue(body.closed)
 
+    def test_nonce_probe_requires_header_and_sends_no_token(self):
+        for headers, missing in [({'Replay-Nonce': 'nonce'}, False), ({}, True)]:
+            with self.subTest(missing=missing):
+                client = self.api()
+                response = Mock()
+                response.headers = headers
+                client.opener = Mock()
+                client.opener.open.return_value.__enter__ = Mock(return_value=response)
+                client.opener.open.return_value.__exit__ = Mock(return_value=False)
+                if missing:
+                    with self.assertRaisesRegex(RuntimeError, 'Replay-Nonce header missing'):
+                        client.require_acme_nonce('pki-acme')
+                else:
+                    client.require_acme_nonce('pki-acme')
+                request = client.opener.open.call_args.args[0]
+                self.assertEqual(request.method, 'HEAD')
+                self.assertEqual(request.headers, {})
+
     def test_kubectl_errors_never_echo_secret_payloads(self):
         result = subprocess.CompletedProcess(['kubectl'], 1, stdout=b'private-key', stderr=b'private-key')
         with patch.object(bootstrap.subprocess, 'run', return_value=result) as execute:

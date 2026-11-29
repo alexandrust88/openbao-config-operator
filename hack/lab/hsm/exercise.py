@@ -15,6 +15,23 @@ import identity as lab
 STAGE = 'provider setup'
 
 
+class HarnessError(RuntimeError):
+    """A locally generated diagnostic containing no provider response or credentials."""
+
+
+def check_response(status, result, method, path, expected, error_contains=None):
+    if status not in expected:
+        raise HarnessError(f'{method} {path}: unexpected HTTP {status}')
+    if error_contains and not any(error_contains in error for error in result.get('errors', [])):
+        raise HarnessError('negative operation failed without the expected API error')
+    if status == 500 and expected == (404, 500):
+        kind, reference = path.rsplit('/', 2)[-2:]
+        missing = f'unable to find PKI {kind} for reference: {reference}'
+        if kind not in ('key', 'issuer') or result.get('errors') != [missing]:
+            raise HarnessError(f'{method} {path}: HTTP 500 without the expected absent-reference error')
+    return result.get('data', {})
+
+
 def managed(profile, tenant, kind, name, spec, policy='Delete'):
     common = {'connectionRef': {'name': lab.CONNECTION}, 'deletionPolicy': policy}
     if tenant != 'root':
@@ -37,36 +54,36 @@ def assert_not_ready(obj, reference):
             if condition['type'] == 'Ready' and condition['status'] == 'False' and condition.get('observedGeneration') == current['metadata']['generation']:
                 message = condition.get('message', '').lower()
                 if f'key "{reference}" does not exist' not in message:
-                    raise RuntimeError('negative CR failed for an unrelated reason')
+                    raise HarnessError('negative CR failed for an unrelated reason')
                 return
         time.sleep(2)
-    raise RuntimeError('invalid external reference did not become NotReady')
+    raise HarnessError('invalid external reference did not become NotReady')
 
 
 def subject_key_id(public_der):
     def element(offset, expected):
         if offset + 2 > len(public_der) or public_der[offset] != expected:
-            raise RuntimeError('invalid provider SubjectPublicKeyInfo')
+            raise HarnessError('invalid provider SubjectPublicKeyInfo')
         length = public_der[offset + 1]
         start = offset + 2
         if length & 128:
             count = length & 127
             if count == 0 or start + count > len(public_der):
-                raise RuntimeError('invalid provider SubjectPublicKeyInfo length')
+                raise HarnessError('invalid provider SubjectPublicKeyInfo length')
             length = int.from_bytes(public_der[start:start + count], 'big')
             start += count
         end = start + length
         if end > len(public_der):
-            raise RuntimeError('truncated provider SubjectPublicKeyInfo')
+            raise HarnessError('truncated provider SubjectPublicKeyInfo')
         return start, end
 
     sequence, sequence_end = element(0, 48)
     if sequence_end != len(public_der):
-        raise RuntimeError('provider SubjectPublicKeyInfo has trailing data')
+        raise HarnessError('provider SubjectPublicKeyInfo has trailing data')
     _, algorithm_end = element(sequence, 48)
     bits, end = element(algorithm_end, 3)
     if end != sequence_end or bits >= end or public_der[bits] != 0:
-        raise RuntimeError('provider public key has unused bits')
+        raise HarnessError('provider public key has unused bits')
     return hashlib.sha1(public_der[bits + 1:end], usedforsecurity=False).hexdigest()
 
 
@@ -82,22 +99,14 @@ def run(profile, config, provider_public, restart, provider_check, mappings=None
     def call(tenant, method, path, body=None, expected=(200, 204), error_contains=None):
         with lab.forward('openbao', 'openbao-active', 8200) as port:
             status, result = lab.Bao(port).request(tenant, method, path, body, token)
-        if status not in expected:
-            raise RuntimeError(f'{profile}: {method} {path}: unexpected HTTP {status}')
-        if error_contains and not any(error_contains in error for error in result.get('errors', [])):
-            raise RuntimeError('negative operation failed without the expected API error')
-        if status == 400 and expected == (400, 404):
-            errors = ' '.join(result.get('errors', [])).lower()
-            if 'unable to find pki' not in errors and 'not found' not in errors:
-                raise RuntimeError('deletion read failed without an absent-object error')
-        return result.get('data', {})
+        return check_response(status, result, method, path, expected, error_contains)
 
     def crypto(tenant):
         message = b'independent PKCS11 external-key regression'
         encoded = base64.b64encode(message).decode()
         ciphertext = call(tenant, 'POST', mount + '/encrypt/aes', {'plaintext': encoded})['ciphertext']
         if call(tenant, 'POST', mount + '/decrypt/aes', {'ciphertext': ciphertext})['plaintext'] != encoded:
-            raise RuntimeError('provider-backed encryption round-trip differs')
+            raise HarnessError('provider-backed encryption round-trip differs')
         signature = call(tenant, 'POST', mount + '/sign/signing', {'input': encoded, 'hash_algorithm': 'sha2-256', **(signing_options or {})})['signature']
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
@@ -127,10 +136,10 @@ def run(profile, config, provider_public, restart, provider_check, mappings=None
         lab.apply(keys + [key, issuer]); lab.wait_ready(keys + [key, issuer])
         binding = call(tenant, 'GET', mount + '/keys/aes')
         if binding.get('type') != 'external-key' or binding.get('keys', {}).get('1') != config_name + ':aes':
-            raise RuntimeError('encryption consumer has the wrong external-key binding')
+            raise HarnessError('encryption consumer has the wrong external-key binding')
         observed_key = call(tenant, 'GET', pki + '/key/provider-key')
         if not observed_key.get('key_id') or observed_key.get('subject_key_id', '').replace(':', '').lower() != subject_key_id(provider_public):
-            raise RuntimeError('PKIKey readback differs from provider public key')
+            raise HarnessError('PKIKey readback differs from provider public key')
         original_plaintext = base64.b64encode(b'consumer deletion survival').decode()
         original_ciphertext = call(tenant, 'POST', mount + '/encrypt/aes', {'plaintext': original_plaintext})['ciphertext']
         crypto(tenant)
@@ -144,7 +153,7 @@ def run(profile, config, provider_public, restart, provider_check, mappings=None
             public = subprocess.run(['openssl', 'x509', '-in', str(directory / 'ca.pem'), '-pubkey', '-noout'], check=True, capture_output=True).stdout
             der = subprocess.run(['openssl', 'pkey', '-pubin', '-outform', 'DER'], input=public, check=True, capture_output=True).stdout
             if der != provider_public:
-                raise RuntimeError('CA does not use provider public key')
+                raise HarnessError('CA does not use provider public key')
             subprocess.run(['openssl', 'verify', '-verify_hostname', 'app.example.test', '-CAfile', str(directory / 'ca.pem'), str(directory / 'leaf.pem')], check=True, capture_output=True)
         STAGE = tenant + ' negative references and grants'
         print(profile + ': ' + tenant + ' checking negative cases and lifecycle', flush=True)
@@ -177,13 +186,21 @@ def run(profile, config, provider_public, restart, provider_check, mappings=None
         crypto(tenant)
         STAGE = tenant + ' consumer deletion and provider survival'
         for obj in keys + [role, issuer, key]:
+            STAGE = tenant + ' delete ' + obj['kind'] + '/' + obj['metadata']['name']
             delete(obj)
-        for path in (mount + '/keys/aes', mount + '/keys/signing', pki + '/issuer/provider-root', pki + '/key/provider-key'):
-            call(tenant, 'GET', path, expected=(400, 404))
+        for path in (mount + '/keys/aes', mount + '/keys/signing'):
+            STAGE = tenant + ' verify absent ' + path
+            call(tenant, 'GET', path, expected=(404,))
+        for path in (pki + '/issuer/provider-root', pki + '/key/provider-key'):
+            STAGE = tenant + ' verify absent ' + path
+            call(tenant, 'GET', path, expected=(404, 500))
+        STAGE = tenant + ' independent provider survival check'
         provider_check()
+        STAGE = tenant + ' recreate transit consumers'
         lab.apply(keys); lab.wait_ready(keys)
+        STAGE = tenant + ' decrypt ciphertext from deleted consumer'
         if call(tenant, 'POST', mount + '/decrypt/aes', {'ciphertext': original_ciphertext})['plaintext'] != original_plaintext:
-            raise RuntimeError('recreated consumer cannot decrypt ciphertext from its predecessor')
+            raise HarnessError('recreated consumer cannot decrypt ciphertext from its predecessor')
         crypto(tenant)
         if tenant == 'alpha':
             policy = lab.cr('ACLPolicy', profile + '-root-reader', {'name': profile + '-root-reader', 'policy': 'path \"' + mount + '/keys/aes\" { capabilities = [\"read\"] }'})

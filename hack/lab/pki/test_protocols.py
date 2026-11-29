@@ -21,17 +21,32 @@ class ProbeJobTest(unittest.TestCase):
 
         def kubectl(*args):
             calls.append(args)
+            if 'get' in args and 'pods' in args:
+                return b'{"items":[{"status":{"containerStatuses":[{"state":{"terminated":{"exitCode":17,"message":"private-key-material"}}}]}}]}'
             if 'get' in args:
                 return b'{"status":{"conditions":[{"type":"Failed","status":"True"}]}}'
             return b''
 
         with patch.object(protocols.identity, 'apply'), patch.object(protocols.lab, 'apply'), \
              patch.object(protocols.lab, 'kubectl', side_effect=kubectl), patch.object(protocols.time, 'sleep') as sleep:
-            with self.assertRaisesRegex(RuntimeError, 'Job failed: probe'):
+            with self.assertRaisesRegex(RuntimeError, r'Job failed: probe; container exit codes: \[17\]$'):
                 protocols.job('probe', 'fixture', 'exit 1', {})
         sleep.assert_not_called()
         self.assertTrue(any('secret' in call and 'delete' in call for call in calls))
         self.assertFalse(any('logs' in call for call in calls))
+
+
+class ACMEMountTest(unittest.TestCase):
+    def test_acme_headers_are_declared_before_nonce_probe(self):
+        api = Mock()
+        api.require_acme_nonce.side_effect = RuntimeError('nonce probe reached')
+        with patch.object(protocols.lab, 'resource') as resource, patch.object(protocols.lab, 'wait_ready'):
+            with self.assertRaisesRegex(RuntimeError, 'nonce probe reached'):
+                protocols.acme(api)
+        kind, _, spec = resource.call_args_list[0].args[1:]
+        self.assertEqual(kind, 'SecretsMount')
+        self.assertEqual(set(spec['allowedResponseHeaders']), {'Last-Modified', 'Replay-Nonce', 'Link', 'Location'})
+        api.require_acme_nonce.assert_called_once_with('pki-acme')
 
 
 class TLSClientTest(unittest.TestCase):

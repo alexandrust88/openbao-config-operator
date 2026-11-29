@@ -119,6 +119,20 @@ class HSMConfigTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, 'unrelated reason'):
                         exercise.assert_not_ready(obj, 'test-root:missing')
 
+    def test_deleted_pki_reference_accepts_only_specific_server_error(self):
+        for kind in ('issuer', 'key'):
+            path = 'hsm-pki/' + kind + '/deleted'
+            missing = {'errors': [f'unable to find PKI {kind} for reference: deleted']}
+            self.assertEqual(exercise.check_response(500, missing, 'GET', path, (404, 500)), {})
+            self.assertEqual(exercise.check_response(404, {}, 'GET', path, (404, 500)), {})
+            for status, response in [(200, {}), (403, {}), (400, missing),
+                                     (500, {'errors': ['permission denied']}),
+                                     (500, {'errors': [f'unable to find PKI {kind} for reference: other']})]:
+                with self.assertRaises(exercise.HarnessError):
+                    exercise.check_response(status, response, 'GET', path, (404, 500))
+        with self.assertRaises(exercise.HarnessError):
+            exercise.check_response(500, {'errors': ['not found']}, 'GET', 'transit/keys/aes', (404,))
+
     def test_runtime_is_ci_only(self):
         with patch.dict(provider.os.environ, {}, clear=True):
             with self.assertRaisesRegex(RuntimeError, 'GitHub Actions'):

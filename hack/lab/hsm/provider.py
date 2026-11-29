@@ -183,5 +183,5 @@ if __name__ == '__main__':
     try:
         main(sys.argv[1])
     except Exception as error:
-        print('HSM CI failed during ' + exercise.STAGE + ': ' + type(error).__name__ + '; provider/API payloads withheld', file=sys.stderr)
+        print('HSM CI failed during ' + exercise.STAGE + ': ' + (str(error) if isinstance(error, exercise.HarnessError) else type(error).__name__) + '; provider/API payloads withheld', file=sys.stderr)
         sys.exit(1)

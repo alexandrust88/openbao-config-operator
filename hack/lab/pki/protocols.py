@@ -46,6 +46,16 @@ class API:
             error.close()
             raise RuntimeError(f'OpenBao PKI request failed with HTTP {error.code}; response withheld') from None
 
+    def require_acme_nonce(self, mount):
+        request = urllib.request.Request(self.base + mount + '/acme/new-nonce', method='HEAD')
+        try:
+            with self.opener.open(request, timeout=30) as response:
+                if not response.headers.get('Replay-Nonce'):
+                    raise RuntimeError('ACME Replay-Nonce header missing; check SecretsMount.allowedResponseHeaders')
+        except urllib.error.HTTPError as error:
+            error.close()
+            raise RuntimeError(f'ACME nonce probe failed with HTTP {error.code}; response withheld') from None
+
     def call(self, path, payload=None):
         body = self.raw(path, json.dumps(payload).encode() if payload is not None else None)
         return json.loads(body).get('data', {}) if body else {}
@@ -55,8 +65,11 @@ def issue(api, mount, domain='localhost'):
     return api.call(mount + '/issue/client', {'common_name': domain, 'ttl': '1h'})
 
 
-def mount(name):
-    lab.resource('sys', 'SecretsMount', name, {'path': name, 'type': 'pki', 'maxLeaseTTL': '8760h'})
+def mount(name, response_headers=None):
+    spec = {'path': name, 'type': 'pki', 'maxLeaseTTL': '8760h'}
+    if response_headers:
+        spec['allowedResponseHeaders'] = response_headers
+    lab.resource('sys', 'SecretsMount', name, spec)
     lab.wait_ready('secretsmount', name)
 
 
@@ -174,7 +187,14 @@ def job(name, image, script, files, ports=None):
             current = json.loads(lab.kubectl('-n', NAMESPACE, 'get', 'job', name, '-o', 'json'))
             conditions = current.get('status', {}).get('conditions', [])
             if any(c['type'] == 'Failed' and c['status'] == 'True' for c in conditions):
-                raise RuntimeError('PKI probe Job failed: ' + name)
+                pods = json.loads(lab.kubectl('-n', NAMESPACE, 'get', 'pods', '-l', 'job-name=' + name, '-o', 'json'))
+                exit_codes = []
+                for pod in pods.get('items', []):
+                    for container in pod.get('status', {}).get('containerStatuses', []):
+                        code = container.get('state', {}).get('terminated', {}).get('exitCode')
+                        if isinstance(code, int):
+                            exit_codes.append(code)
+                raise RuntimeError('PKI probe Job failed: ' + name + '; container exit codes: ' + str(exit_codes))
             if any(c['type'] == 'Complete' and c['status'] == 'True' for c in conditions):
                 break
             time.sleep(2)
@@ -189,7 +209,7 @@ def job(name, image, script, files, ports=None):
 def acme(api):
     name = 'pki-acme'
     domain = 'acme.' + NAMESPACE + '.svc.cluster.local'
-    mount(name)
+    mount(name, ['Last-Modified', 'Replay-Nonce', 'Link', 'Location'])
     root_issuer(name, 'Lab ACME root')
     role(name, domain)
     address = 'https://openbao-active.openbao.svc:8200/v1/' + name
@@ -198,6 +218,7 @@ def acme(api):
     lab.resource('secrets', 'PKIACMEConfig', name, {'mountPath': name, 'enabled': True,
                  'allowedRoles': ['client'], 'defaultDirectoryPolicy': 'role:client'})
     lab.wait_ready('pkiacmeconfig', name)
+    api.require_acme_nonce(name)
     lab.apply({'apiVersion': 'v1', 'kind': 'Service', 'metadata': {'name': 'acme', 'namespace': NAMESPACE},
                'spec': {'selector': {'pki-probe': 'pki-acme'}, 'ports': [{'port': 80, 'targetPort': 8080}]}})
     ca = json.loads(lab.kubectl('-n', 'openbao', 'get', 'configmap', 'openbao-ca', '-o', 'json'))['data']['ca.crt']

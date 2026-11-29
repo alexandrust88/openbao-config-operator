@@ -158,5 +158,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        print(f"NetHSM compatibility profile failed during {exercise.STAGE} ({type(error).__name__}); no sensitive diagnostics emitted", file=sys.stderr)
+        detail = str(error) if isinstance(error, exercise.HarnessError) else type(error).__name__
+        print(f"NetHSM compatibility profile failed during {exercise.STAGE}: {detail}; provider/API payloads withheld", file=sys.stderr)
         sys.exit(1)
