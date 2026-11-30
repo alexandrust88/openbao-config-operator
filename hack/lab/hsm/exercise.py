@@ -27,7 +27,10 @@ def check_response(status, result, method, path, expected, error_contains=None):
     if status == 500 and expected == (404, 500):
         kind, reference = path.rsplit('/', 2)[-2:]
         missing = f'unable to find PKI {kind} for reference: {reference}'
-        if kind not in ('key', 'issuer') or result.get('errors') != [missing]:
+        messages = result.get('errors', [])
+        # OpenBao wraps routed backend errors with go-multierror before JSON encoding.
+        accepted = (missing, '1 error occurred:\n\t* ' + missing)
+        if kind not in ('key', 'issuer') or len(messages) != 1 or not isinstance(messages[0], str) or messages[0].strip() not in accepted:
             raise HarnessError(f'{method} {path}: HTTP 500 without the expected absent-reference error')
     return result.get('data', {})
 

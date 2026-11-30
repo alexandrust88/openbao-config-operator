@@ -49,6 +49,14 @@ def run_probe(image, command, namespace, secret_name, env=None, volumes=None, mo
                     message = terminated.get('message', '').strip()
                     if re.fullmatch(r'SQL_FAILURE code=(?:[0-9]{4}|unknown)(?: tls=(?:certificate|hostname|server-disabled|ca-file|protocol|unclassified))?', message):
                         print(message, flush=True)
+                    if re.fullmatch(r'POSTGRES_FAILURE code=(?:[0-9A-Z]{5}|unknown) category=(?:assertion|client|dns|auth|tls|connection|query)', message):
+                        print(message, flush=True)
+                    exit_code = terminated.get('exitCode')
+                    if type(exit_code) is int:
+                        print('DATABASE_PROBE_EXIT code=' + str(exit_code), flush=True)
+                    waiting = container.get('state', {}).get('waiting', {}).get('reason')
+                    if waiting in ('ErrImagePull', 'ImagePullBackOff', 'CreateContainerConfigError', 'CreateContainerError', 'ContainerCreating'):
+                        print('DATABASE_PROBE_WAIT reason=' + waiting, flush=True)
         except (RuntimeError, ValueError):
             pass
         raise

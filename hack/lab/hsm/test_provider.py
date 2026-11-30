@@ -124,9 +124,14 @@ class HSMConfigTests(unittest.TestCase):
             path = 'hsm-pki/' + kind + '/deleted'
             missing = {'errors': [f'unable to find PKI {kind} for reference: deleted']}
             self.assertEqual(exercise.check_response(500, missing, 'GET', path, (404, 500)), {})
+            wrapped = {'errors': ['1 error occurred:\n\t* ' + missing['errors'][0] + '\n\n']}
+            self.assertEqual(exercise.check_response(500, wrapped, 'GET', path, (404, 500)), {})
             self.assertEqual(exercise.check_response(404, {}, 'GET', path, (404, 500)), {})
             for status, response in [(200, {}), (403, {}), (400, missing),
                                      (500, {'errors': ['permission denied']}),
+                                     (500, {'errors': ['2 errors occurred:\n\t* ' + missing['errors'][0] + '\n\t* permission denied\n\n']}),
+                                     (500, {'errors': [missing['errors'][0], 'permission denied']}),
+                                     (500, {'errors': [missing['errors'][0] + '-other']}),
                                      (500, {'errors': [f'unable to find PKI {kind} for reference: other']})]:
                 with self.assertRaises(exercise.HarnessError):
                     exercise.check_response(status, response, 'GET', path, (404, 500))

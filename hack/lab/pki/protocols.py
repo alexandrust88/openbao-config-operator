@@ -223,7 +223,7 @@ def acme(api):
                'spec': {'selector': {'pki-probe': 'pki-acme'}, 'ports': [{'port': 80, 'targetPort': 8080}]}})
     ca = json.loads(lab.kubectl('-n', 'openbao', 'get', 'configmap', 'openbao-ca', '-o', 'json'))['data']['ca.crt']
     script = ('export LEGO_CA_CERTIFICATES=/input/bao-ca.pem\n'
-              'lego --path=/work/lego --server=' + address + '/acme/directory --accept-tos '
+              '/lego --path=/work/lego --server=' + address + '/acme/directory --accept-tos '
               '--email=ci@example.invalid --domains=' + domain + ' --http --http.port=:8080 run >/work/output 2>&1\n'
               'cat /work/lego/certificates/' + domain + '.crt')
     certificate = job('pki-acme', LEGO_IMAGE, script, {'bao-ca.pem': ca}, [{'containerPort': 8080}])

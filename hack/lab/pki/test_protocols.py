@@ -49,6 +49,22 @@ class ACMEMountTest(unittest.TestCase):
         api.require_acme_nonce.assert_called_once_with('pki-acme')
 
 
+    def test_acme_uses_published_image_binary_outside_path(self):
+        with patch.object(protocols.lab, 'resource'), patch.object(protocols.lab, 'wait_ready'), \
+             patch.object(protocols.lab, 'apply'), \
+             patch.object(protocols.lab, 'kubectl', return_value=b'{"data":{"ca.crt":"test-ca"}}'), \
+             patch.object(protocols, 'job', side_effect=RuntimeError('job submitted')) as job:
+            with self.assertRaisesRegex(RuntimeError, 'job submitted'):
+                protocols.acme(Mock())
+        name, image, script, files, ports = job.call_args.args
+        self.assertEqual(name, 'pki-acme')
+        self.assertEqual(image, protocols.LEGO_IMAGE)
+        self.assertTrue(script.splitlines()[1].startswith('/lego --path=/work/lego --server=https://'))
+        self.assertIn('--http.port=:8080 run', script)
+        self.assertEqual(files, {'bao-ca.pem': 'test-ca'})
+        self.assertEqual(ports, [{'containerPort': 8080}])
+
+
 class TLSClientTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
