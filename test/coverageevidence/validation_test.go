@@ -1,6 +1,8 @@
 package coverageevidence
 
 import (
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,7 +24,10 @@ func TestSchemaLeaves(t *testing.T) {
 
 func TestEvidenceValidation(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "sample_test.go"), []byte("package sample\nfunc TestRemoteValue(t *testing.T) {}\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "sample_test.go"), []byte("package sample\nfunc TestRemoteValue(t *testing.T) { _ = \"value\" }\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "other_test.go"), []byte("package sample\n// value appears only in a comment\nfunc TestOther(t *testing.T) {}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	f := field{"test.example/v1", "Example", "spec.value"}
@@ -32,7 +37,7 @@ func TestEvidenceValidation(t *testing.T) {
 		rows []evidence
 		want string
 	}
-	cases := make([]validationCase, 0, 14)
+	cases := make([]validationCase, 0, 15)
 	cases = append(cases,
 		validationCase{"valid", []evidence{valid}, ""},
 		validationCase{"unknown", []evidence{{Field: f, Class: "unknown", Limitation: "Not audited"}}, ""},
@@ -47,6 +52,7 @@ func TestEvidenceValidation(t *testing.T) {
 		{"invented-class", "invalid evidence class", func(r *evidence) { r.Class = "fully-covered" }},
 		{"missing-file", "no such file", func(r *evidence) { r.Reference = "missing_test.go#TestRemoteValue" }},
 		{"missing-symbol", "not found", func(r *evidence) { r.Reference = "sample_test.go#TestMissing" }},
+		{"field-not-named", "does not name field", func(r *evidence) { r.Reference = "other_test.go#TestOther" }},
 		{"escaping-path", "repository-relative", func(r *evidence) { r.Reference = "../sample_test.go#TestRemoteValue" }},
 		{"temporary-path", "repository-relative", func(r *evidence) { r.Reference = ".tmp/sample_test.go#TestRemoteValue" }},
 		{"no-test-symbol", "requires", func(r *evidence) { r.Reference = "sample_test.go" }},
@@ -141,10 +147,31 @@ func TestGinkgoEvidenceReference(t *testing.T) {
 		{"remote values", false}, {"not an It", false}, {"titleVariable", false}, {"", false},
 	} {
 		t.Run(tc.title, func(t *testing.T) {
-			err := referenceExists(root, "ginkgo_test.go#It:"+tc.title, true)
+			err := referenceExists(root, "ginkgo_test.go#It:"+tc.title, "remote")
 			if (err == nil) != tc.valid {
 				t.Fatalf("valid=%v, error=%v", tc.valid, err)
 			}
 		})
+	}
+}
+
+func TestEvidenceLeafMatchesWholeFieldNames(t *testing.T) {
+	for _, tc := range []struct {
+		source string
+		want   bool
+	}{
+		{`package sample; func TestRemoteValue() {}`, false},
+		{`package sample; var otherValue = "valueSuffix"`, false},
+		{`package sample; var Value int`, true},
+		{`package sample; var field = "spec.value"`, true},
+		{`package sample; var field = "value"`, true},
+	} {
+		source, err := parser.ParseFile(token.NewFileSet(), "sample_test.go", tc.source, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := namesLeaf(source, "value"); got != tc.want {
+			t.Errorf("%q: got %v, want %v", tc.source, got, tc.want)
+		}
 	}
 }

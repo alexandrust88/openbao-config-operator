@@ -36,11 +36,12 @@ configuration and are left out. This is a classification of path templates, not 
 
 ### Why the typed count changes between snapshots
 
-The 2.7.2 snapshot omits 14 typed paths present in 2.6.5 and adds no typed paths: three Kerberos auth,
-three LDAP auth, two RADIUS auth, and six LDAP/OpenLDAP secrets-engine paths. These integrations
-require external plugins in the later server snapshot. Their CRDs remain in the plugin-gated catalogue;
-their absence from the builtin snapshot does not mean the operator removed those kinds. Snapshot
-coverage and live-tested compatibility are separate; see the [compatibility reference](reference/compatibility.md).
+The 2.7.2 snapshot omits 14 typed paths present in 2.6.5 (3 kerberos auth, 3 ldap auth, 2 radius auth, 3 ldap secrets engine, 3 openldap secrets engine) and adds 0.
+
+Snapshot differences can reflect which external plugins were loaded. A missing path does not by itself
+mean the operator removed its kind; check the [kind catalogue](kinds.md) for plugin requirements.
+Snapshot coverage and live-tested compatibility are separate; see the
+[compatibility reference](reference/compatibility.md).
 
 ## Endpoint-only paths
 

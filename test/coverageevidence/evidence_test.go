@@ -115,7 +115,8 @@ func readLedger(path string) ([]evidence, error) {
 	return rows, nil
 }
 
-func referenceExists(root, reference string, requireTest bool) error {
+// referenceExists checks the reference; a non-empty leaf requires a Go test file that names the field.
+func referenceExists(root, reference, leaf string) error {
 	path, symbol, _ := strings.Cut(reference, "#")
 	if !filepath.IsLocal(path) || filepath.ToSlash(filepath.Clean(path)) != path || strings.HasPrefix(path, ".tmp/") {
 		return fmt.Errorf("reference must be a clean repository-relative tracked source path: %q", reference)
@@ -127,7 +128,7 @@ func referenceExists(root, reference string, requireTest bool) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("reference is not a regular file: %s", path)
 	}
-	if !requireTest && symbol == "" {
+	if leaf == "" && symbol == "" {
 		return nil
 	}
 	title, ginkgo := strings.CutPrefix(symbol, "It:")
@@ -137,6 +138,9 @@ func referenceExists(root, reference string, requireTest bool) error {
 	source, err := parser.ParseFile(token.NewFileSet(), filepath.Join(root, path), nil, 0)
 	if err != nil {
 		return err
+	}
+	if leaf != "" && !namesLeaf(source, leaf) {
+		return fmt.Errorf("%s does not name field %q in an identifier or string literal", path, leaf)
 	}
 	if ginkgo {
 		found := false
@@ -174,6 +178,30 @@ func referenceExists(root, reference string, requireTest bool) error {
 		}
 	}
 	return fmt.Errorf("test symbol %q not found in %s", symbol, path)
+}
+
+func namesLeaf(source *ast.File, leaf string) bool {
+	leaf = strings.ToLower(leaf)
+	found := false
+	ast.Inspect(source, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.Ident:
+			found = found || strings.EqualFold(n.Name, leaf)
+		case *ast.BasicLit:
+			if n.Kind == token.STRING {
+				value, err := strconv.Unquote(n.Value)
+				if err == nil {
+					for _, part := range strings.FieldsFunc(value, func(r rune) bool {
+						return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_')
+					}) {
+						found = found || strings.EqualFold(part, leaf)
+					}
+				}
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 func fixtureDocuments(root, path string) ([]map[string]any, error) {
@@ -252,7 +280,11 @@ func validate(root string, fields []field, rows []evidence) error {
 			if strings.TrimSpace(row.Assertion) == "" {
 				return fmt.Errorf("missing assertion for %+v", row.Field)
 			}
-			if err := referenceExists(root, row.Reference, strings.HasSuffix(row.Class, "-test")); err != nil {
+			leaf := ""
+			if strings.HasSuffix(row.Class, "-test") {
+				leaf = strings.TrimSuffix(row.Field.Path[strings.LastIndex(row.Field.Path, ".")+1:], "[]")
+			}
+			if err := referenceExists(root, row.Reference, leaf); err != nil {
 				return fmt.Errorf("%+v: %w", row.Field, err)
 			}
 			if row.Class == "fixture" {

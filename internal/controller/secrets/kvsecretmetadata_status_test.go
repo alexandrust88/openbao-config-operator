@@ -52,7 +52,7 @@ func TestKVMetadataPublicStatus(t *testing.T) {
 
 func TestKVMetadataMalformedStatus(t *testing.T) {
 	for _, observed := range []engine.Payload{
-		{"current_version": -1}, {"current_metadata_version": 1.5}, {"current_version": "private-invalid"}, {"created_time": "private-invalid"}, {"created_time": true},
+		{"current_version": -1}, {"current_metadata_version": json.Number("1.5")}, {"current_version": "private-invalid"}, {"created_time": "private-invalid"}, {"created_time": true},
 	} {
 		m := &secretsv1alpha1.KVSecretMetadata{}
 		m.Status.DataVersion = new(int64(4))

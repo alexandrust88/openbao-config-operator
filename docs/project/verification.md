@@ -198,7 +198,7 @@ that all profiles have already passed on the current commit; inspect the individ
 
 PostgreSQL, MySQL, MariaDB, Cassandra, InfluxDB and Valkey use built-in database plugins.
 External database plugins, including MongoDB, are outside the runnable suite. Redis alias support is
-not evidence of a tested Redis server, and Elasticsearch remains unverified here. Unit tests
+not evidence of a tested Redis server, and Elasticsearch is not tested. Unit tests
 and chart rendering validate the harness and resource shape, not database interoperability.
 
 ## GitOps delivery regression

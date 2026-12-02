@@ -91,10 +91,12 @@ because their managers cannot update the accompanying platform checksum pins. Up
 version and all its platform checksums together from the upstream release, then verify downloads
 on the supported platforms. The normal PR checks do not exercise the devcontainer installation.
 The crypto lab source archives (BouncyHsm, SoftHSM, kms-pkcs11 and nethsm-pkcs11) are also
-maintained manually: update each version, archive checksum and the kms-pkcs11 binary hashes in
-`hack/lab/hsm/provider.py` together. The NetHSM Dockerfile base is supplied by the CI build, so its
-placeholder image is excluded from registry lookups. Trust-manager updates wait until both the
-chart and controller image are eligible; a single pending update does not satisfy that group.
+maintained manually: update each version and archive checksum in `hack/lab/hsm/dockerfile` and
+`hack/lab/nethsm/dockerfile` together; the plugin hash is computed from the built image. The NetHSM Dockerfile base is supplied by the CI build, so its
+placeholder image is excluded from registry lookups. The cert-manager and trust-manager groups
+of the PKI lab wait until the chart and every digest-pinned image of that group are eligible; a
+partial set of pending updates does not open a PR, and `hack/lab/pki-up.sh` refuses an image tag
+that differs from its chart version.
 
 ## General
 

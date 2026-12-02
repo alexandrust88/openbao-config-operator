@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -22,6 +23,7 @@ import (
 	commonv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/common/v1alpha1"
 	secretsv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/secrets/v1alpha1"
 	"github.com/alexandrust88/openbao-config-operator/internal/controller/secrets"
+	"github.com/alexandrust88/openbao-config-operator/internal/engine"
 	"github.com/alexandrust88/openbao-config-operator/internal/openbao"
 )
 
@@ -73,35 +75,55 @@ func testSSHZeroAddress(ctx context.Context, t *testing.T, e env, ns string) {
 			t.Fatal("OTP response has no credential")
 		}
 	}
-	mustWrite(ctx, t, bao, path, map[string]any{"roles": []string{"bob"}})
-	waitFor(t, "SSH override drift repaired", func() error {
-		observed, err := bao.Read(ctx, path)
-		if err != nil {
-			return err
+	expectRoles := func(want string) func() error {
+		return func() error {
+			observed, err := bao.Read(ctx, path)
+			if err != nil {
+				return err
+			}
+			if got := fmt.Sprint(observed["roles"]); got != want {
+				return fmt.Errorf("override roles = %s, want %s", got, want)
+			}
+			return nil
 		}
-		if fmt.Sprint(observed["roles"]) != "[alice bob]" {
-			return errors.New("override roles not restored")
-		}
-		return nil
-	})
+	}
+	mustWrite(ctx, t, bao, mount+"/roles/carol", map[string]any{"key_type": "otp", "default_user": "ubuntu", "cidr_list": "192.0.2.0/24"})
+	mustWrite(ctx, t, bao, path, map[string]any{"roles": []string{"alice", "bob", "carol"}})
+	waitFor(t, "SSH override drift repaired", expectRoles("[alice bob]"))
 	if err := bao.Delete(ctx, mount+"/roles/alice"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "deleted SSH role blocks override", func() error {
-		return expectSynced(ctx, e.k8s, obj, commonv1alpha1.ReasonReferenceNotReady, "does not exist")
+	waitFor(t, "deleted SSH role reported", func() error {
+		return expectSynced(ctx, e.k8s, obj, commonv1alpha1.ReasonReferenceNotReady, `"alice"`)
 	})
 	mustWrite(ctx, t, bao, mount+"/roles/alice", map[string]any{"key_type": "otp", "default_user": "ubuntu", "cidr_list": "192.0.2.0/24", "exclude_cidr_list": "192.0.2.128/25"})
-	waitFor(t, "recreated role restores explicit desired override", func() error {
-		observed, err := bao.Read(ctx, path)
-		if err != nil {
+	stayFor(t, "recreated role not granted again", 10*time.Second, func() error {
+		if err := expectSynced(ctx, e.k8s, obj, commonv1alpha1.ReasonReferenceNotReady, `"alice"`); err != nil {
 			return err
 		}
-		if fmt.Sprint(observed["roles"]) != "[alice bob]" {
-			return errors.New("override roles not restored")
-		}
-		return expectReady(ctx, e.k8s, obj)
+		return expectRoles("[bob]")()
 	})
-	mustWrite(ctx, t, bao, path, map[string]any{"roles": []string{"bob", "alice"}})
+	sshOTPDenied(ctx, t, bao, mount, "198.51.100.10")
+	waitFor(t, "SSH override spec changed", func() error {
+		if err := e.k8s.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
+			return err
+		}
+		obj.Spec.Roles = []string{"bob", "alice"}
+		return e.k8s.Update(ctx, obj)
+	})
+	waitFor(t, "spec change grants the recreated role", func() error {
+		if err := expectRoles("[bob alice]")(); err != nil {
+			return err
+		}
+		if err := e.k8s.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
+			return err
+		}
+		if !engine.Reconciled(obj) {
+			return fmt.Errorf("not reconciled: %+v", obj.Status.Conditions)
+		}
+		return nil
+	})
+	mustWrite(ctx, t, bao, path, map[string]any{"roles": []string{"alice", "bob"}})
 	secretsExpectNoWrites(t, "SSHZeroAddressConfig")
 	if err := e.k8s.Delete(ctx, obj); err != nil {
 		t.Fatal(err)
@@ -127,6 +149,29 @@ func testSSHZeroAddress(ctx context.Context, t *testing.T, e env, ns string) {
 	waitFor(t, "orphan resource gone", func() error { return expectGone(ctx, e.k8s, obj) })
 	if _, err := bao.Read(ctx, path); err != nil {
 		t.Fatalf("orphan override removed: %v", err)
+	}
+
+	for _, role := range []string{"alice", "bob", "carol"} {
+		if err := bao.Delete(ctx, mount+"/roles/"+role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := expectRoles("[]")(); err != nil {
+		t.Fatalf("OpenBao no longer keeps an empty list: %v", err)
+	}
+	mustWrite(ctx, t, bao, mount+"/roles/alice", map[string]any{"key_type": "otp", "default_user": "ubuntu", "cidr_list": "192.0.2.0/24"})
+	obj.ResourceVersion = ""
+	obj.UID = ""
+	obj.Name = strings.TrimSuffix(obj.Name, "-orphan") + "-after-empty"
+	obj.Spec.Roles = []string{"alice"}
+	obj.Spec.CreationPolicy = commonv1alpha1.CreationPolicyCreate
+	obj.Status = secretsv1alpha1.SSHZeroAddressConfigStatus{}
+	obj.Finalizers = nil
+	obj.DeletionTimestamp = nil
+	mustCreate(ctx, t, e.k8s, obj)
+	waitFor(t, "creationPolicy Create takes an empty list", func() error { return expectReady(ctx, e.k8s, obj) })
+	if err := expectRoles("[alice]")(); err != nil {
+		t.Fatal(err)
 	}
 }
 

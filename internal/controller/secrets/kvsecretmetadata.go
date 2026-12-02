@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"strings"
 	"time"
 
@@ -213,9 +212,6 @@ func (KVSecretMetadataAdapter) WriteStatus(_ context.Context, _ openbao.Client, 
 			continue
 		}
 		version, ok := asInt64(observed[key])
-		if number, floating := observed[key].(float64); floating && (math.IsNaN(number) || math.IsInf(number, 0) || math.Trunc(number) != number || number >= math.Exp2(63)) {
-			ok = false
-		}
 		if !ok || version < 0 {
 			return fmt.Errorf("metadata response has invalid %s", key)
 		}

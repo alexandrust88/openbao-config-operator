@@ -139,6 +139,7 @@ and `serverID` too while the resource holds a path.
 | `KVSecretMetadata` | `dataVersion`, `metadataVersion`, `remoteCreatedTime` | current data and metadata versions and the remote path's creation time, read from metadata; no secret values. Omitted means unavailable, not zero. The timestamp is normalised to microseconds. |
 | `BaoNamespace` | `namespaceUUID`, `remotePath`, `locked`, `tainted` | namespace identity, its OpenBao path, and observed lock/deletion state. `id` remains the namespace accessor. Optional state fields are omitted when unavailable; these observations do not implement identity pinning. |
 | `CertAuthCRL` | `appliedCRLSHA256`, `appliedCRLNumber`, `appliedCRLGeneration` | public DER fingerprint, publication number when parseable, and spec generation acknowledged by the last successful PEM write. These are input evidence, not proof of current remote contents or issuer validation; successful URL writes clear them. |
+| `SSHZeroAddressConfig` | `grantedGeneration` | spec generation whose roles were all on the remote list. While it equals the current generation, an observed removal is not repaired: the resource reports `ReferenceNotReady` until the spec changes. |
 | `RandomSecret` | `refreshNonce`, `pathCreated` | the `spec.refreshNonce` of the current value; as for `KVSecret` |
 | `PKIIssuer` | `keyID`, `csr` | the issuer's key ID; the CSR of an intermediate waiting to be signed |
 | `SSHCA` | `publicKey` | the CA's OpenSSH public key |

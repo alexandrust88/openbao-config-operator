@@ -23,9 +23,15 @@ kubectl -n openbao-config wait sshzeroaddressconfigs.secrets.obco.dev/ssh-zero-a
   --for=condition=Ready --timeout=120s
 ```
 
-`roles` contains OpenBao role names, not Kubernetes resource names. Each role must already exist before OpenBao accepts the configuration; the operator reports `ReferenceNotReady` and retries while its prerequisite is being created. Multiple resources must not manage the same mount's override list.
+`roles` contains OpenBao role names, not Kubernetes resource names. OpenBao accepts the configuration only when every listed role exists. Until then the operator reports `ReferenceNotReady` and retries, so the resource becomes Ready once the roles are created. Multiple resources must not manage the same mount's override list.
 
-The role names in `spec.roles` remain the desired override list. If a role is deleted, OpenBao removes its override; if a role with the same name is recreated, reconciliation restores the override. To revoke that permission permanently, remove the name from `spec.roles` before deleting or recreating the role. Restrict both role management and override configuration to trusted administrators.
+When a role is deleted, OpenBao removes it from the override list. When the operator observes that removal, it refuses to add the role back, including a recreated role with the same name. The same applies to a role removed from the list in any other way, including deleting `ssh/config/zeroaddress`. The resource reports `ReferenceNotReady` naming the role, and `status.grantedGeneration` stays at the generation that granted it.
+
+To grant the role again, make any spec change that increases `metadata.generation`, such as reordering `roles`. To clear the condition without granting it, remove the name from `spec.roles`; when it is the only listed role, delete the resource instead, because `roles` needs at least one entry.
+
+With `creationPolicy: Adopt`, deleting the entire remote configuration is different from OpenBao retaining an empty role list: the resource reports `NotFound` until the remote configuration is recreated outside this resource. A spec change does not override the adoption policy.
+
+Removal followed by an out-of-band re-grant entirely between observations is not detected. The protection holds only while the granted generation is current: any spec change, including one unrelated to `roles`, or a resource restored without its status, writes the full list again. Roles added to the list outside the spec are still removed. Restrict both role management and override configuration to trusted administrators.
 
 `allowAnyAddress: true` is required because the override bypasses **both allowed and excluded CIDRs**. This affects OTP credential issuance, not CA-signed SSH certificates. Restrict access to `ssh/creds/emergency-otp` with an OpenBao ACL policy; this setting does not grant permission to call that endpoint.
 
@@ -37,7 +43,7 @@ With the `bao` CLI authenticated to the same OpenBao namespace:
 bao read -field=roles ssh/config/zeroaddress
 ```
 
-The result should include `emergency-otp`. Integration tests cover real OTP issuance outside allowed CIDRs and inside excluded CIDRs, in both root and child namespaces. They also check drift repair and unchanged-state reconciliation without additional writes.
+The result should include `emergency-otp`. Integration tests cover real OTP issuance outside allowed CIDRs and inside excluded CIDRs, in both root and child namespaces. They also check that a resource created before its roles becomes Ready, that a deleted and recreated role is granted again only after a spec change, that the empty list OpenBao keeps after the last role is deleted does not block `creationPolicy: Create`, drift repair, and unchanged-state reconciliation without additional writes.
 
 ## Restore the role's CIDR restrictions
 

@@ -42,8 +42,11 @@ For every non-unknown row supply a repository-relative `reference`, a precise `a
 and a `limitation`. Test classifications require `path/to/file_test.go#TestFunction` or
 `path/to/file_test.go#It:exact literal title`. The gate checks the named function or
 an actual `It` call whose first argument is that exact string literal. Computed titles
-are not accepted. References must point to durable source files, not
-ignored `.tmp` run artefacts. Catalogued assertions are a reviewed subset; full live-kit YAML
+are not accepted. The cited test file must also name the field's last path segment
+(case-insensitive) as a complete identifier or token in a string literal; identifier substrings and comments do not count. This check is
+file-wide, so it does not prove that the named function asserts the field, and short
+segments such as `key` or `type` match almost any file. References must point to durable
+source files, not ignored `.tmp` run artefacts. Catalogued assertions are a reviewed subset; full live-kit YAML
 supplies fixture-only evidence for other leaves. Unknown rows remain explicit work to
 inventory, not fabricated proof. The gate prints current classification totals.
 Record successful runs, versions, authentication and namespace profiles separately

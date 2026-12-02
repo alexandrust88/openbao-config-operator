@@ -15,12 +15,65 @@ import exercise
 
 class HSMConfigTests(unittest.TestCase):
     def test_plugin_environment_is_explicit_and_hcl_escaped(self):
-        result = provider.plugin_config('test', '/usr/lib/provider.so', ['CONFIG=a"b\\c'], 'amd64')
+        result = provider.plugin_config('test', '/usr/lib/provider.so', ['CONFIG=a"b\\c'], 'a' * 64)
         self.assertIn('CONFIG=a\\"b\\\\c', result)
         self.assertIn('plugin_auto_download = false', result)
-        self.assertIn(provider.PLUGIN_SHA['amd64'], result)
-        with self.assertRaises(KeyError):
-            provider.plugin_config('test', '/lib.so', [], 'unknown')
+        self.assertIn('sha256sum = "' + 'a' * 64 + '"', result)
+
+    def test_plugin_hash_comes_from_the_built_image(self):
+        digest = '0123456789abcdef' * 4
+        with patch.dict(provider.os.environ, {'LAB_PKCS11_PLUGIN_SHA': digest}):
+            self.assertEqual(provider.plugin_sha(), digest)
+        for value in (None, '', digest.upper(), digest[:-1], digest + '  /plugins/pkcs11'):
+            environment = {} if value is None else {'LAB_PKCS11_PLUGIN_SHA': value}
+            with patch.dict(provider.os.environ, environment, clear=True), self.assertRaises(exercise.HarnessError):
+                provider.plugin_sha()
+
+    def test_provider_check_selects_keys_by_id_and_keeps_pin_out_of_argv(self):
+        scripts = []
+        with patch.object(provider, 'execute', side_effect=lambda script: scripts.append(script) or ''):
+            provider.provider_check('PREFIX; ', 'pkcs11-tool --pin env:HSM_PIN ')
+        operations = {'--sign': '--id 02', '--verify': '--id 02', '--encrypt': '--id 01', '--decrypt': '--id 01'}
+        for operation, selector in operations.items():
+            script = next(script for script in scripts if operation + ' ' in script)
+            self.assertIn(selector, script)
+            self.assertNotIn('--label', script)
+        self.assertTrue(scripts[-1].startswith('cmp -s /tmp/hsm-plain /tmp/hsm-decrypted'))
+
+    def test_provider_failure_reports_step_and_pkcs11_code_only(self):
+        stderr = ('Using decrypt algorithm AES-ECB\nerror: PKCS11 function C_DecryptInit failed: '
+                  'rv = CKR_KEY_FUNCTION_NOT_PERMITTED (0x68)\nAborting.\npin=sensitive-value\n')
+        failure = provider.lab.KubectlError(('-n', 'openbao', 'exec'), stderr)
+        with patch.object(provider, 'execute', side_effect=['', '', '', failure]):
+            with self.assertRaises(exercise.HarnessError) as raised:
+                provider.provider_check('', '')
+        self.assertEqual(str(raised.exception), 'PKCS#11 AES-ECB decrypt failed: CKR_KEY_FUNCTION_NOT_PERMITTED')
+        missing = provider.lab.KubectlError(('exec',), 'error: Private key not found\nAborting.\n')
+        with patch.object(provider, 'execute', side_effect=missing):
+            with self.assertRaisesRegex(exercise.HarnessError, 'ECDSA sign failed: Private key not found$'):
+                provider.provider_check('', '')
+        mismatch = provider.lab.KubectlError(('exec',), '')
+        with patch.object(provider, 'execute', side_effect=['', '', '', '', mismatch]):
+            with self.assertRaisesRegex(exercise.HarnessError, 'different plaintext'):
+                provider.provider_check('', '')
+
+    def test_incorrect_pin_must_fail_with_pin_incorrect(self):
+        def rejected(stderr):
+            return provider.lab.KubectlError(('exec',), stderr)
+        for first, message in [('', 'accepted an incorrect PIN'),
+                               (rejected('error: PKCS11 function C_Login failed: rv = CKR_TOKEN_NOT_PRESENT'), 'CKR_TOKEN_NOT_PRESENT')]:
+            with patch.object(provider, 'execute', side_effect=[first, '']), self.assertRaisesRegex(exercise.HarnessError, message):
+                provider.check_pins('', 'pkcs11-tool ')
+        scripts = []
+        def run(script):
+            scripts.append(script)
+            if len(scripts) == 1:
+                raise rejected('error: PKCS11 function C_Login failed: rv = CKR_PIN_INCORRECT (0xa0)')
+            return ''
+        with patch.object(provider, 'execute', side_effect=run):
+            provider.check_pins('PREFIX; ', 'pkcs11-tool --pin env:HSM_PIN ')
+        self.assertIn('HSM_PIN=$(openssl rand -hex 16) pkcs11-tool', scripts[0])
+        self.assertNotIn('HSM_PIN=$(openssl', scripts[1])
 
     def test_child_external_key_spec_and_orphan(self):
         obj = exercise.managed('hsm', 'alpha', 'TransitKey', 'key', {'externalKeyRef': 'hsm:signing'}, 'Orphan')

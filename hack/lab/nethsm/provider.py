@@ -123,13 +123,17 @@ def prepare(client):
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("NetHSM profile is restricted to GitHub Actions")
+    exercise.STAGE = "NetHSM deployment and certificate bootstrap"
     certificate = deploy()
     fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate)).hexdigest()
     admin = secrets.token_urlsafe(32)
     with lab.forward(NAMESPACE, "nethsm", 8443) as port:
         client = Client(port, certificate, admin)
+        exercise.STAGE = "NetHSM provisioning and key generation"
         pin, public = prepare(client)
+        exercise.STAGE = "NetHSM operator credential checks"
         check_operator(port, certificate, pin)
+        exercise.STAGE = "OpenBao PKCS#11 plugin rollout"
         config = {"log_level": "Error", "disable_thread_pool": True, "slots": [{
             "label": "NetHSM", "operator": {"username": "operator"},
             "instances": [{"url": f"https://nethsm.{NAMESPACE}.svc:8443/api/v1",
@@ -158,6 +162,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        detail = str(error) if isinstance(error, exercise.HarnessError) else type(error).__name__
+        detail = str(error) if isinstance(error, (exercise.HarnessError, APIError)) else type(error).__name__
         print(f"NetHSM compatibility profile failed during {exercise.STAGE}: {detail}; provider/API payloads withheld", file=sys.stderr)
         sys.exit(1)

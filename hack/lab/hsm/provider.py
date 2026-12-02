@@ -4,6 +4,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import sys
 import time
@@ -12,17 +13,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import identity as lab
 import exercise
 
-PLUGIN_SHA = {'amd64': '96fefa80e721551725ea01be79b0dae0f3951f15f01291fd87846d5e45475be6',
-              'arm64': '7654edf4f5438e0d798ef6f369526f99722c2c2cab3c83b741539e120348b213'}
+PKCS11_REASON = re.compile(r'CKR_[A-Z0-9_]+|[A-Za-z/]+ key[a-z ]* not found|object not found')
 
 
 def patch(kind, name, payload):
     lab.kube('-n', 'openbao', 'patch', kind, name, '--type=merge', '--patch-file=/dev/stdin', data=json.dumps(payload))
 
 
-def plugin_config(alias, library, env, arch):
+def plugin_sha():
+    value = os.environ.get('LAB_PKCS11_PLUGIN_SHA', '')
+    if not re.fullmatch('[0-9a-f]{64}', value):
+        raise exercise.HarnessError('LAB_PKCS11_PLUGIN_SHA must be the sha256 of /plugins/pkcs11 in the built image')
+    return value
+
+
+def plugin_config(alias, library, env, sha256):
     return '\nplugin_directory = "/plugins"\nplugin_auto_register = true\nplugin_auto_download = false\n' + \
-        'plugin "kms" "pkcs11" {\n  command = "pkcs11"\n  sha256sum = ' + json.dumps(PLUGIN_SHA[arch]) + \
+        'plugin "kms" "pkcs11" {\n  command = "pkcs11"\n  sha256sum = ' + json.dumps(sha256) + \
         '\n  args = ' + json.dumps(['-alias=' + alias + '=' + library]) + '\n  env = ' + json.dumps(env) + '\n}\n'
 
 
@@ -30,9 +37,7 @@ def rollout(image, alias, library, env, secret_mount=None):
     config = json.loads(lab.kube('-n', 'openbao', 'get', 'configmap', 'openbao', '-o', 'json'))['data']['server.hcl']
     if 'plugin_directory' in config or 'plugin "kms"' in config:
         raise RuntimeError('HSM CI requires fresh raft profile without existing plugin configuration')
-    nodes = json.loads(lab.kube('get', 'nodes', '-o', 'json'))['items']
-    arch = nodes[0]['status']['nodeInfo']['architecture']
-    patch('configmap', 'openbao', {'data': {'server.hcl': config + plugin_config(alias, library, env, arch)}})
+    patch('configmap', 'openbao', {'data': {'server.hcl': config + plugin_config(alias, library, env, plugin_sha())}})
     sts = json.loads(lab.kube('-n', 'openbao', 'get', 'statefulset', 'openbao', '-o', 'json'))
     pod = sts['spec']['template']['spec']
     container = next(c for c in pod['containers'] if c['name'] == 'openbao')
@@ -48,6 +53,46 @@ def rollout(image, alias, library, env, secret_mount=None):
 
 def execute(script, data=None):
     return lab.kube('-n', 'openbao', 'exec', '-i', 'openbao-0', '--', 'sh', '-ec', script, data=data)
+
+
+def pkcs11_step(step, script):
+    try:
+        return execute(script)
+    except lab.KubectlError as error:
+        raise exercise.HarnessError('PKCS#11 ' + step + ' failed: ' + pkcs11_reason(error)) from None
+
+
+def pkcs11_reason(error):
+    # Only fixed pkcs11-tool/PKCS#11 tokens leave the pod output; the rest of stderr stays withheld.
+    return ', '.join(sorted(set(PKCS11_REASON.findall(error.stderr)))) or 'no PKCS#11 reason reported'
+
+
+def check_pins(prefix, p11):
+    try:
+        execute(prefix + 'HSM_PIN=$(openssl rand -hex 16) ' + p11 + '--list-objects >/dev/null')
+    except lab.KubectlError as error:
+        if 'CKR_PIN_INCORRECT' not in error.stderr:
+            raise exercise.HarnessError('incorrect PIN failed without CKR_PIN_INCORRECT: ' + pkcs11_reason(error)) from None
+    else:
+        raise exercise.HarnessError('provider accepted an incorrect PIN')
+    pkcs11_step('login with the provisioned PIN', prefix + p11 + '--list-objects >/dev/null')
+
+
+def provider_check(prefix, p11):
+    # pkcs11-tool ignores --label when it picks the key for sign/verify/encrypt/decrypt; only --id selects it.
+    pkcs11_step('ECDSA sign', prefix + 'printf independent-provider-survival | openssl dgst -sha256 -binary > /tmp/hsm-message; ' + p11 + '--sign --mechanism ECDSA --id 02 --input-file /tmp/hsm-message --output-file /tmp/hsm-signature >/dev/null')
+    pkcs11_step('ECDSA verify', prefix + p11 + '--verify --mechanism ECDSA --id 02 --input-file /tmp/hsm-message --signature-file /tmp/hsm-signature >/dev/null')
+    pkcs11_step('AES-ECB encrypt', prefix + 'printf 0123456789abcdef > /tmp/hsm-plain; ' + p11 + '--encrypt --mechanism AES-ECB --id 01 --input-file /tmp/hsm-plain --output-file /tmp/hsm-cipher >/dev/null')
+    pkcs11_step('AES-ECB decrypt', prefix + p11 + '--decrypt --mechanism AES-ECB --id 01 --input-file /tmp/hsm-cipher --output-file /tmp/hsm-decrypted >/dev/null')
+    try:
+        execute('cmp -s /tmp/hsm-plain /tmp/hsm-decrypted')
+    except lab.KubectlError:
+        raise exercise.HarnessError('PKCS#11 AES-ECB round-trip returned different plaintext') from None
+
+
+def stage(profile, text):
+    exercise.STAGE = text
+    print(profile + ': ' + text, flush=True)
 
 
 def wait_active(exclude=None):
@@ -108,7 +153,7 @@ def main(profile):
         raise RuntimeError('HSM lab execution is restricted to GitHub Actions')
     if profile not in ('bouncyhsm', 'softhsm'):
         raise ValueError('unsupported HSM profile')
-    print(profile + ': preparing provider and raft topology', flush=True)
+    stage(profile, 'preparing provider and raft topology')
     pin, so_pin = secrets.token_hex(16), secrets.token_hex(16)
     lab.apply([lab.secret('hsm-client', 'openbao', {'pin': pin, 'so-pin': so_pin})])
     library = '/usr/local/lib/bouncy.so' if profile == 'bouncyhsm' else '/usr/local/lib/softhsm/libsofthsm2.so'
@@ -117,9 +162,9 @@ def main(profile):
         single_node()
     else:
         bouncy_deploy(os.environ['LAB_BOUNCY_IMAGE'])
-    print(profile + ': rolling out pinned OpenBao plugin image', flush=True)
+    stage(profile, 'rolling out pinned OpenBao plugin image')
     rollout(os.environ['LAB_HSM_IMAGE'], profile, library, env, ('hsm-client', '/run/hsm'))
-    print(profile + ': initialising PKCS11 token', flush=True)
+    stage(profile, 'initialising PKCS11 token')
     if profile == 'bouncyhsm':
         body = {'IsHwDevice': True, 'IsRemovableDevice': False, 'Description': 'CI operator external keys',
                 'Token': {'Label': 'obco-hsm', 'SerialNumber': 'obco-ci', 'SimulateHwRng': False, 'SimulateHwMechanism': False,
@@ -127,26 +172,20 @@ def main(profile):
         execute("curl -fsS http://hsm-bouncy:8080/Slot -H 'Content-Type: application/json' --data-binary @- >/dev/null", json.dumps(body))
     else:
         execute('mkdir -p /openbao/data/hsm-tokens; softhsm2-util --init-token --free --label obco-hsm --pin "$(cat /run/hsm/pin)" --so-pin "$(cat /run/hsm/so-pin)" >/dev/null 2>&1')
-    prefix = 'export ' + ' '.join("'" + x + "'" for x in env) + '; '
-    p11 = 'pkcs11-tool --module ' + library + ' --token-label obco-hsm --login --pin "$(cat /run/hsm/pin)" '
-    print(profile + ': checking invalid and valid PIN in independent sessions', flush=True)
-    execute(prefix + 'wrong_pin=$(openssl rand -hex 16); '
-            'if failure=$(pkcs11-tool --module ' + library + ' --token-label obco-hsm '
-            '--login --pin "$wrong_pin" --list-objects 2>&1); then exit 1; fi; '
-            'case "$failure" in *CKR_PIN_INCORRECT*) ;; *) exit 1 ;; esac; '
-            'unset wrong_pin failure; ' + p11 + '--list-objects >/dev/null 2>&1')
-    print(profile + ': generating persistent provider keys', flush=True)
-    execute(prefix + p11 + '--keygen --key-type AES:32 --label hsm-aes --id 01 --sensitive >/dev/null 2>&1; ' + p11 + '--keypairgen --key-type EC:prime256v1 --label hsm-signing --id 02 --sensitive >/dev/null 2>&1')
-    public = base64.b64decode(execute(prefix + p11 + '--read-object --type pubkey --label hsm-signing 2>/dev/null | base64 -w0'))
+    prefix = 'export ' + ' '.join("'" + x + "'" for x in env) + '; HSM_PIN=$(cat /run/hsm/pin); export HSM_PIN; '
+    p11 = 'pkcs11-tool --module ' + library + ' --token-label obco-hsm --login --pin env:HSM_PIN '
+    stage(profile, 'checking invalid and valid PIN in independent sessions')
+    check_pins(prefix, p11)
+    stage(profile, 'generating persistent provider keys')
+    pkcs11_step('AES key generation', prefix + p11 + '--keygen --key-type AES:32 --label hsm-aes --id 01 --sensitive >/dev/null')
+    pkcs11_step('EC key pair generation', prefix + p11 + '--keypairgen --key-type EC:prime256v1 --label hsm-signing --id 02 --sensitive >/dev/null')
+    public = base64.b64decode(pkcs11_step('public key read', prefix + p11 + '--read-object --type pubkey --id 02 --output-file /tmp/hsm-public.der >/dev/null; base64 -w0 /tmp/hsm-public.der'))
 
     def restart():
         if profile == 'bouncyhsm':
             lab.kube('-n', 'openbao', 'rollout', 'restart', 'deployment/hsm-bouncy')
             lab.kube('-n', 'openbao', 'rollout', 'status', 'deployment/hsm-bouncy', '--timeout=180s')
         restart_bao()
-
-    def provider_check():
-        execute(prefix + 'printf independent-provider-survival | openssl dgst -sha256 -binary > /tmp/hsm-message; ' + p11 + '--sign --mechanism ECDSA --label hsm-signing --input-file /tmp/hsm-message --output-file /tmp/hsm-signature >/dev/null 2>&1; ' + p11 + '--verify --mechanism ECDSA --label hsm-signing --input-file /tmp/hsm-message --signature-file /tmp/hsm-signature >/dev/null 2>&1; printf 0123456789abcdef > /tmp/hsm-plain; ' + p11 + '--encrypt --mechanism AES-ECB --label hsm-aes --input-file /tmp/hsm-plain --output-file /tmp/hsm-cipher >/dev/null 2>&1; ' + p11 + '--decrypt --mechanism AES-ECB --label hsm-aes --input-file /tmp/hsm-cipher --output-file /tmp/hsm-decrypted >/dev/null 2>&1; cmp /tmp/hsm-plain /tmp/hsm-decrypted')
 
     def outage(check):
         lab.kube('-n', 'openbao', 'scale', 'deployment/hsm-bouncy', '--replicas=0')
@@ -174,7 +213,7 @@ def main(profile):
 
 
     print(profile + ': provider initialised; exercising operator-managed external keys', flush=True)
-    exercise.run(profile, {'plugin': 'pkcs11', 'lib': profile, 'token_label': 'obco-hsm', 'pin': pin}, public, restart, provider_check,
+    exercise.run(profile, {'plugin': 'pkcs11', 'lib': profile, 'token_label': 'obco-hsm', 'pin': pin}, public, restart, lambda: provider_check(prefix, p11),
                  mappings={'aes': {'label': 'hsm-aes', 'mechanism': 'CKM_AES_GCM'}, 'signing': {'label': 'hsm-signing', 'mechanism': 'CKM_ECDSA'}},
                  outage=outage if profile == 'bouncyhsm' else None, failover=failover if profile == 'bouncyhsm' else None)
 

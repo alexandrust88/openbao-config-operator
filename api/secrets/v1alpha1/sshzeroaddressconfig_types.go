@@ -55,6 +55,10 @@ type SSHZeroAddressConfigSpec struct {
 // status is the observed state of the SSH zero-address configuration.
 type SSHZeroAddressConfigStatus struct {
 	commonv1alpha1.ResourceStatus `json:",inline"`
+
+	// grantedGeneration is the metadata.generation whose roles were all on the OpenBao list at the last successful reconcile. While it equals metadata.generation, a role that leaves the list, for example because the role was deleted, is not added again; change the spec to grant it again.
+	// +optional
+	GrantedGeneration int64 `json:"grantedGeneration,omitempty"`
 }
 
 // +kubebuilder:object:root=true

@@ -32,10 +32,22 @@ HTTPS API. External CSR signing/import uses OpenBao's operational API because `P
 model an external signing service; the remaining PKI configuration is reconciled through CRDs.
 
 The HSM profiles pair incorrect-credential rejection with successful authentication at the provider
-interface (PKCS#11 or NetHSM REST); this does not test an incorrect PIN in OpenBao configuration. They verify signatures
-against the provider public key, and exercise deletion and orphan retention. BouncyHSM additionally
-checks signing failure during a provider outage, recovery after restoring the provider and restarting
-OpenBao, and cryptographic operations through another raft leader. NetHSM uses RSA-OAEP and RSA-PSS;
+interface (PKCS#11 or NetHSM REST); they do not test an incorrect PIN in the OpenBao external-key
+configuration. The checks run in the root and `lab-alpha` OpenBao namespaces, each with its own
+external-key configuration:
+
+- the transit key's external-key binding, and the PKI key's subject key identifier, match the provider key;
+- signatures and the root CA public key match the provider public key;
+- a reference to a missing key, or from `lab-alpha` to the root namespace's configuration, leaves the
+  resource not ready with a "does not exist" error, and a mount without a grant cannot use the key;
+- deleting the consumer resources removes them from OpenBao but not from the provider. BouncyHSM and
+  SoftHSM then sign, verify, encrypt and decrypt with the provider keys through `pkcs11-tool`; NetHSM
+  reads both keys through its REST API. Recreated transit keys decrypt ciphertext from before the deletion;
+- orphaned resources stay in OpenBao after their custom resource is deleted.
+
+BouncyHSM additionally checks that signing fails with a PKCS#11 error during a provider outage,
+recovery after restoring the provider and restarting OpenBao, and cryptographic operations through
+another raft leader. NetHSM uses RSA-OAEP and RSA-PSS;
 BouncyHSM and SoftHSM exercise AES-GCM and EC signing. Provider restart coverage is specific to
 BouncyHSM; NetHSM's test container is disposable, not a persistence or HA test.
 
@@ -81,6 +93,8 @@ step logs; they may have no downloadable artifact. It does not upload kubeconfig
 provider state, token stores, private keys or Kubernetes Secrets. Failure does not disable cleanup:
 the disposable cluster is deleted by an unconditional cleanup step before the result summary.
 
+A failed HSM profile prints the stage that failed. For PKCS#11 calls it adds the failing step and
+the `CKR_*` code or `pkcs11-tool` key-lookup error; PINs and API payloads are never printed.
 A failed provider compatibility test is distinct from an operator reconciliation failure. Keep the
 OpenBao, plugin and simulator versions with the failure report. The untested
 KMS-backed PKI key reuse workflow is recorded in [Known limitations](../../reference/limitations.md).
@@ -88,9 +102,11 @@ Do not replace the requested external key with a generated local key to make a t
 
 ## Maintain the fixtures
 
-Explicit harness container references are digest-pinned. Helm charts are version-pinned;
-cert-manager uses its chart-provided image defaults. Builds that download source archives verify their
+Explicit harness container references are digest-pinned. Helm charts are version-pinned, and the
+cert-manager and trust-manager images are digest-pinned to their chart version. Builds that download source archives verify their
 checksums. Update an archive version and its checksum together, then run the affected profile.
+The plugin hash that OpenBao checks on registration is read from the image built for the run, so it
+needs no manual update.
 Renovate tracks supported image and chart declarations; an update still needs the live CI result.
 
 For the full distinction between fixture presence, API readback and functional proof, see the

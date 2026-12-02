@@ -2,6 +2,7 @@ FROM ghcr.io/openbao/openbao:2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf3
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS build
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gcc g++ make unzip libc6-dev autoconf automake libtool pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
+# Renovate does not track the archive pins below; update them by hand (docs/maintainers/github-settings.md#dependency-updates).
 RUN curl -fsSL https://github.com/harrison314/BouncyHsm/archive/refs/tags/v2.4.0.tar.gz -o source.tgz \
  && echo '1b697665229dc58bf7a9ed56fed191a259ce0c9aa4b139a658673875f8f4a764  source.tgz' | sha256sum -c - \
  && tar xzf source.tgz && make -C BouncyHsm-2.4.0/build_linux CC=gcc ARCH_FLAGS="" \

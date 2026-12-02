@@ -20,7 +20,6 @@ const (
 )
 
 var _ = Describe("openbao-config-operator", Ordered, func() {
-	var initialKVVersion int
 	AfterEach(dumpDiagnosticsOnFailure)
 
 	It("verifies TLS identity and active Service routing", testVerifiedTLS)
@@ -68,10 +67,7 @@ var _ = Describe("openbao-config-operator", Ordered, func() {
 		Eventually(func() (string, error) {
 			return baoRun("kv", "get", "-mount=secret", "-field=password", "e2e/app")
 		}).Should(Equal("e2e-password-not-real"))
-		var err error
-		initialKVVersion, err = strconv.Atoi(bao("read", "-field=current_version", "secret/metadata/e2e/app"))
-		Expect(err).NotTo(HaveOccurred())
-		Expect(initialKVVersion).To(Equal(1))
+		Expect(bao("read", "-field=current_version", "secret/metadata/e2e/app")).To(Equal("1"))
 		Expect(mustRun("kubectl", "-n", tenantNamespace, "get", kvSecretResource, "e2e-app", "-o", "jsonpath={.status.pathCreated}")).To(Equal("true"))
 	})
 
@@ -92,17 +88,16 @@ var _ = Describe("openbao-config-operator", Ordered, func() {
 		}).Should(Equal("rotated-not-real"))
 		Eventually(func() (string, error) {
 			return baoRun("read", "-field=current_version", "secret/metadata/e2e/app")
-		}).Should(Equal(strconv.Itoa(initialKVVersion + 1)))
+		}).Should(Equal("2"))
 	})
 
 	It("does not write to OpenBao in steady state", func() {
 		version := func() (string, error) {
 			return baoRun("read", "-field=current_version", "secret/metadata/e2e/app")
 		}
-		expected := strconv.Itoa(initialKVVersion + 1)
-		Expect(version()).To(Equal(expected))
+		Expect(version()).To(Equal("2"))
 		// Drift checks are jittered by up to +20%, so the window must hold two of the longest ones.
-		Consistently(version).WithTimeout(driftInterval * 5 / 2).WithPolling(5 * time.Second).Should(Equal(expected))
+		Consistently(version).WithTimeout(driftInterval * 5 / 2).WithPolling(5 * time.Second).Should(Equal("2"))
 	})
 
 	It("retains data and resumes reconciliation after active OpenBao pod deletion", testOpenBaoFailover)
