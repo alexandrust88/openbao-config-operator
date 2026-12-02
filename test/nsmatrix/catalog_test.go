@@ -59,7 +59,7 @@ var nsmMountTypes = func() map[string]nsmMount {
 		{typ: "database"}:               {"DatabaseConnection", "DatabaseRole", "DatabaseStaticRole"},
 		{typ: "pki"}:                    {"PKIIssuer", "PKIKey", "PKIRole", "PKICELRole", "PKIConfig", "PKIKeyConfig", "PKIACMEConfig", "PKIAutoTidy"},
 		{typ: "transit"}:                {"TransitKey", "TransitCacheConfig", "TransitKeyConfig"},
-		{typ: "ssh"}:                    {"SSHCA", "SSHRole"},
+		{typ: "ssh"}:                    {"SSHCA", "SSHRole", "SSHZeroAddressConfig"},
 		{typ: "kubernetes"}:             {"KubernetesSecretsConfig", "KubernetesSecretsRole"},
 		{typ: "rabbitmq"}:               {"RabbitMQConfig", "RabbitMQRole"},
 		{typ: "totp"}:                   {"TOTPKey"},
@@ -345,13 +345,14 @@ type nsmRef struct {
 // document whose spec.name, or metadata.name when spec.name is unset, equals the value; without one, the first
 // example of that kind renamed to the value, without the output Secret the original already owns.
 var nsmNameReferents = map[string]map[string]string{
-	"AccessGrant":    {"rules.level": "AccessLevel"},
-	"AccessLayout":   {"roles.levels.level": "AccessLevel"},
-	"OIDCAssignment": {"entities.entityName": "IdentityEntity", "groups.groupName": "IdentityGroup"},
-	"OIDCClient":     {"key": "OIDCKey", "assignments": "OIDCAssignment"},
-	"OIDCProvider":   {"allowedClients.clientName": "OIDCClient", "scopesSupported": "OIDCScope"},
-	"OIDCRole":       {"key": "OIDCKey"},
-	"RandomSecret":   {"passwordPolicyName": "PasswordPolicy"},
+	"SSHZeroAddressConfig": {"roles": "SSHRole"},
+	"AccessGrant":          {"rules.level": "AccessLevel"},
+	"AccessLayout":         {"roles.levels.level": "AccessLevel"},
+	"OIDCAssignment":       {"entities.entityName": "IdentityEntity", "groups.groupName": "IdentityGroup"},
+	"OIDCClient":           {"key": "OIDCKey", "assignments": "OIDCAssignment"},
+	"OIDCProvider":         {"allowedClients.clientName": "OIDCClient", "scopesSupported": "OIDCScope"},
+	"OIDCRole":             {"key": "OIDCKey"},
+	"RandomSecret":         {"passwordPolicyName": "PasswordPolicy"},
 }
 
 // nsmSortedKeys returns the keys of the document index in order, so a cloned referent is chosen deterministically.

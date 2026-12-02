@@ -1,14 +1,14 @@
-# pki-chain: OpenBao external keys (sys/external-keys) need a KMS or HSM, which neither bao server -dev nor a
-# plain OpenBao has, so the kms key source is not in the full example.
+# These static overlays do not provision external-key providers or per-mount grants.
+# TestIntegrationExternalKeys covers the built-in Transit provider with runtime setup.
 fullFields:
   PKIIssuer:
-    key.externalKeyRef: the kms key source needs an OpenBao external key backed by a KMS or HSM
+    key.externalKeyRef: the kms key source needs a configured external-key provider and mount grant; covered by TestIntegrationExternalKeys
   PKIKey:
-    externalKeyRef: type kms needs an OpenBao external key backed by a KMS or HSM
+    externalKeyRef: type kms needs a configured external-key provider and mount grant; covered by TestIntegrationExternalKeys
 enumValues:
   PKIIssuer:
     key.source:
-      kms: needs an OpenBao external key (sys/external-keys) backed by a KMS or HSM, which bao server -dev does not have
+      kms: needs external-key provider setup absent from these overlays; TestIntegrationExternalKeys uses the built-in Transit provider
   PKIKey:
     type:
-      kms: needs an OpenBao external key (sys/external-keys) backed by a KMS or HSM, which bao server -dev does not have
+      kms: needs external-key provider setup absent from these overlays; TestIntegrationExternalKeys uses the built-in Transit provider

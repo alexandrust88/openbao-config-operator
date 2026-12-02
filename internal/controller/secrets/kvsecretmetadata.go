@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -39,6 +42,8 @@ type KVSecretMetadataAdapter struct{}
 const kvMetadataCustomKey = "custom_metadata"
 
 var (
+	_ engine.Observer[*secretsv1alpha1.KVSecretMetadata]       = KVSecretMetadataAdapter{}
+	_ engine.StatusWriter[*secretsv1alpha1.KVSecretMetadata]   = KVSecretMetadataAdapter{}
 	_ engine.Adapter[*secretsv1alpha1.KVSecretMetadata]        = KVSecretMetadataAdapter{}
 	_ engine.FieldsProvider[*secretsv1alpha1.KVSecretMetadata] = KVSecretMetadataAdapter{}
 	_ engine.Marker[*secretsv1alpha1.KVSecretMetadata]         = KVSecretMetadataAdapter{}
@@ -184,4 +189,48 @@ func (KVSecretMetadataAdapter) MarkerOf(observed engine.Payload) (engine.Ownersh
 	managedBy, _ := metadata[kvMetadataManagedByKey].(string)
 	clusterID, _ := metadata[kvMetadataClusterIDKey].(string)
 	return engine.OwnershipMarker{ManagedBy: managedBy, ClusterID: clusterID, UID: uid}, true
+}
+
+// Observe implements engine.Observer and clears public observations when metadata is absent.
+func (a KVSecretMetadataAdapter) Observe(ctx context.Context, c openbao.Client, m *secretsv1alpha1.KVSecretMetadata) (engine.Payload, bool, error) {
+	observed, err := c.Read(ctx, a.Path(m))
+	if errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		m.Status.DataVersion, m.Status.MetadataVersion, m.Status.RemoteCreatedTime = nil, nil, nil
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return observed, true, nil
+}
+
+// WriteStatus records only public metadata returned by OpenBao, never the secret data or user metadata.
+func (KVSecretMetadataAdapter) WriteStatus(_ context.Context, _ openbao.Client, m *secretsv1alpha1.KVSecretMetadata, observed engine.Payload) error {
+	var dataVersion, metadataVersion *int64
+	for key, output := range map[string]**int64{"current_version": &dataVersion, "current_metadata_version": &metadataVersion} {
+		if observed[key] == nil {
+			continue
+		}
+		version, ok := asInt64(observed[key])
+		if !ok || version < 0 {
+			return fmt.Errorf("metadata response has invalid %s", key)
+		}
+		*output = &version
+	}
+	var created *metav1.MicroTime
+	if value := observed["created_time"]; value != nil {
+		stamp, ok := value.(string)
+		if !ok {
+			return errors.New("metadata response has invalid created_time")
+		}
+		if stamp != "" {
+			parsed, err := time.Parse(time.RFC3339Nano, stamp)
+			if err != nil {
+				return errors.New("metadata response has invalid created_time")
+			}
+			created = &metav1.MicroTime{Time: parsed.UTC().Truncate(time.Microsecond)}
+		}
+	}
+	m.Status.DataVersion, m.Status.MetadataVersion, m.Status.RemoteCreatedTime = dataVersion, metadataVersion, created
+	return nil
 }

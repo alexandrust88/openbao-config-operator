@@ -33,6 +33,7 @@ const ClassificationFile = "classification.yaml"
 var (
 	snapshotName    = regexp.MustCompile(`^openapi-(\d+)\.(\d+)\.json$`)
 	writableMethods = []string{"post", "put", "patch", "delete"}
+	mountPath       = regexp.MustCompile(`^/(auth/)?\{(\w+)_mount_path\}/`)
 )
 
 // Snapshot is the writable surface of one OpenBao minor.
@@ -237,14 +238,12 @@ func (d *Data) Report() string {
 	}
 	b.WriteString("\nTyped share of configuration is typed / (typed + Endpoint only + unreviewed): actions are not\n" +
 		"configuration and are left out. This is a classification of path templates, not a percentage of runtime tests passed.\n\n" +
-		"For OpenBao 2.7.2, 92.2% means 106 of 115 configuration paths. Those same 106 typed paths are\n" +
-		"30.1% of all 352 writable paths; the remaining 237 action paths are outside configuration scope.\n\n" +
-		"### Why the typed count changes between snapshots\n\n" +
-		"The 2.7.2 snapshot omits 14 typed paths present in 2.6.5 and adds no typed paths: three Kerberos auth,\n" +
-		"three LDAP auth, two RADIUS auth, and six LDAP/OpenLDAP secrets-engine paths. These integrations\n" +
-		"require external plugins in the later server snapshot. Their CRDs remain in the plugin-gated catalogue;\n" +
-		"their absence from the builtin snapshot does not mean the operator removed those kinds. Snapshot\n" +
-		"coverage and live-tested compatibility are separate; see the [compatibility reference](reference/compatibility.md).\n\n## Endpoint-only paths\n\n" +
+		"### Why the typed count changes between snapshots\n\n")
+	b.WriteString(d.typedChanges())
+	b.WriteString("Snapshot differences can reflect which external plugins were loaded. A missing path does not by itself\n" +
+		"mean the operator removed its kind; check the [kind catalogue](kinds.md) for plugin requirements.\n" +
+		"Snapshot coverage and live-tested compatibility are separate; see the\n" +
+		"[compatibility reference](reference/compatibility.md).\n\n## Endpoint-only paths\n\n" +
 		"Configuration paths without a typed kind. Manage them with the `BaoEndpoint` kind; each is a candidate\n" +
 		"for a typed kind.\n\n| path | OpenBao | reason |\n|------|---------|--------|\n")
 	minors := map[string][]string{}
@@ -261,6 +260,53 @@ func (d *Data) Report() string {
 		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", p, strings.Join(minors[p], ", "), e.Value)
 	}
 	return b.String()
+}
+
+// typedChanges reports, for each snapshot after the first, the typed paths it drops from and adds to the previous one.
+func (d *Data) typedChanges() string {
+	var b strings.Builder
+	for i := 1; i < len(d.Snapshots); i++ {
+		prev, next := d.Snapshots[i-1], d.Snapshots[i]
+		dropped, droppedBy := d.typedNotIn(prev, next)
+		added, addedBy := d.typedNotIn(next, prev)
+		fmt.Fprintf(&b, "The %s snapshot omits %d typed paths present in %s%s and adds %d%s.\n\n",
+			next.Version, dropped, prev.Version, droppedBy, added, addedBy)
+	}
+	return b.String()
+}
+
+// typedNotIn counts the typed paths of a that b lacks, with a breakdown by mount type.
+func (d *Data) typedNotIn(a, b Snapshot) (int, string) {
+	var groups []string
+	perGroup := map[string]int{}
+	total := 0
+	for _, p := range a.Writable {
+		if e, _ := entry(d.Classification[p]); e.Class != ClassTyped {
+			continue
+		}
+		if _, found := slices.BinarySearch(b.Writable, p); found {
+			continue
+		}
+		group, _, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
+		if m := mountPath.FindStringSubmatch(p); m != nil && m[1] != "" {
+			group = m[2] + " auth"
+		} else if m != nil {
+			group = m[2] + " secrets engine"
+		}
+		if perGroup[group] == 0 {
+			groups = append(groups, group)
+		}
+		perGroup[group]++
+		total++
+	}
+	if total == 0 {
+		return 0, ""
+	}
+	parts := make([]string, len(groups))
+	for i, g := range groups {
+		parts[i] = fmt.Sprintf("%d %s", perGroup[g], g)
+	}
+	return total, " (" + strings.Join(parts, ", ") + ")"
 }
 
 const reportHeader = `---

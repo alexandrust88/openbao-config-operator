@@ -1,0 +1,114 @@
+---
+title: Run external-key and PKI regression tests in GitHub Actions
+description: "Run Kubernetes integration tests for OpenBao external keys, software HSMs, certificate issuance and tenant isolation on disposable GitHub-hosted runners."
+---
+
+# Run external-key and PKI regression tests in GitHub Actions
+
+Use the **crypto lab** workflow to test the operator with software HSMs and certificate clients.
+GitHub-hosted runners build the test images and create disposable kind clusters. You do not need
+Docker, Kubernetes or provider accounts on your workstation. No repository secrets are required.
+
+## Select a profile
+
+| Profile | Deployment | Trigger |
+| --- | --- | --- |
+| `bouncyhsm` | Network PKCS#11 simulator with persistent storage and three OpenBao raft nodes | Relevant pull requests, weekly schedule and manual runs |
+| `softhsm` | Direct PKCS#11 library and persistent token storage on one OpenBao node | Relevant pull requests, weekly schedule and manual runs |
+| `pki` | cert-manager, trust-manager, lego, OpenSSL and step CLI interoperability | Relevant pull requests, weekly schedule and manual runs |
+| `nethsm` | Nitrokey's test container and its PKCS#11 module | Weekly schedule and manual runs |
+| `all` | All four profiles, each on a separate runner | Manual runs |
+
+SoftHSM uses a local token store. Its profile does not claim shared-HSM availability or raft
+failover coverage. BouncyHSM provides the shared provider topology. NetHSM is a separate
+compatibility check; an unsupported operation fails the job rather than being silently skipped.
+None of these simulators proves the physical protections or certification of a hardware HSM.
+
+The PKI profile covers root/child cert-manager issuance and authentication, explicit renewal, Secret
+recovery and cross-tenant denial. Root-scoped protocol probes cover CA trust rollover with TLS
+handshakes, ACME HTTP-01 against OpenBao, CRL/OCSP revocation, and intermediate signing by the step CLI
+running in its pinned container. The step probe exercises independent CA signing, not the step-ca
+HTTPS API. External CSR signing/import uses OpenBao's operational API because `PKIIssuer` does not
+model an external signing service; the remaining PKI configuration is reconciled through CRDs.
+
+The HSM profiles pair incorrect-credential rejection with successful authentication at the provider
+interface (PKCS#11 or NetHSM REST); they do not test an incorrect PIN in the OpenBao external-key
+configuration. The checks run in the root and `lab-alpha` OpenBao namespaces, each with its own
+external-key configuration:
+
+- the transit key's external-key binding, and the PKI key's subject key identifier, match the provider key;
+- signatures and the root CA public key match the provider public key;
+- a reference to a missing key, or from `lab-alpha` to the root namespace's configuration, leaves the
+  resource not ready with a "does not exist" error, and a mount without a grant cannot use the key;
+- deleting the consumer resources removes them from OpenBao but not from the provider. BouncyHSM and
+  SoftHSM then sign, verify, encrypt and decrypt with the provider keys through `pkcs11-tool`; NetHSM
+  reads both keys through its REST API. Recreated transit keys decrypt ciphertext from before the deletion;
+- orphaned resources stay in OpenBao after their custom resource is deleted.
+
+BouncyHSM additionally checks that signing fails with a PKCS#11 error during a provider outage,
+recovery after restoring the provider and restarting OpenBao, and cryptographic operations through
+another raft leader. NetHSM uses RSA-OAEP and RSA-PSS;
+BouncyHSM and SoftHSM exercise AES-GCM and EC signing. Provider restart coverage is specific to
+BouncyHSM; NetHSM's test container is disposable, not a persistence or HA test.
+
+OpenBao uses the lab CA and HTTPS. BouncyHSM's simulator RPC and administration API stay inside the
+isolated kind network; they are not exposed as production services. NetHSM uses its bootstrapped
+certificate for HTTPS and a pinned certificate fingerprint for the PKCS#11 client.
+
+## Run the workflow
+
+Push the reviewed changes to your branch and open a pull request. Changes to the operator,
+chart, lab harness or e2e fixtures automatically start the three pull-request profiles.
+
+For a manual run, open **Actions → crypto lab → Run workflow**, select your branch and profile.
+GitHub requires the workflow file to exist on the default branch before manual dispatch is available.
+The pull-request trigger can validate a newly introduced workflow before that merge.
+
+With GitHub CLI, replace `YOUR_BRANCH` with the pushed branch:
+
+```bash
+gh workflow run crypto-lab.yml --ref YOUR_BRANCH -f profile=all
+gh run list --workflow crypto-lab.yml --limit 5
+```
+
+Use the run ID from that list to watch the run and download its reports:
+
+```bash
+gh run watch RUN_ID --exit-status
+gh run download RUN_ID --dir crypto-results
+```
+
+Each profile has its own result in the run summary. The workflow limits concurrent profiles to
+three runners and cancels superseded pull-request runs. It does not cancel unrelated workflows.
+
+## Interpret the result
+
+A successful deployment is only a prerequisite. The test scripts must verify the resulting
+cryptographic operations and lifecycle behaviour. Review the profile log for the assertions that
+ran; do not treat a Pod's `Ready` condition as evidence of signing or encryption.
+
+The workflow preserves the integration log for seven days and collects pod status on failure when
+the cluster kubeconfig exists. Earlier validation and tool-install failures remain in the Actions
+step logs; they may have no downloadable artifact. It does not upload kubeconfigs,
+provider state, token stores, private keys or Kubernetes Secrets. Failure does not disable cleanup:
+the disposable cluster is deleted by an unconditional cleanup step before the result summary.
+
+A failed HSM profile prints the stage that failed. For PKCS#11 calls it adds the failing step and
+the `CKR_*` code or `pkcs11-tool` key-lookup error; PINs and API payloads are never printed.
+A failed provider compatibility test is distinct from an operator reconciliation failure. Keep the
+OpenBao, plugin and simulator versions with the failure report. The untested
+KMS-backed PKI key reuse workflow is recorded in [Known limitations](../../reference/limitations.md).
+Do not replace the requested external key with a generated local key to make a test pass.
+
+## Maintain the fixtures
+
+Explicit harness container references are digest-pinned. Helm charts are version-pinned, and the
+cert-manager and trust-manager images are digest-pinned to their chart version. Builds that download source archives verify their
+checksums. Update an archive version and its checksum together, then run the affected profile.
+The plugin hash that OpenBao checks on registration is read from the image built for the run, so it
+needs no manual update.
+Renovate tracks supported image and chart declarations; an update still needs the live CI result.
+
+For the full distinction between fixture presence, API readback and functional proof, see the
+[verification guide](../verification.md). The [local lab](../../tutorials/local-lab.md) remains
+available for contributors who choose to run the other profiles on their workstation.

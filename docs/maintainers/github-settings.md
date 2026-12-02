@@ -50,8 +50,7 @@ and update the decision rules in [GOVERNANCE.md](../../GOVERNANCE.md#decision-ma
   `.github/CODEOWNERS` and the reviewer of the `release` environment (`RELEASE_REVIEWER` names another user). The
   bypass actor of the `release-tags` and `release-branches` rulesets is the admin repository role, which on a
   personal repository only the owner holds.
-- The Renovate GitHub App installed on the repository (manual, <https://github.com/apps/renovate>), with read access
-  to Dependabot alerts so `vulnerabilityAlerts` in `renovate.json` works.
+- The Renovate GitHub App installed on the repository (manual, <https://github.com/apps/renovate>).
 - Optional, for release pull requests (manual, not configured yet): a GitHub App owned by the repository owner, with
   the repository permissions Contents and Pull requests set to read and write, installed on this repository. Store
   its client ID as the variable `RELEASE_APP_CLIENT_ID` and a private key as the secret `RELEASE_APP_PRIVATE_KEY` of
@@ -60,15 +59,44 @@ and update the decision rules in [GOVERNANCE.md](../../GOVERNANCE.md#decision-ma
 
 ## Dependency updates
 
-`renovate.json` is the dependency-update configuration. Renovate groups Kubernetes libraries,
-OpenBao and Go toolchain updates, pins action/image digests, and proposes security fixes without
-automerge. Dependabot alerts supply vulnerability information; a second version-update bot is
-not required.
+`renovate.json` assigns routine version and digest updates to Renovate, including grouped Kubernetes,
+OpenBao and Go toolchain updates. `.github/dependabot.yml` assigns advisory-driven security fixes
+to Dependabot for Go modules, browser npm dependencies, documentation Python dependencies and
+GitHub Actions. Every Dependabot ecosystem has `open-pull-requests-limit: 0`, which disables its
+version PRs while allowing security PRs. Renovate's GitHub and OSV security PR mechanisms are
+disabled to avoid duplicate security fix streams; its OSV dashboard summary remains enabled.
+Neither bot is authorised to merge updates. Dependabot security PRs do not inherit Renovate's
+Kubernetes or Playwright lockstep groups. Review related module and browser-image versions together
+before merging a security update; the ordinary regression checks still apply.
+
+Keep the dependency graph, Dependabot alerts and Dependabot security updates enabled in repository
+settings. Security updates do not wait for the weekly version-check schedule. Check Dependabot's
+update logs and alerts after the configuration reaches the default branch. With no eligible alert,
+no security PR is expected; that alone does not indicate a broken bot.
+
+Dependabot pull requests run the normal CI and local browser harness. The credentialed SaaS
+regression skips them because GitHub does not provide Actions environment secrets to those runs;
+keep provider-admin credentials in their protected environments. Run that regression manually
+when needed, and retain its scheduled run. The seven-day `pinact` action-age gate also applies
+to security-update PRs; urgent action fixes may require a separately reviewed policy exception.
 
 After installing the Renovate App, check that its Dependency Dashboard appears in repository
-issues and that an update PR includes the expected version and checksum changes. A configuration
-file alone does not prove the App has access. Review checksum pins and generated files in each
-update; run the normal PR checks before merging.
+issues and that an update PR includes the expected version and checksum changes. The
+`renovate-config` job in `workflows.yml` validates the repository configuration with a digest-pinned
+Renovate container, a read-only checkout and networking disabled. It performs strict configuration
+validation; it does not run updates. A configuration file alone does not prove the App has access. Review checksum pins and generated files in each
+update; run the normal PR checks before merging. Renovate version updates are disabled for Helm
+archives in the Makefile and kind, kubebuilder and kubectl in `.devcontainer/post-install.sh`,
+because their managers cannot update the accompanying platform checksum pins. Update each
+version and all its platform checksums together from the upstream release, then verify downloads
+on the supported platforms. The normal PR checks do not exercise the devcontainer installation.
+The crypto lab source archives (BouncyHsm, SoftHSM, kms-pkcs11 and nethsm-pkcs11) are also
+maintained manually: update each version and archive checksum in `hack/lab/hsm/dockerfile` and
+`hack/lab/nethsm/dockerfile` together; the plugin hash is computed from the built image. The NetHSM Dockerfile base is supplied by the CI build, so its
+placeholder image is excluded from registry lookups. The cert-manager and trust-manager groups
+of the PKI lab wait until the chart and every digest-pinned image of that group are eligible; a
+partial set of pending updates does not open a PR, and `hack/lab/pki-up.sh` refuses an image tag
+that differs from its chart version.
 
 ## General
 
@@ -117,7 +145,7 @@ Required status checks (the job names, or the job `name:` where one is set):
 | `dependency-review.yml` | `dependency-review` |
 | `secret-scan.yml` | `gitleaks` |
 | `vulnerabilities.yml` | `osv-scanner` |
-| `workflows.yml` | `actionlint`, `zizmor`, `pinact`, `poutine` |
+| `workflows.yml` | `actionlint`, `zizmor`, `pinact`, `poutine`, `renovate-config` |
 | `pr-title.yml` | `Conventional commit title` |
 | `pages.yml` | `pages` (runs on every pull request and builds the site only when a docs path changed) |
 
@@ -164,9 +192,9 @@ Settings > Advanced Security (called "Code security" on older plans).
 |---------|-------|-----|
 | Private vulnerability reporting | on | the intake channel in `SECURITY.md` |
 | Dependency graph | on | needed by Dependabot alerts and `dependency-review` |
-| Dependabot alerts | on | Renovate reads them (`vulnerabilityAlerts`) |
-| Dependabot security updates | on | a fallback when Renovate is not running; Renovate usually opens the fix first |
-| Dependabot version updates | off (no `.github/dependabot.yml`) | Renovate owns version updates; both would open duplicate pull requests |
+| Dependabot alerts | on | supplies advisory-driven security updates |
+| Dependabot security updates | on | Dependabot owns advisory-driven security PRs |
+| Dependabot version updates | disabled with `open-pull-requests-limit: 0` in `.github/dependabot.yml` | Renovate owns routine version and digest PRs |
 | Secret scanning | on | |
 | Push protection | on | blocks a push that contains a known secret format; `secret-scan.yml` covers the history |
 | Code scanning default setup | off | `codeql.yml` is the advanced setup; default setup and a CodeQL workflow cannot both run |

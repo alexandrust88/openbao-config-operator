@@ -31,7 +31,7 @@ required_checks=(
   dependency-review
   gitleaks
   osv-scanner
-  actionlint zizmor pinact poutine
+  actionlint zizmor pinact poutine renovate-config
   "Conventional commit title"
   pages
 )

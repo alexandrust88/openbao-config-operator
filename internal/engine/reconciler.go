@@ -376,7 +376,7 @@ func (r *Reconciler[T]) connect(ctx context.Context, p *pass[T]) (ctrl.Result, b
 func (r *Reconciler[T]) prepare(ctx context.Context, p *pass[T]) (ctrl.Result, bool, error) {
 	obj := p.obj
 	if err := r.syncFinalizer(ctx, obj); err != nil {
-		return ctrl.Result{}, true, err
+		return ctrl.Result{}, true, client.IgnoreNotFound(err)
 	}
 	p.before = obj.DeepCopyObject().(client.Object)
 	resolver := r.resolver
@@ -909,7 +909,7 @@ func (r *Reconciler[T]) reconcileDelete(ctx context.Context, obj T, before clien
 			r.recorder.Eventf(obj, nil, corev1.EventTypeWarning, commonv1alpha1.ReasonOrphaned, "Delete",
 				"left %s in OpenBao: the Namespace is terminating and the annotation %s is absent",
 				status.Path, commonv1alpha1.AnnotationAllowDestructiveDelete)
-			if err := r.patchFinalizer(ctx, obj, controllerutil.RemoveFinalizer); err != nil {
+			if err := r.patchFinalizer(ctx, obj, controllerutil.RemoveFinalizer); client.IgnoreNotFound(err) != nil {
 				return ctrl.Result{}, err
 			}
 			r.forget(client.ObjectKeyFromObject(obj))
@@ -950,7 +950,7 @@ func (r *Reconciler[T]) reconcileDelete(ctx context.Context, obj T, before clien
 			}
 		}
 	}
-	if err := r.patchFinalizer(ctx, obj, controllerutil.RemoveFinalizer); err != nil {
+	if err := r.patchFinalizer(ctx, obj, controllerutil.RemoveFinalizer); client.IgnoreNotFound(err) != nil {
 		return ctrl.Result{}, err
 	}
 	r.forget(client.ObjectKeyFromObject(obj))
@@ -1060,6 +1060,8 @@ func (r *Reconciler[T]) deleteRemote(ctx context.Context, obj T) error {
 	if _, ok := any(r.adapter).(Marker[T]); ok && !r.sharedPath() {
 		observed, found, err := r.observe(ctx, bao, obj, path)
 		switch {
+		case errors.Is(err, openbao.ErrNamespaceNotFound) || noRoute(err):
+			return nil
 		case err != nil:
 			return err
 		case !found:
@@ -1104,7 +1106,7 @@ func (r *Reconciler[T]) patchFinalizer(ctx context.Context, obj T, mutate func(c
 		return nil
 	}
 	patch := client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})
-	if err := r.client.Patch(ctx, obj, patch, client.FieldOwner(r.opts.FieldOwner)); client.IgnoreNotFound(err) != nil {
+	if err := r.client.Patch(ctx, obj, patch, client.FieldOwner(r.opts.FieldOwner)); err != nil {
 		return fmt.Errorf("patch finalizer: %w", err)
 	}
 	return nil
@@ -1329,7 +1331,7 @@ func (r *Reconciler[T]) write(ctx context.Context, bao openbao.Client, obj T, pa
 	return response, err
 }
 
-// noRoute reports a 404 "no handler for route" on a write: the mount the path is under, or the mounts of a new
+// noRoute reports a 404 "no handler for route": the mount the path is under, or the mounts of a new
 // namespace, do not exist yet.
 func noRoute(err error) bool {
 	re, ok := errors.AsType[*openbao.ResponseError](err)

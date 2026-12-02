@@ -194,6 +194,25 @@ spec:
                   created it) or Adopted (it took over an existing one). Empty until
                   owned.'
                 type: string
+              appliedCRLGeneration:
+                description: appliedCRLGeneration identifies the spec generation of
+                  the acknowledged PEM write. It is not advanced by observation or
+                  failed writes.
+                format: int64
+                type: integer
+              appliedCRLNumber:
+                description: appliedCRLNumber is the decimal publication number parsed
+                  from that PEM input, when available and at most 128 characters.
+                  Empty for URL writes or an unparseable publication number.
+                maxLength: 128
+                type: string
+              appliedCRLSHA256:
+                description: appliedCRLSHA256 is the SHA-256 of the public DER CRL
+                  submitted in the last acknowledged PEM write. OpenBao does not return
+                  the PEM, so this is input evidence, not remote drift or issuer verification.
+                  Empty for URL writes.
+                pattern: ^[a-f0-9]{64}$
+                type: string
               conditions:
                 description: 'Current state as conditions: Ready (the OpenBao object
                   matches the spec) and Synced (the last reconcile succeeded), each

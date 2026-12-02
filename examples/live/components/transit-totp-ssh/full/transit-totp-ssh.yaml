@@ -965,3 +965,21 @@ spec:
   managementPolicy: Manage
   mountPath: transit
   disableUpsert: true
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: SSHZeroAddressConfig
+metadata:
+  name: ssh-zeroaddress
+spec:
+  connectionRef:
+    kind: BaoConnection
+    name: openbao
+  creationPolicy: Create
+  deletionPolicy: Delete
+  driftDetection: Enabled
+  driftInterval: 30m
+  managementPolicy: Manage
+  mountPath: ssh
+  allowAnyAddress: true
+  roles:
+    - ssh-otp

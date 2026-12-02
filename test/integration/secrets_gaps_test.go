@@ -275,10 +275,20 @@ func gapsCertCRL(ctx context.Context, t *testing.T, e env) {
 	}
 	mustCreate(ctx, t, e.k8s, crl)
 	waitFor(t, "cert crl ready", func() error { return expectReady(ctx, e.k8s, crl) })
+	if crl.Status.AppliedCRLNumber != "1" || len(crl.Status.AppliedCRLSHA256) != 64 || crl.Status.AppliedCRLGeneration != crl.Generation {
+		t.Fatal("successful PEM write did not acknowledge its public publication metadata")
+	}
+	version := crl.ResourceVersion
 	if _, err := e.bao.Read(ctx, "auth/gaps-cert/crls/itest"); err != nil {
 		t.Fatal(err)
 	}
 	secretsExpectNoWrites(t, "CertAuthCRL")
+	if err := e.k8s.Get(ctx, client.ObjectKeyFromObject(crl), crl); err != nil {
+		t.Fatal(err)
+	}
+	if crl.ResourceVersion != version {
+		t.Fatal("unchanged CRL observation rewrote status")
+	}
 
 	pemData := crl.Spec.CRL
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -299,9 +309,18 @@ func gapsCertCRL(ctx context.Context, t *testing.T, e env) {
 		if cdp["url"] != server.URL {
 			return fmt.Errorf("CRL URL not applied")
 		}
-		return expectReady(ctx, e.k8s, crl)
+		if err := expectReady(ctx, e.k8s, crl); err != nil {
+			return err
+		}
+		if !engine.Reconciled(crl) {
+			return fmt.Errorf("CRL generation not reconciled")
+		}
+		return nil
 	})
 	secretsExpectNoWrites(t, "CertAuthCRL")
+	if crl.Status.AppliedCRLSHA256 != "" || crl.Status.AppliedCRLNumber != "" || crl.Status.AppliedCRLGeneration != 0 {
+		t.Fatal("URL write retained PEM-only input evidence")
+	}
 
 	if err := e.k8s.Delete(ctx, crl); err != nil {
 		t.Fatal(err)

@@ -29,6 +29,14 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
+    - jsonPath: .status.namespaceUUID
+      name: UUID
+      priority: 1
+      type: string
+    - jsonPath: .status.locked
+      name: Locked
+      priority: 1
+      type: boolean
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -262,6 +270,15 @@ spec:
                   group or alias ID, or a mount accessor), for kinds that have one;
                   other resources reference it. Example: 6c9f3e0a-1b2c-4d5e-8f90-123456789abc'
                 type: string
+              locked:
+                description: locked is the namespace lock state at last observation.
+                  Omitted when unavailable.
+                type: boolean
+              namespaceUUID:
+                description: namespaceUUID is the remote namespace UUID. This observed
+                  value is not a caller-supplied identity pin; id remains the namespace
+                  accessor.
+                type: string
               observedGeneration:
                 description: The metadata.generation of this resource that the operator
                   last reconciled.
@@ -277,6 +294,11 @@ spec:
                   as last written; deletion uses it even after the spec changed. Example:
                   team-a/sys/policies/acl/app-read'
                 type: string
+              remotePath:
+                description: remotePath is the full namespace path returned by OpenBao,
+                  including its trailing slash. It differs from path, which identifies
+                  the API resource.
+                type: string
               rotationNonce:
                 description: Value of the resource's rotation nonce when one-time
                   inputs, such as a root credential that OpenBao rotates afterwards,
@@ -288,6 +310,10 @@ spec:
                   stops with reason ServerChanged and nothing is written or deleted.
                   Example: 80f7de92-c12e-e960-4754-255c32fc6b53'
                 type: string
+              tainted:
+                description: tainted reports that OpenBao is deleting the namespace.
+                  Omitted when unavailable.
+                type: boolean
               writeOnlyHash:
                 description: Keyed hash (HMAC-SHA256) of the write-only inputs, such
                   as passwords read from Secrets; a change forces a write. It never

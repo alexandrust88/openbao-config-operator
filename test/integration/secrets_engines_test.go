@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,8 +207,14 @@ func testSSHCAImported(ctx context.Context, t *testing.T, e env) {
 		t.Fatal(err)
 	}
 	waitFor(t, "ssh ca resource gone", func() error { return expectGone(ctx, e.k8s, ca) })
-	if _, err := e.bao.Read(ctx, path); err == nil {
-		t.Error("deleted ca still has a default issuer")
+	_, err := e.bao.Read(ctx, path)
+	var responseErr *openbao.ResponseError
+	missingIssuer := errors.As(err, &responseErr) && responseErr.StatusCode == 400 &&
+		slices.ContainsFunc(responseErr.Errors, func(message string) bool {
+			return strings.Contains(message, "no default issuer currently configured")
+		})
+	if !errors.Is(err, openbao.ErrNotFound) && !missingIssuer {
+		t.Errorf("deleted CA must report no default issuer or not found: %v", err)
 	}
 }
 

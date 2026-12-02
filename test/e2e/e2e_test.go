@@ -48,6 +48,10 @@ var _ = Describe("openbao-config-operator", Ordered, func() {
 	})
 
 	It("writes an ACLPolicy, a KVSecret and a BaoEndpoint to OpenBao", func() {
+		Expect(mustRun("kubectl", "-n", tenantNamespace, "get", kvSecretResource, "e2e-app", "--ignore-not-found", "-o", "name")).To(BeEmpty())
+		// Purge ownership requires a new path, not metadata retained by an earlier suite run.
+		bao("kv", "metadata", "delete", "-mount=secret", "e2e/app")
+		Eventually(baoAbsent).WithArguments("", "secret/metadata/e2e/app").Should(Succeed())
 		mustRun("kubectl", "apply", "-f", "test/e2e/testdata/resources.yaml")
 		for _, obj := range [][2]string{
 			{policyResource, "e2e-policy"},
@@ -60,7 +64,14 @@ var _ = Describe("openbao-config-operator", Ordered, func() {
 		Expect(bao("policy", "read", "e2e-policy")).To(ContainSubstring(`path "secret/data/e2e/app"`))
 		Expect(bao("kv", "get", "-mount=secret", "-field=username", "e2e/app")).To(Equal("app"))
 		Expect(bao("read", "-field=policy", "sys/policies/password/e2e-endpoint")).To(ContainSubstring("length = 24"))
+		Eventually(func() (string, error) {
+			return baoRun("kv", "get", "-mount=secret", "-field=password", "e2e/app")
+		}).Should(Equal("e2e-password-not-real"))
+		Expect(bao("read", "-field=current_version", "secret/metadata/e2e/app")).To(Equal("1"))
+		Expect(mustRun("kubectl", "-n", tenantNamespace, "get", kvSecretResource, "e2e-app", "-o", "jsonpath={.status.pathCreated}")).To(Equal("true"))
 	})
+
+	It("rejects duplicate ownership and safely deletes unacquired contenders", testDuplicateOwnership)
 
 	It("repairs drift made directly in OpenBao", func() {
 		bao("policy", "delete", "e2e-policy")
@@ -75,6 +86,9 @@ var _ = Describe("openbao-config-operator", Ordered, func() {
 		Eventually(func() (string, error) {
 			return baoRun("kv", "get", "-mount=secret", "-field=password", "e2e/app")
 		}).Should(Equal("rotated-not-real"))
+		Eventually(func() (string, error) {
+			return baoRun("read", "-field=current_version", "secret/metadata/e2e/app")
+		}).Should(Equal("2"))
 	})
 
 	It("does not write to OpenBao in steady state", func() {
@@ -91,6 +105,7 @@ var _ = Describe("openbao-config-operator", Ordered, func() {
 	It("resumes reconciliation after manager leader deletion", testManagerFailover)
 
 	It("deletes managed objects and destroys KV history when the resources are deleted", func() {
+		Expect(mustRun("kubectl", "-n", tenantNamespace, "get", kvSecretResource, "e2e-app", "-o", "jsonpath={.status.pathCreated}")).To(Equal("true"))
 		cutoff, err := strconv.Atoi(bao("read", "-field=current_version", "secret/metadata/e2e/app"))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(cutoff).To(BeNumerically(">=", 2))
@@ -111,10 +126,13 @@ var _ = Describe("openbao-config-operator", Ordered, func() {
 		metadataJSON := bao("kv", "metadata", "get", "-format=json", "-mount=secret", "e2e/app")
 		Expect(json.Unmarshal([]byte(metadataJSON), &metadata)).To(Succeed())
 		Expect(metadata.Data.CurrentVersion).To(Equal(cutoff + 1))
+		Expect(metadata.Data.Versions).To(HaveKey(strconv.Itoa(cutoff + 1)))
 		for version := 1; version <= metadata.Data.CurrentVersion; version++ {
 			number := strconv.Itoa(version)
 			entry, exists := metadata.Data.Versions[number]
-			Expect(exists).To(BeTrue(), "retained metadata for version %s", number)
+			out, readErr := baoRun("kv", "get", "-format=json", "-version="+number, "-mount=secret", "e2e/app")
+			Expect(exists).To(BeTrue(), "history metadata missing for version %s", number)
+			Expect(readErr).NotTo(HaveOccurred())
 			Expect(entry.Destroyed).To(BeTrue(), "destroyed history version %s", number)
 			var value struct {
 				Data struct {
@@ -126,7 +144,6 @@ var _ = Describe("openbao-config-operator", Ordered, func() {
 				} `json:"data"`
 			}
 			// The CLI returns success for destroyed versions with null data and destruction metadata.
-			out := bao("kv", "get", "-format=json", "-version="+number, "-mount=secret", "e2e/app")
 			Expect(json.Unmarshal([]byte(out), &value)).To(Succeed())
 			Expect(value.Data.Data).To(BeNil(), "no recoverable values in version %s", number)
 			Expect(value.Data.Metadata.Destroyed).To(BeTrue())

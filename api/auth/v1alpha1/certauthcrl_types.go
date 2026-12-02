@@ -60,6 +60,20 @@ type CertAuthCRLSpec struct {
 // Observed state of the CRL, written by the operator.
 type CertAuthCRLStatus struct {
 	commonv1alpha1.ResourceStatus `json:",inline"`
+
+	// appliedCRLSHA256 is the SHA-256 of the public DER CRL submitted in the last acknowledged PEM write. OpenBao does not return the PEM, so this is input evidence, not remote drift or issuer verification. Empty for URL writes.
+	// +kubebuilder:validation:Pattern=`^[a-f0-9]{64}$`
+	// +optional
+	AppliedCRLSHA256 string `json:"appliedCRLSHA256,omitempty"`
+
+	// appliedCRLNumber is the decimal publication number parsed from that PEM input, when available and at most 128 characters. Empty for URL writes or an unparseable publication number.
+	// +kubebuilder:validation:MaxLength=128
+	// +optional
+	AppliedCRLNumber string `json:"appliedCRLNumber,omitempty"`
+
+	// appliedCRLGeneration identifies the spec generation of the acknowledged PEM write. It is not advanced by observation or failed writes.
+	// +optional
+	AppliedCRLGeneration int64 `json:"appliedCRLGeneration,omitempty"`
 }
 
 // +kubebuilder:object:root=true

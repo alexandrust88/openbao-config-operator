@@ -136,10 +136,21 @@ and `serverID` too while the resource holds a path.
 | `AppRoleSecretID` | `rolePath`, `expirationTime`, `retiredAccessors` | the role path, expiry of the current secret ID, accessors of replaced secret IDs still to destroy |
 | `IdentityGroupMembership` | `groupID`, `memberEntityIDs`, `memberGroupIDs` | the group and the members this resource added (it removes only those) |
 | `KVSecret` | `managedKeys`, `pathCreated` | key names written (never values); whether this resource created the secret, which decides whether a destructive delete removes the version history |
+| `KVSecretMetadata` | `dataVersion`, `metadataVersion`, `remoteCreatedTime` | current data and metadata versions and the remote path's creation time, read from metadata; no secret values. Omitted means unavailable, not zero. The timestamp is normalised to microseconds. |
+| `BaoNamespace` | `namespaceUUID`, `remotePath`, `locked`, `tainted` | namespace identity, its OpenBao path, and observed lock/deletion state. `id` remains the namespace accessor. Optional state fields are omitted when unavailable; these observations do not implement identity pinning. |
+| `CertAuthCRL` | `appliedCRLSHA256`, `appliedCRLNumber`, `appliedCRLGeneration` | public DER fingerprint, publication number when parseable, and spec generation acknowledged by the last successful PEM write. These are input evidence, not proof of current remote contents or issuer validation; successful URL writes clear them. |
+| `SSHZeroAddressConfig` | `grantedGeneration` | spec generation whose roles were all on the remote list. While it equals the current generation, an observed removal is not repaired: the resource reports `ReferenceNotReady` until the spec changes. |
 | `RandomSecret` | `refreshNonce`, `pathCreated` | the `spec.refreshNonce` of the current value; as for `KVSecret` |
 | `PKIIssuer` | `keyID`, `csr` | the issuer's key ID; the CSR of an intermediate waiting to be signed |
 | `SSHCA` | `publicKey` | the CA's OpenSSH public key |
 | `TransitKey` | `latestVersion`, `rotatedNonce` | the key's latest version; the last applied `spec.rotateNonce` |
+
+Observed fields describe the last successful read, not a continuously refreshed health guarantee.
+An unavailable server leaves earlier observations intact; inspect current conditions before using them.
+The namespace and KV observations are cleared when their remote object is confirmed absent.
+Applied CRL fields describe an acknowledged write and can still describe an earlier generation after
+a newer write fails. `managementPolicy: Observe` does not create a PEM-write acknowledgement.
+Identical observations do not trigger a status patch merely to update a timestamp.
 
 ### Connections and servers
 
@@ -209,6 +220,8 @@ kubectl get events -A --field-selector reason=Updated
 | `MFAMethod` | (`Method ID`) |
 | `OIDCClient` | (`Client ID`) |
 | `DatabaseConnection` | (`Plugin`) |
+| `KVSecretMetadata` | (`DataVersion`, `MetadataVersion`) |
+| `BaoNamespace` | (`UUID`, `Locked`) |
 
 ## Conditions to alert on
 

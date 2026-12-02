@@ -189,13 +189,31 @@ func pkiTestConfig(ctx context.Context, t *testing.T, e env) {
 			return pkiExpectFields(ctx, e.bao, "pki-int/config/crl", map[string]any{"expiry": "2880m"})
 		})
 
+		retained := make(map[string]map[string]any)
+		for _, section := range []string{"urls", "crl", "cluster", "issuers"} {
+			path := "pki-int/config/" + section
+			var err error
+			retained[path], err = e.bao.Read(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := e.k8s.Delete(ctx, cfg); err != nil {
 			t.Fatal(err)
 		}
 		waitFor(t, "config resource gone", func() error { return expectGone(ctx, e.k8s, cfg) })
-		if err := pkiExpectCRLExpiry(ctx, e.bao, 48*time.Hour); err != nil {
-			t.Errorf("orphaned config: %v", err)
-		}
+		stayFor(t, "orphan retains every PKI configuration section", 3*driftInterval, func() error {
+			for path, before := range retained {
+				after, err := e.bao.Read(ctx, path)
+				if err != nil {
+					return err
+				}
+				if !reflect.DeepEqual(after, before) {
+					return fmt.Errorf("orphaned configuration changed at %s", path)
+				}
+			}
+			return nil
+		})
 	})
 }
 

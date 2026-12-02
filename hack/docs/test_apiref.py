@@ -1,4 +1,5 @@
 """Generated API navigation, compatibility anchors and per-kind page contracts."""
+import hashlib
 import re
 import unittest
 
@@ -28,10 +29,20 @@ class ReferencePagesTests(unittest.TestCase):
             self.assertIn('\n# ' + kind + '\n', page)
             self.assertIn('\n## Fields\n', page)
             self.assertIn('## Example', page)
+            self.assertIn('### Spec', page)
+            self.assertIn('### Status', page)
             self.assertTrue(page.split('---', 2)[2].lstrip().startswith('# ' + kind + '\n'))
             self.assertNotIn('Example:', page.split('## Example')[0])
             self.assertIn('](' + apiref.kind_filename(crd) + ')', self.pages['reference/api/index.md'])
-        self.assertEqual(len(self.pages), len(self.crds) + 7)
+        self.assertEqual(sum(path.endswith('.md') for path in self.pages), len(self.crds) + 7)
+
+    def test_downloads_match_exact_crd_bytes_and_page_digest(self):
+        for source, crd in apiref.load_crd_files(apiref.ROOT / 'config/crd/bases'):
+            schema = self.pages[f'reference/schemas/{source.name}'].encode('utf-8')
+            self.assertEqual(schema, source.read_bytes())
+            page = self.pages['reference/api/' + apiref.kind_filename(crd)]
+            self.assertIn(f'](../schemas/{source.name})', page)
+            self.assertIn(hashlib.sha256(schema).hexdigest(), page)
 
     def test_field_tables_have_three_columns_and_inline_facts(self):
         page = self.pages['reference/api/sys-baonamespace.md']
@@ -43,6 +54,28 @@ class ReferencePagesTests(unittest.TestCase):
         self.assertIn('Default: <code>Create</code> · One of: <code>Create</code>', page)
         for row in re.findall(r'^<tr><td>.*</td></tr>$', page, re.M):
             self.assertEqual(row.count('<td>'), 3, row)
+
+    def test_status_guidance_and_generation_examples(self):
+        for name, group in [('baoconnection', 'core'), ('baonamespace', 'sys'),
+                            ('kvsecretmetadata', 'secrets'), ('transitkey', 'secrets'),
+                            ('pkiissuer', 'secrets'), ('databasestaticrole', 'secrets'),
+                            ('ldapsecretsstaticrole', 'secrets'), ('jwtauthrole', 'auth'),
+                            ('certauthcrl', 'auth')]:
+            page = self.pages[f'reference/api/{group}-{name}.md']
+            self.assertIn('### Status and recovery', page)
+            guidance = page.split('### Status and recovery', 1)[1].split('\n## ', 1)[0]
+            self.assertRegex(guidance, r'(?i)generation')
+        note = (apiref.ROOT / 'hack/docs/resource-notes/transitkey.md').read_text()
+        examples = re.findall(r'```yaml[^\n]*\n(.*?)\n```', note, re.S)
+        self.assertEqual(len(examples), 2)
+        results = []
+        for raw in examples:
+            obj = yaml.safe_load(raw)
+            conditions = {c['type']: c for c in obj['status']['conditions']}
+            self.assertEqual(set(conditions), {'Ready', 'Synced'})
+            results.append(all(c['status'] == 'True' and c['observedGeneration'] == obj['metadata']['generation']
+                               for c in conditions.values()))
+        self.assertEqual(results, [True, False])
 
     def test_published_group_anchors_remain_and_link_to_full_reference(self):
         for crd in self.crds:

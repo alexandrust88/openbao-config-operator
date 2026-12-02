@@ -72,6 +72,20 @@ type KVSecretMetadataSpec struct {
 // status is the observed state of the KV secret metadata.
 type KVSecretMetadataStatus struct {
 	commonv1alpha1.ResourceStatus `json:",inline"`
+
+	// dataVersion is the secret data version at last observation returned by the metadata endpoint. Zero means no data version exists; omitted means unavailable.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	DataVersion *int64 `json:"dataVersion,omitempty"`
+
+	// metadataVersion is the metadata revision at last observation used for metadata check-and-set. Omitted when the server does not return it.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	MetadataVersion *int64 `json:"metadataVersion,omitempty"`
+
+	// remoteCreatedTime is the creation time of the remote metadata, at microsecond precision. It is not the last reconciliation time.
+	// +optional
+	RemoteCreatedTime *metav1.MicroTime `json:"remoteCreatedTime,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -80,6 +94,8 @@ type KVSecretMetadataStatus struct {
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Synced",type=string,JSONPath=`.status.conditions[?(@.type=="Synced")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:printcolumn:name="DataVersion",type=integer,JSONPath=`.status.dataVersion`,priority=1
+// +kubebuilder:printcolumn:name="MetadataVersion",type=integer,JSONPath=`.status.metadataVersion`,priority=1
 
 // KVSecretMetadata sets the per-secret metadata of one KV version 2 secret at `<mount>/metadata/<path>`: version retention, check-and-set and custom metadata. It does not write secret values. Delete removes the secret and every version, so it requires obco.dev/allow-destructive-delete.
 //

@@ -6,6 +6,7 @@ shows its curated example (examples/<group>/<kind>.yaml), or else its generated 
 with a pymdown snippet so the page always shows the file CI tests.
 """
 
+import hashlib
 import html
 import json
 import re
@@ -30,13 +31,15 @@ SKIPPED_ROOT_FIELDS = {"apiVersion", "kind", "metadata"}
 REPO_LINK = "../../../"
 
 
-def load_crds(crd_dir):
-    crds = []
+def load_crd_files(crd_dir):
     for path in sorted(Path(crd_dir).glob("*.yaml")):
         for doc in yaml.safe_load_all(path.read_text()):
             if doc and doc.get("kind") == "CustomResourceDefinition":
-                crds.append(doc)
-    return crds
+                yield path, doc
+
+
+def load_crds(crd_dir):
+    return [crd for _, crd in load_crd_files(crd_dir)]
 
 
 def short_group(group):
@@ -277,7 +280,7 @@ def field_table(schema):
     return "\n".join(lines)
 
 
-def kind_section(crd, root=ROOT, level=2):
+def kind_section(crd, root=ROOT, level=2, schema_source=None):
     spec = crd["spec"]
     names = spec["names"]
     facts = [
@@ -285,6 +288,12 @@ def kind_section(crd, root=ROOT, level=2):
         f"**Scope:** {spec['scope']}",
         f"**Resource:** `{names['plural']}.{spec['group']}`",
     ]
+    if schema_source is not None:
+        digest = hashlib.sha256(schema_source.read_bytes()).hexdigest()
+        facts += [
+            f"**Schema:** [Download CRD YAML](../schemas/{schema_source.name}) (this documentation build)",
+            f"**Schema SHA-256:** `{digest}`",
+        ]
     if names.get("shortNames"):
         facts.append("**Short names:** " + ", ".join(f"`{n}`" for n in names["shortNames"]))
     if names.get("categories"):
@@ -315,7 +324,14 @@ def kind_section(crd, root=ROOT, level=2):
         object_rules = rules(schema) + cel_rules(schema)
         if object_rules:
             out += ['<div class="api-rules"><strong>Object validation:</strong><ul>' + "".join(f"<li>{r}</li>" for r in object_rules) + "</ul></div>", ""]
-        out += [field_table(schema), ""]
+        for field in schema.get("properties", {}):
+            if field in SKIPPED_ROOT_FIELDS:
+                continue
+            section = dict(schema, properties={field: schema["properties"][field]})
+            out += [f"{heading}# {field.capitalize()}", ""]
+            if field == "status":
+                out += ["Read-only information reported by reconciliation. See [status and events](../status-and-events.md) for condition freshness, reason codes and recovery.", ""]
+            out += [field_table(section), ""]
     return "\n".join(out)
 
 
@@ -325,11 +341,14 @@ def kind_filename(crd):
 
 
 def render(crd_dir, root=ROOT):
-    """Return the index, compact compatibility group indexes and one page per kind."""
+    """Return reference pages and the exact CRD files used to generate them."""
     groups = {}
-    for crd in load_crds(crd_dir):
-        groups.setdefault(crd["spec"]["group"], []).append(crd)
+    sources = {}
     pages = {}
+    for source, crd in load_crd_files(crd_dir):
+        groups.setdefault(crd["spec"]["group"], []).append(crd)
+        sources[crd["metadata"]["name"]] = source
+        pages[f"reference/schemas/{source.name}"] = source.read_bytes().decode("utf-8")
     index = [
         "---",
         "description: OpenBao Kubernetes CRD reference with field types, defaults, validation rules and example manifests generated from the schemas.",
@@ -364,7 +383,7 @@ def render(crd_dir, root=ROOT):
             page += [f"## {kind}", "", esc(summary), "",
                      f"[{kind} fields and YAML example]({filename}) · [Example gallery](../examples/{name}.md#{kind.lower()})", ""]
             description = f"{kind} Kubernetes CRD fields, defaults, validation and YAML examples for OpenBao. {summary}"
-            heading, body = kind_section(crd, root, level=1).split("\n\n", 1)
+            heading, body = kind_section(crd, root, level=1, schema_source=sources[crd["metadata"]["name"]]).split("\n\n", 1)
             pages[f"reference/api/{filename}"] = "\n".join([
                 "---", "title: " + json.dumps(f"{kind} CRD reference"),
                 "description: " + json.dumps(description), "---", "", heading, "",
@@ -387,7 +406,7 @@ def main(argv):
         target = out_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
-    print(f"apiref: wrote {len(pages)} pages to {out_dir}")
+    print(f"apiref: wrote {len(pages)} files to {out_dir}")
 
 
 if __name__ == "__main__":

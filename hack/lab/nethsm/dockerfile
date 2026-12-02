@@ -1,0 +1,10 @@
+ARG HSM_IMAGE=example.com/obco-hsm:ci
+FROM rust:1.90-bookworm@sha256:3914072ca0c3b8aad871db9169a651ccfce30cf58303e5d6f2db16d1d8a7e58f AS module
+WORKDIR /build
+# Renovate does not track the archive pins below; update them by hand (docs/maintainers/github-settings.md#dependency-updates).
+RUN curl -fsSL https://github.com/Nitrokey/nethsm-pkcs11/archive/9358fabcb28d41b343c9a7613771a3605d5a9495.tar.gz -o source.tgz \
+ && echo 'b6a12d1e929767a438d0c002977e67e103b637c06c8eccb7eac8c17cd2683bb8  source.tgz' | sha256sum -c - \
+ && tar xzf source.tgz --strip-components=1 \
+ && cargo build --release --locked
+FROM ${HSM_IMAGE}
+COPY --from=module /build/target/release/libnethsm_pkcs11.so /usr/lib/nitrokey/libnethsm_pkcs11.so

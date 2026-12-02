@@ -153,6 +153,7 @@ nav:
           - KV secrets: guides/kv-secrets.md
           - PKI: guides/pki.md
           - Transit: guides/transit.md
+          - SSH address overrides: guides/ssh-address-overrides.md
           - Non-exportable transit keys: security/transit-key-policy.md
           - Database secrets: guides/database-secrets.md
           - Database recipes:
@@ -217,6 +218,7 @@ nav:
       - Labs:
           - Application labs: project/labs/application-labs.md
           - Database lab: project/labs/database-lab.md
+          - External keys and PKI in CI: project/labs/crypto-lab.md
           - Live kit: operate/live-testing.md
           - Load lab: project/labs/load-lab.md
           - GitOps:

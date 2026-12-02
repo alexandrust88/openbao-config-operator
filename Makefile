@@ -190,7 +190,7 @@ test-e2e: setup-test-e2e ## Run the e2e tests, then delete the Kind cluster.
 
 .PHONY: test-e2e-run
 test-e2e-run: setup-test-e2e ## Run the e2e tests and keep the Kind cluster.
-	KIND="$(KIND)" KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -timeout 25m -v -ginkgo.v
+	KIND="$(KIND)" KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -timeout 40m -v -ginkgo.v
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: kind ## Tear down the Kind cluster used for e2e tests

@@ -387,6 +387,7 @@
     - randomsecrets
     - sshcas
     - sshroles
+    - sshzeroaddressconfigs
     - terraformcloudsecretsconfigs
     - terraformcloudsecretsroles
     - totpkeys
@@ -445,6 +446,7 @@
     - randomsecrets/finalizers
     - sshcas/finalizers
     - sshroles/finalizers
+    - sshzeroaddressconfigs/finalizers
     - terraformcloudsecretsconfigs/finalizers
     - terraformcloudsecretsroles/finalizers
     - totpkeys/finalizers
@@ -499,6 +501,7 @@
     - randomsecrets/status
     - sshcas/status
     - sshroles/status
+    - sshzeroaddressconfigs/status
     - terraformcloudsecretsconfigs/status
     - terraformcloudsecretsroles/status
     - totpkeys/status

@@ -194,7 +194,7 @@ value it generates, such as a `RandomSecret` password, or one OpenBao returns on
 ## Where the others are better
 
 - **Breadth.** provider-vault has 127 managed resource kinds, each generated twice (cluster-scoped and
-  namespaced), and vault-config-operator has 96. The operator has 74 built-in kinds, covering 92.2% of the
+  namespaced), and vault-config-operator has 96. The operator has 75 built-in kinds, covering 93.0% of the
   configuration paths of OpenBao 2.7.2, and leaves the rest to `BaoEndpoint`
   ([API coverage](../api-coverage.md)).
 - **HashiCorp Vault.** If you run Vault, and especially Vault Enterprise with Sentinel, replication or KMIP,

@@ -45,6 +45,22 @@ type BaoNamespaceSpec struct {
 // BaoNamespaceStatus is the observed state of a BaoNamespace. status.id holds the namespace ID.
 type BaoNamespaceStatus struct {
 	commonv1alpha1.ResourceStatus `json:",inline"`
+
+	// namespaceUUID is the remote namespace UUID. This observed value is not a caller-supplied identity pin; id remains the namespace accessor.
+	// +optional
+	NamespaceUUID string `json:"namespaceUUID,omitempty"`
+
+	// remotePath is the full namespace path returned by OpenBao, including its trailing slash. It differs from path, which identifies the API resource.
+	// +optional
+	RemotePath string `json:"remotePath,omitempty"`
+
+	// locked is the namespace lock state at last observation. Omitted when unavailable.
+	// +optional
+	Locked *bool `json:"locked,omitempty"`
+
+	// tainted reports that OpenBao is deleting the namespace. Omitted when unavailable.
+	// +optional
+	Tainted *bool `json:"tainted,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -53,6 +69,8 @@ type BaoNamespaceStatus struct {
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Synced",type=string,JSONPath=`.status.conditions[?(@.type=="Synced")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:printcolumn:name="UUID",type=string,JSONPath=`.status.namespaceUUID`,priority=1
+// +kubebuilder:printcolumn:name="Locked",type=boolean,JSONPath=`.status.locked`,priority=1
 // +kubebuilder:validation:XValidation:rule="has(self.spec.name) ? !(self.spec.name in ['.', '..', 'root', 'sys', 'audit', 'auth', 'cubbyhole', 'identity']) : !(self.metadata.name in ['root', 'sys', 'audit', 'auth', 'cubbyhole', 'identity'])",message="the namespace name is reserved in OpenBao"
 
 // BaoNamespace creates an OpenBao namespace at sys/namespaces/<name> inside the parent namespace selected by openbaoNamespace (the connection namespace when unset). Use it to give a team or tenant its own isolated policies, mounts and identities. status.id holds the namespace ID. The default deletionPolicy Orphan keeps the namespace; Delete removes it with everything inside, and waits while it still has child namespaces.
