@@ -345,7 +345,7 @@ CRANE ?= $(LOCALBIN)/crane
 
 ## Tool Versions (the golangci-lint version lives in .custom-gcl.yml, which builds it)
 # renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
-KUSTOMIZE_VERSION ?= v5.8.1
+KUSTOMIZE_VERSION ?= v5.8.3
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/kustomize version=kustomize/v5.8.1
 KUSTOMIZE_SHA256_linux_amd64 ?= 029a7f0f4e1932c52a0476cf02a0fd855c0bb85694b82c338fc648dcb53a819d
 # renovate: datasource=go depName=sigs.k8s.io/controller-tools
