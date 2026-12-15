@@ -31,8 +31,8 @@ func TestDependabotManifestCoverage(t *testing.T) {
 	}
 	covered := map[string]bool{}
 	for _, update := range config.Updates {
-		if update.Limit == nil || (*update.Limit > 0) != (update.Ecosystem == "github-actions") {
-			t.Errorf("%s: only GitHub Actions should receive Dependabot version PRs", update.Ecosystem)
+		if update.Limit == nil || *update.Limit != 0 {
+			t.Errorf("%s: Dependabot security updates must not duplicate Renovate version PRs", update.Ecosystem)
 		}
 		dirs := update.Directories
 		if update.Directory != "" {
@@ -90,16 +90,30 @@ func TestRenovateOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	var config struct {
-		Actions   struct{ Enabled *bool } `json:"github-actions"`
-		Automerge bool
+		Actions struct{ Enabled *bool } `json:"github-actions"`
+		OSV     bool                    `json:"osvVulnerabilityAlerts"`
+		Alerts  struct {
+			Enabled   *bool
+			GroupName string
+			Automerge bool
+		} `json:"vulnerabilityAlerts"`
+		Hourly     *int `json:"prHourlyLimit"`
+		Concurrent int  `json:"prConcurrentLimit"`
+		Automerge  bool
 	}
 	if err := json.Unmarshal(raw, &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.Actions.Enabled == nil || *config.Actions.Enabled {
-		t.Error("Dependabot owns GitHub Actions updates, disable the Renovate github-actions manager")
+	if config.Actions.Enabled == nil || !*config.Actions.Enabled {
+		t.Error("Renovate must track GitHub Actions versions and digests")
 	}
-	if config.Automerge {
+	if config.Hourly == nil || *config.Hourly != 0 || config.Concurrent <= 0 {
+		t.Error("keep a bounded Renovate queue without an hourly creation limit")
+	}
+	if !config.OSV || (config.Alerts.Enabled != nil && !*config.Alerts.Enabled) || config.Alerts.GroupName != "{{{manager}}} security fixes" {
+		t.Error("Renovate must group OSV fixes by manager so Go toolchain and module fixes can pass CI together")
+	}
+	if config.Automerge || config.Alerts.Automerge {
 		t.Error("dependency updates require review")
 	}
 }

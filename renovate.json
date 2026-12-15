@@ -4,6 +4,7 @@
     "config:recommended",
     ":dependencyDashboard",
     ":semanticCommits",
+    "helpers:pinGitHubActionDigests",
     "docker:pinDigests"
   ],
   "ignorePaths": [
@@ -18,16 +19,18 @@
   "labels": [
     "kind/dependencies"
   ],
-  "prHourlyLimit": 2,
+  "prHourlyLimit": 0,
   "prConcurrentLimit": 10,
   "minimumReleaseAge": "3 days",
   "automerge": false,
   "postUpdateOptions": [
     "gomodTidy"
   ],
-  "osvVulnerabilityAlerts": false,
+  "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "enabled": false
+    "groupName": "{{{manager}}} security fixes",
+    "labels": ["kind/dependencies", "kind/security"],
+    "automerge": false
   },
   "kubernetes": {
     "managerFilePatterns": [
@@ -64,6 +67,19 @@
         "openbao/openbao",
         "ghcr.io/openbao/openbao"
       ]
+    },
+    {
+      "description": "Group routine action upgrades while reviewing major versions separately",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "GitHub Actions"
     },
     {
       "description": "Everything CI and the release run (actions, images, tools) waits 7 days, the pinact min_age in .github/pinact.yaml",
@@ -274,6 +290,18 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+=\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Codecov CLI installed by codecov-action",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=github-releases depName=codecov/codecov-cli\\n\\s+version: (?<currentValue>v[0-9.]+)"
+      ],
+      "depNameTemplate": "codecov/codecov-cli",
+      "datasourceTemplate": "github-releases"
     }
   ],
   "helm-values": {
@@ -295,13 +323,16 @@
     ]
   },
   "dependencyDashboard": {
-    "labels": ["kind/dependencies", "lifecycle/frozen"],
+    "labels": [
+      "kind/dependencies",
+      "lifecycle/frozen"
+    ],
     "osvVulnerabilitySummary": "unresolved"
   },
   "ignoreDeps": [
     "example.com/obco-hsm"
   ],
   "github-actions": {
-    "enabled": false
+    "enabled": true
   }
 }

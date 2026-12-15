@@ -57,18 +57,42 @@ and update the decision rules in [GOVERNANCE.md](../../GOVERNANCE.md#decision-ma
   the `release-please` environment. Without the app, `release-please.yml` logs "release-please skipped" and releases
   are tagged by hand ([release process](release-process.md#cutting-a-release)).
 
+## Free integrations for the public repository
+
+Grant each GitHub App access only to `openbao-config-operator`. The external reports are
+advisory. The existing Go coverage floor, dependency review and security checks remain required.
+
+| Service | Setup | Verify |
+| --- | --- | --- |
+| [Socket](https://socket.dev/integrations/go) | Install the free GitHub App. It scans repository dependencies without a second CLI scan. | Look for **Project Report** and **Pull Request Alerts** on a PR. |
+| [StepSecurity Community](https://github.com/step-security/harden-runner) | The first step of selected jobs audits activity on GitHub-hosted runners. | Open the insights link in **Audit runner activity** and review unexpected destinations. |
+| [Codecov](https://docs.codecov.com/docs/quick-start) | Install the GitHub App. CI sends the Go coverage report automatically for public repositories. | Check the first successful upload on `main` for the baseline, then check patch coverage on the next PR. |
+| [SonarQube Cloud](https://docs.sonarsource.com/sonarqube-cloud/getting-started/github) | Import this repository as a public project on a free plan. Enable **Administration → Analysis Method → Automatic Analysis**. | Check the project’s first analysis and the next PR targeting `main`. |
+
+Sonar reads `.sonarcloud.properties` from the default branch. The file excludes generated
+Go deep-copy methods. Automatic analysis needs no scanner token and does not import the Go
+coverage report. Codecov handles that report. Leave paid add-ons and automatic fixes disabled.
+If a service reaches a free quota, review its status before treating a missing check as a pass.
+
 ## Dependency updates
 
 | Updates | Owner | Review policy |
 | --- | --- | --- |
-| GitHub Actions references in workflows and composite actions | Dependabot | Weekly, seven-day cooldown, two open version PRs at most. Minor and patch releases share a group. |
+| GitHub Actions references in workflows and composite actions | Renovate | Group minor, patch and digest updates after a seven-day cooldown. Review major releases separately. |
 | Go modules, npm, Python, images, charts and pinned tools | Renovate | Group related updates, including Kubernetes libraries and the Playwright package and browser image. |
-| Security advisories for supported manifests | Dependabot | Security PRs can open independently of the version schedule. Review related pins together. |
+| GitHub security advisories | Dependabot | Security PRs can open independently of the version schedule. |
+| OSV findings | Renovate | Review fixes together by package manager. Go toolchain and module fixes can then pass the same scan. |
 
-Dependabot reads `.github/dependabot.yml` from the default branch. The zero PR limit on Go,
-npm and Python entries disables routine updates for those ecosystems only. Renovate disables
-its GitHub Actions manager but still tracks annotated image digests and tool checksums in
-workflow files. Neither bot can merge its updates automatically.
+Renovate checks `uses:` references in workflows and local composite actions. It also tracks
+annotated image digests, tool versions and checksums, including the Codecov CLI version.
+`prHourlyLimit: 0` removes the hourly PR creation limit. `prConcurrentLimit: 10` keeps up to
+ten routine PRs open so the integration suites can finish. Merge or close one to free a slot.
+These limits are independent of GitHub API quotas. The hosted app manages its own credentials.
+
+Dependabot reads `.github/dependabot.yml` from the default branch. Each ecosystem sets
+`open-pull-requests-limit: 0` so Dependabot can open security fixes without duplicating
+Renovate version PRs. If both bots propose a fix for the same advisory, compare the affected
+manifests and merge the complete fix once. Neither bot merges changes automatically.
 
 Keep the dependency graph, Dependabot alerts and Dependabot security updates enabled in repository
 settings. Security updates do not wait for the weekly version-check schedule. Check Dependabot's
@@ -92,7 +116,8 @@ A dashboard can outlive an installation. Confirm a recent run in the App logs an
 check an update PR for the expected version and checksum changes. The
 `renovate-config` job in `workflows.yml` validates the repository configuration with a digest-pinned
 Renovate container, a read-only checkout and networking disabled. It extracts dependencies
-offline and checks that Renovate still finds both Go modules and its own image pin.
+offline and checks both Go modules, a workflow action, a composite action, the Codecov CLI
+and the Renovate image pin. The offline job cannot query GitHub for new versions.
 Only the installed App opens Renovate PRs. Review checksum pins and generated files in each
 update and run the normal PR checks before merging. Renovate version updates are disabled for Helm
 archives in the Makefile and kind, kubebuilder and kubectl in `.devcontainer/post-install.sh`,
@@ -202,8 +227,8 @@ Settings > Advanced Security (called "Code security" on older plans).
 | Private vulnerability reporting | on | the intake channel in `SECURITY.md` |
 | Dependency graph | on | needed by Dependabot alerts and `dependency-review` |
 | Dependabot alerts | on | supplies advisory-driven security updates |
-| Dependabot security updates | on | Dependabot owns advisory-driven security PRs |
-| Dependabot version updates | weekly for GitHub Actions | Renovate handles the other version updates |
+| Dependabot security updates | on | Dependabot handles GitHub advisories and Renovate checks OSV |
+| Dependabot version updates | disabled for all ecosystems | Renovate handles routine updates, including GitHub Actions |
 | Secret scanning | on | |
 | Push protection | on | blocks a push that contains a known secret format; `secret-scan.yml` covers the history |
 | Code scanning default setup | off | `codeql.yml` is the advanced setup; default setup and a CodeQL workflow cannot both run |
@@ -221,7 +246,7 @@ Settings > Actions > General.
 | Allow actions created by GitHub | on | `actions/*`, `github/codeql-action/*` |
 | Allow actions by verified creators | off | only the explicit list below |
 | Allowed actions and reusable workflows | see list | every third-party action in the workflows, including nested ones |
-| Require actions to be pinned to a full-length commit SHA | on | every `uses:` is SHA-pinned; Dependabot updates the action pins |
+| Require actions to be pinned to a full-length commit SHA | on | every `uses:` is SHA-pinned; Renovate updates the action pins |
 | Fork pull request workflows from outside collaborators | require approval for all external contributors | |
 | Workflow permissions | read repository contents and packages | each job asks for what it needs; workflows start from `permissions: {}` |
 | Allow GitHub Actions to create and approve pull requests | off | release-please uses a GitHub App token, see [release-process.md](release-process.md) |
@@ -232,12 +257,14 @@ Allowed third-party actions (update when a workflow adds one):
 
 ```text
 crazy-max/ghaction-github-labeler@*
+codecov/codecov-action@*
 docker/build-push-action@*
 docker/login-action@*
 docker/setup-buildx-action@*
 googleapis/release-please-action@*
 ossf/scorecard-action@*
 sigstore/cosign-installer@*
+step-security/harden-runner@*
 ```
 
 ## Environments

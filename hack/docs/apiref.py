@@ -191,14 +191,12 @@ def cel_rules(schema, prefix=""):
     """CEL rules of one schema node, as escaped HTML fragments."""
     out = []
     for rule in schema.get("x-kubernetes-validations", []):
-        text = "CEL: " + code(rule["rule"])
         message = rule.get("message") or rule.get("messageExpression")
-        if message:
-            text += " (" + esc(message) + ")"
+        text = (esc(message) + "<br>" if message else "") + "CEL: " + code(rule["rule"])
         if rule.get("fieldPath"):
             text += " on " + code(rule["fieldPath"])
-        out.append(text)
-    return [(prefix + r)[:1].upper() + (prefix + r)[1:] for r in out]
+        out.append(prefix.capitalize() + text)
+    return out
 
 
 def is_scalar_container(schema):
@@ -253,7 +251,22 @@ def walk_properties(schema, path, rows):
         walk(schema["properties"][name], f"{path}.{name}" if path else name, name in needed, rows)
 
 
-def field_table(schema):
+def field_id(path, version):
+    name = path.replace("[]", "-item").replace(".<key>", "-value").replace(".", "-")
+    return html.escape(f"field-{version}{name}", quote=True)
+
+
+def required_inputs(schema, path="spec"):
+    """Follow required objects only. Array items and optional objects have their own requirements."""
+    for name in sorted(schema.get("required", [])):
+        child = schema["properties"][name]
+        if "default" in child:
+            continue
+        key = f"{path}.{name}"
+        yield from list(required_inputs(child, key)) or [key]
+
+
+def field_table(schema, version=""):
     rows = []
     needed = set(schema.get("required", []))
     for name in sorted(schema.get("properties", {})):
@@ -266,7 +279,9 @@ def field_table(schema):
         "<tbody>",
     ]
     for row in rows:
-        path = f"<code>{break_after(esc(row['path']), '.')}</code>"
+        anchor = field_id(row["path"], version)
+        label = break_after(code(row["path"]), ".")
+        path = f'<a id="{anchor}" href="#{anchor}">{label}</a>'
         kind = f"<code>{break_after(esc(row['type']), 'map[string]')}</code>"
         meta = (["Required"] if row["required"] else []) + (["Default: " + code(row["default"])] if row["default"] else [])
         meta += row["validation"]
@@ -315,12 +330,21 @@ def kind_section(crd, root=ROOT, level=2, schema_source=None):
         description = describe(description)
         if description:
             out += [f"<div>{description}</div>", ""]
+        prefix = version["name"] + "-" if len(spec["versions"]) > 1 else ""
+        if "spec" in schema.get("required", []):
+            inputs = required_inputs(schema["properties"]["spec"])
+            links = [f'<a href="#{field_id(path, prefix)}">{code(path)}</a>' for path in inputs]
+            if links:
+                out += ['<p><strong>Required inputs</strong> ' + " · ".join(links) + '</p>', "",
+                        "Validation rules can require additional fields depending on the options you choose.", ""]
         if version.get("storage"):
             out += example
             notes = root / "hack/docs/resource-notes" / f"{names['kind'].lower()}.md"
             if notes.is_file():
                 out += [f"{heading} Behaviour and permissions", "", notes.read_text().strip(), ""]
-        out += [f"{heading} Fields", "", "Defaults below are CRD schema defaults. A field without a listed default does not imply zero, false or an empty value; see the field description for omission behaviour. Required fields inside an optional object apply only when that object is set.", ""]
+        out += [f"{heading} Fields", "", "Select a field name to link to its definition. Defaults come from the CRD schema. "
+                "An omitted field without a schema default may still have a server default. "
+                "Required fields inside an optional object apply only when that object is set.", ""]
         object_rules = rules(schema) + cel_rules(schema)
         if object_rules:
             out += ['<div class="api-rules"><strong>Object validation:</strong><ul>' + "".join(f"<li>{r}</li>" for r in object_rules) + "</ul></div>", ""]
@@ -331,7 +355,7 @@ def kind_section(crd, root=ROOT, level=2, schema_source=None):
             out += [f"{heading}# {field.capitalize()}", ""]
             if field == "status":
                 out += ["Read-only information reported by reconciliation. See [status and events](../status-and-events.md) for condition freshness, reason codes and recovery.", ""]
-            out += [field_table(section), ""]
+            out += [field_table(section, prefix), ""]
     return "\n".join(out)
 
 

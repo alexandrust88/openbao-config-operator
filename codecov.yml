@@ -1,0 +1,12 @@
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        target: 80%
+        informational: true
+ignore:
+  - "api/**/zz_generated.deepcopy.go"
+comment: false

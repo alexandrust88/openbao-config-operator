@@ -31,7 +31,7 @@
    unwrapped text, which is what forces the sideways scroll. */
 .md-typeset .md-typeset__scrollwrap {
   margin-inline: 0;
-  overflow-x: clip;
+  overflow-x: auto;
 }
 
 .md-typeset .md-typeset__table {
@@ -72,10 +72,6 @@
 
 /* Phones: the seven-column catalogue scrolls sideways at a readable width instead of breaking every word. */
 @media screen and (max-width: 44.9375em) {
-  .md-typeset .kind-catalogue .md-typeset__scrollwrap {
-    overflow-x: auto;
-  }
-
   .md-typeset .kind-catalogue table:not([class]):has(> thead > tr > :nth-child(7):last-child) {
     min-width: 40rem;
   }
@@ -130,6 +126,19 @@
 
 .md-typeset .obco-hero .md-button {
   margin: 0.4rem 0.6rem 0 0;
+}
+
+@media screen and (max-width: 34em) {
+  .obco-hero {
+    margin: 0.5rem 0 1rem;
+    padding: 1rem;
+  }
+
+  .md-typeset .obco-hero .md-button {
+    width: 100%;
+    margin-inline: 0;
+    text-align: center;
+  }
 }
 
 /* Helm values: Key | Type | Default | Constraints | Description, readable widths, not threat-model 8-col. */

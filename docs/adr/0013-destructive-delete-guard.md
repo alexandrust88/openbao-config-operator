@@ -8,6 +8,9 @@ Status: accepted; implemented, including key material, MFA methods and entities.
 
 Update 2026-11-18: `KVSecretMetadata` is also a destructive kind: deleting it destroys every stored version of the secret (`internal/controller/secrets/kvsecretmetadata.go`).
 
+The released API uses `obco.dev/allow-destructive-delete: "true"` ([ADR 0025](0025-move-the-api-to-obco-dev.md)).
+See [stuck finalizers](../operate/troubleshooting.md#stuck-finalizers) before approving a deletion.
+
 ## Context
 
 `deletionPolicy: Delete` on a mount, a namespace or a KV secret removes data, not just
@@ -17,10 +20,10 @@ access in `AccessLayout`.
 
 ## Decision
 
-Kinds whose delete destroys data report `Destructive() == true`: `SecretsMount`, `AuthMount`,
-`OpenBaoNamespace`, `KVSecret`, `RandomSecret` and `Audit`, and `OpenBaoEndpoint`, whose free-form `path` and
-`deletePath` can name a mount or a namespace. They delete only when the CR carries
-`openbaoconfig.io/allow-destructive-delete: "true"`; otherwise the finalizer holds with reason
+The original guard covered `SecretsMount`, `AuthMount`, `BaoNamespace`, `KVSecret`, `RandomSecret`,
+`Audit` and `BaoEndpoint` (using their released names). The free-form `path` and `deletePath` of
+`BaoEndpoint` can name a mount or a namespace. For kinds that report `Destructive() == true`,
+the guard requires the annotation above. Otherwise the finalizer holds with reason
 `DeleteGuarded`. The same annotation gates an update that would recreate the object.
 
 ## Update (2026-11-15)
@@ -34,12 +37,13 @@ now report `Destructive() == true` and need the same annotation for `Delete`.
 
 A guarded resource whose Kubernetes Namespace is terminating cannot wait for the annotation: holding the finalizer
 would block the Namespace forever. The engine then leaves the object in OpenBao, records a Warning event with
-reason `Orphaned` and removes the finalizer, so a deleted Namespace destroys nothing. In a live Namespace the
-resource stays `DeleteGuarded`.
+reason `Orphaned` and removes the finalizer, so this unapproved deletion leaves the object intact.
+An explicitly authorised deletion can still run during namespace termination. In a live namespace an
+unapproved resource stays `DeleteGuarded`.
 
 ## Consequences
 
 - Destroying data needs two explicit choices: `Delete` and the annotation.
-- A guarded CR in a live Namespace stays in `Terminating` until someone adds the annotation or switches to
+- Without the annotation, a guarded CR in a live namespace stays in `Terminating` until someone adds the annotation or switches to
   `Orphan`; in a terminating Namespace it is orphaned.
 - Status: implemented in the engine and covered by reconciler and envtest cases.

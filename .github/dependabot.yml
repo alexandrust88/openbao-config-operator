@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Dependabot handles security fixes across ecosystems and version updates for GitHub Actions.
+  # Dependabot handles security advisories. Renovate owns version and digest updates.
   - package-ecosystem: gomod
     directory: /
     schedule:
@@ -47,14 +47,9 @@ updates:
       - /.github/actions/setup-go
     schedule:
       interval: weekly
-    open-pull-requests-limit: 2
-    groups:
-      actions-non-major:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: [minor, patch]
+    open-pull-requests-limit: 0
     cooldown:
       default-days: 7
-    labels: [kind/dependencies]
+    labels: [kind/dependencies, kind/security]
     commit-message:
       prefix: chore(deps)

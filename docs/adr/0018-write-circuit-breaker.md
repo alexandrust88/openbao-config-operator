@@ -14,8 +14,8 @@ server.
 
 ## Decision
 
-Writes per minute per `OpenBaoServer` are capped by an operator flag (default 60). At the cap the
-engine stops writing to that server, sets `Synced=False` reason `WriteBudgetExceeded` on the
+The `--write-budget-per-minute` flag caps background rewrites per `BaoServer` at 60 by default.
+At the cap the engine defers those rewrites, sets `Synced=False` reason `WriteBudgetExceeded` on the
 affected objects, emits an event, and resumes when the window allows. Reads are not affected.
 
 ## Consequences

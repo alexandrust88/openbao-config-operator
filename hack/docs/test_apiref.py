@@ -36,6 +36,34 @@ class ReferencePagesTests(unittest.TestCase):
             self.assertIn('](' + apiref.kind_filename(crd) + ')', self.pages['reference/api/index.md'])
         self.assertEqual(sum(path.endswith('.md') for path in self.pages), len(self.crds) + 7)
 
+    def test_field_permalinks_are_unique_and_resolve_on_every_kind(self):
+        for crd in self.crds:
+            page = self.pages['reference/api/' + apiref.kind_filename(crd)]
+            anchors = re.findall(r'id="(field-[^"]+)"', page)
+            self.assertEqual(len(anchors), page.count('<tr><td>'))
+            self.assertEqual(len(anchors), len(set(anchors)))
+            self.assertEqual(set(anchors), set(re.findall(r'href="#(field-[^"]+)"', page)))
+
+    def test_required_summary_respects_optional_ancestors_and_defaults(self):
+        page = self.pages['reference/api/auth-jwtauthconfig.md']
+        summary = page.split('## Example', 1)[0]
+        self.assertIn('href="#field-spec-connectionRef-name"', summary)
+        self.assertNotIn('href="#field-spec-oidcClientSecretSecretRef-key"', summary)
+        self.assertNotIn('href="#field-spec-mountPath"', summary)
+        self.assertIn('id="field-spec-oidcClientSecretSecretRef-key"', page)
+        self.assertIn('set exactly one of oidcDiscoveryURL', page)
+        self.assertIn('id="field-status-conditions-item-type"', page)
+
+    def test_field_permalinks_are_scoped_to_api_version(self):
+        schema = {'properties': {'spec': {'type': 'object'}}}
+        crd = {'spec': {'group': 'example.org', 'scope': 'Namespaced',
+                        'names': {'kind': 'Widget', 'plural': 'widgets'},
+                        'versions': [{'name': v, 'schema': {'openAPIV3Schema': schema}}
+                                     for v in ('v1', 'v2')]}}
+        body = apiref.kind_section(crd)
+        for version in ('v1', 'v2'):
+            self.assertIn(f'id="field-{version}-spec"', body)
+
     def test_downloads_match_exact_crd_bytes_and_page_digest(self):
         for source, crd in apiref.load_crd_files(apiref.ROOT / 'config/crd/bases'):
             schema = self.pages[f'reference/schemas/{source.name}'].encode('utf-8')

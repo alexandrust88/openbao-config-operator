@@ -23,6 +23,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Audit runner activity
+        if: github.event.repository.private == false
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -38,7 +43,11 @@ jobs:
             -e LOG_FORMAT=json -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
             --entrypoint renovate "$RENOVATE_IMAGE" --platform=local --dry-run=extract --require-config=required |
             jq -es 'any(.[]; .msg == "Extracted dependencies" and
-              (.packageFiles | has("github-actions") | not) and
+              any(.packageFiles["github-actions"][]; .packageFile == ".github/actions/setup-go/action.yml" and
+                any(.deps[]; .depName == "actions/setup-go" and .currentDigest != null)) and
+              any(.packageFiles["github-actions"][]; .packageFile == ".github/workflows/ci.yml" and
+                any(.deps[]; .depName == "step-security/harden-runner" and .currentDigest != null)) and
+              any(.packageFiles.regex[].deps[]; .depName == "codecov/codecov-cli") and
               (.packageFiles.gomod | length >= 2) and
               any(.packageFiles.regex[].deps[]; .depName == "ghcr.io/renovatebot/renovate"))'
 

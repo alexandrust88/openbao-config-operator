@@ -6,7 +6,7 @@ description: "Design decision for OpenBao Config Operator: ownership: path index
 
 Status: accepted; implemented (path index and markers on entities, groups and namespaces, and the KV version 2 metadata marker). Date: 2026-11-14.
 
-Update 2026-11-18: the KV version 2 metadata marker is no longer planned. The `KVSecretMetadata` kind writes and reads it in `custom_metadata` (`internal/controller/secrets/kvsecretmetadata.go`). `KVSecret` and `RandomSecret` write no marker and rely on `status.acquired` and the path index.
+Update 2026-11-18: the `KVSecretMetadata` kind writes and reads it in `custom_metadata` (`internal/controller/secrets/kvsecretmetadata.go`). `KVSecret` and `RandomSecret` write no marker and rely on `status.acquired` and the path index.
 
 ## Context
 
@@ -26,5 +26,5 @@ keeps the path, the newer gets `Conflict` and never writes.
 - Two tenants cannot fight over one path inside one cluster.
 - After status loss, marked kinds recover without writes; other kinds need a one-time `Adopt`.
 - Which kinds can carry a marker must be tested per kind.
-- Status: implemented for the path index and markers on entities, groups and namespaces. The KV v2
-  metadata marker remains planned.
+- The path index covers claims within one cluster. [ADR 0021](0021-one-writer-cluster-per-namespace.md)
+  explains when a marker can detect another cluster’s claim.

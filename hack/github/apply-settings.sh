@@ -38,12 +38,14 @@ required_checks=(
 
 allowed_actions=(
   "crazy-max/ghaction-github-labeler@*"
+  "codecov/codecov-action@*"
   "docker/build-push-action@*"
   "docker/login-action@*"
   "docker/setup-buildx-action@*"
   "googleapis/release-please-action@*"
   "ossf/scorecard-action@*"
   "sigstore/cosign-installer@*"
+  "step-security/harden-runner@*"
 )
 
 api() { gh api -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }

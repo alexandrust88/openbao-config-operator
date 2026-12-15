@@ -21,7 +21,8 @@ engine, with `path`, optional `readPath` and `deletePath`, `data` or `dataSecret
 `writeOnlyFields`, `ignoreAbsentFields`, `disableRead` and `disableDelete`. It uses the same
 connection, tenant boundary and lifecycle policies as typed kinds. Because `path` and `deletePath`
 are free-form, it is a destructive kind ([ADR 0013](0013-destructive-delete-guard.md)):
-`deletionPolicy: Delete` needs the `openbaoconfig.io/allow-destructive-delete: "true"` annotation.
+`deletionPolicy: Delete` needs explicit approval. The released kind is `BaoEndpoint` and the annotation is
+`obco.dev/allow-destructive-delete: "true"` ([ADR 0025](0025-move-the-api-to-obco-dev.md)).
 
 ## Consequences
 

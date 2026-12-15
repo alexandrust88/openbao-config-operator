@@ -21,6 +21,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Audit runner activity
+        if: github.event.repository.private == false
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -57,6 +62,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Audit runner activity
+        if: github.event.repository.private == false
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -76,6 +86,61 @@ jobs:
           name: coverage
           path: cover.out
           retention-days: 7
+
+  # PR uploads use the public, owner-prefixed branch. Only the main baseline can mint an OIDC token.
+  codecov-pr:
+    if: github.event_name == 'pull_request' && github.event.repository.private == false
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/coverage
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          # renovate: datasource=github-releases depName=codecov/codecov-cli
+          version: v11.3.2
+          files: ${{ runner.temp }}/coverage/cover.out
+          disable_search: true
+          disable_telem: true
+          plugins: noop
+          fail_ci_if_error: true
+          override_branch: ${{ github.event.pull_request.head.label }}
+          override_pr: ${{ github.event.pull_request.number }}
+
+  codecov-main:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/coverage
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          # renovate: datasource=github-releases depName=codecov/codecov-cli
+          version: v11.3.2
+          files: ${{ runner.temp }}/coverage/cover.out
+          disable_search: true
+          disable_telem: true
+          plugins: noop
+          fail_ci_if_error: true
+          use_oidc: true
 
   # The serial suite takes about 15 minutes; shards by top-level test name keep each under 10. The last shard
   # skips every other shard's tests, so a new top-level test always runs somewhere.
@@ -106,6 +171,11 @@ jobs:
             run: .
             skip: ^Test(Integration|IntegrationSys.*|TemplatedACL|IntegrationAuth.*|IntegrationBuiltinAuth|Access|IntegrationSecrets.*|IntegrationPKI.*|IntegrationIdentity.*)$
     steps:
+      - name: Audit runner activity
+        if: github.event.repository.private == false
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

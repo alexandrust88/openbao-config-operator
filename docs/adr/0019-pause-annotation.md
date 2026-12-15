@@ -13,12 +13,13 @@ touching some objects or a whole server without scaling it down for every tenant
 
 ## Decision
 
-`openbaoconfig.io/paused: "true"` on a managed object, its Kubernetes Namespace or its
-`OpenBaoServer` stops reconciling: no reads, writes or deletes. A deletion keeps the finalizer.
-The object reports reason `Paused`.
+Apply `obco.dev/paused: "true"` to a managed object, its Kubernetes namespace or its
+`BaoServer` to suspend OpenBao reads, writes and deletes. The object reports `Paused`
+and retains its finalizer during deletion. [ADR 0025](0025-move-the-api-to-obco-dev.md)
+records the change from the original annotation prefix.
 
 ## Consequences
 
 - Scope is chosen by where the annotation goes: one object, one tenant namespace or one server.
 - A paused object shows stale status; the reason makes that visible.
-- Status: implemented for resource, Namespace and OpenBaoServer annotations in the engine.
+- [Status and events](../reference/status-and-events.md) explains when reconciliation resumes.

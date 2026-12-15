@@ -19,7 +19,7 @@ environments) are in [GitHub settings](../maintainers/github-settings.md).
 
 Rules every workflow follows:
 
-- `permissions: {}` at the top; each job asks for the scopes it needs. Only the jobs that publish, sign or attest get
+- `permissions: {}` at the top; each job asks for the scopes it needs. Only the jobs that publish artifacts or main-branch coverage, sign or attest get
   `packages: write`, `id-token: write` or `attestations: write`, and none of them runs on a pull request.
 - No `pull_request_target`, `issue_comment` or `issues` trigger, and no job checks out pull request code with a
   privileged token.
@@ -38,6 +38,21 @@ Rules every workflow follows:
   `release` environment), which only the step that packages the chart reads
   ([chart signing key](../maintainers/release-process.md#chart-signing-key)).
 - GitHub-hosted runners only. No AI agent runs in CI.
+
+## Runner auditing and coverage uploads
+
+StepSecurity Harden-Runner runs first in the public repository’s lint, Go test, integration shard,
+kind e2e, crypto lab and Renovate validation jobs. Audit mode sends runner activity metadata,
+including network destinations, to StepSecurity. It does not block connections. Do not put
+credentials in command arguments. Release signing and live SaaS jobs do not run the agent.
+
+The test job publishes `cover.out` as a GitHub artifact. Two separate jobs download the report
+from that run. The PR job uses a public, owner-prefixed branch name and has read-only permissions.
+Only the job for pushes to `main` can request a [Codecov OIDC token](https://github.com/codecov/codecov-action#using-oidc).
+The reusable CI caller permits OIDC, but the coverage upload jobs skip release tags and manual
+release runs. Neither upload job executes the tests. The action verifies the pinned CLI by
+signature, disables report discovery and uploads only the specified report. The 80% changed-line
+target is informational. It measures Go statements separately from CRD field and live API coverage.
 
 ## Security jobs
 
