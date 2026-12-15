@@ -63,13 +63,38 @@ target is informational. It measures Go statements separately from CRD field and
 | `pinact` (`workflows.yml`) | every `uses:` is a full SHA, its version comment resolves to that SHA upstream (no impostor commits from forks), and the release is at least 7 days old | yes |
 | `poutine` (`workflows.yml`) | untrusted checkout plus execution, injection, known-vulnerable actions, self-hosted runners on pull requests | yes |
 | `analyze (go)`, `analyze (actions)` (`codeql.yml`) | CodeQL for the Go code and for the workflows | yes, high alerts |
-| `gitleaks` (`secret-scan.yml`) | secrets in the new commits; the weekly run rescans the history | yes |
+| `gitleaks` (`secret-scan.yml`) | PR commits under the base branch policy, branch pushes, release history and a daily history scan | yes |
 | `osv-scanner` (`vulnerabilities.yml`), `govulncheck` (`ci.yml`) | known vulnerabilities in dependencies | yes |
 | `dependency-review` (`dependency-review.yml`) | new dependencies with high-severity advisories or a denied licence | yes |
 | `scorecard` (`scorecard.yml`) | OpenSSF Scorecard of the repository settings and workflows | no, reported to code scanning |
 
 Accepted findings are suppressed one by one with a reason: `.github/zizmor.yml` or a `# zizmor: ignore[...]` comment on
 the line, and `.github/poutine.yml`. Both files are owned by the maintainers (`.github/CODEOWNERS`).
+
+## Respond to a secret alert
+
+GitHub push protection can reject supported credentials before a push lands. Actions runs
+after the push. The required `gitleaks` check blocks PR merges. The separate `gitleaks-audit`
+check scans branch pushes and gates release publishing, including commits reachable from
+the tag. A scanner failure also blocks the release. A failed daily `secret-history.yml`
+run opens or updates the scheduled failure issue.
+
+Enable [failed workflow notifications](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications)
+and review **Security → Secret scanning** for GitHub's own alerts. Gitleaks reports a
+failed check with a generic annotation. It never uploads the matches.
+
+1. For **Possible credential leak**, treat a pushed credential as exposed. Revoke or rotate
+   it at the provider immediately and review its use. Removing the line in a later commit
+   leaves it in history.
+2. To locate the match privately, fetch the affected branch and run
+   `gitleaks git . --redact --verbose --ignore-gitleaks-allow --gitleaks-ignore-path=/dev/null --log-opts="--full-history -m HEAD"`
+   with the CI version and trusted base configuration. Keep the output out of public issues.
+3. For **Secret scan incomplete**, fix the scanner or checkout failure and rerun the job.
+   A missing result gives no assurance that the commits are clean.
+
+PR scans use the base branch's `.gitleaks.toml` and ignore inline exclusions and
+`.gitleaksignore`. Review any necessary exception separately and scope it to a specific
+test fixture, rule and value.
 
 ## Adding an action or a tool
 

@@ -1,0 +1,65 @@
+name: snyk
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: snyk
+
+jobs:
+  scan:
+    if: github.ref == 'refs/heads/main' && github.ref_protected && !github.event.repository.private
+    environment: snyk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check Snyk configuration
+        env:
+          CONFIGURED: ${{ secrets.SNYK_TOKEN != '' }}
+        run: |
+          if [ "$CONFIGURED" != true ]; then
+            echo "::error::Set SNYK_TOKEN in the snyk environment."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install verified Snyk CLI
+        env:
+          # renovate: datasource=github-release-attachments depName=snyk/cli
+          SNYK_VERSION: v1.1309.1
+          SNYK_SHA256: 728976a87371c5c631bd51a2d6f7d8dfcdcb59033cb020894c2ea85acb498d15
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/snyk/cli/releases/download/$SNYK_VERSION/snyk-linux" -o snyk
+          echo "$SNYK_SHA256  snyk" | sha256sum --check
+          chmod 700 snyk
+      - name: Render the manager Deployment and build the local image
+        run: |
+          make helm
+          bin/helm template operator charts/openbao-config-operator --namespace openbao-system \
+            --show-only templates/deployment.yaml > "$RUNNER_TEMP/manager.yaml"
+          docker build --tag "openbao-config-operator:$GITHUB_SHA" .
+      - name: Check both Go modules, the Deployment and the image
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          status=0
+          scan() {
+            "$RUNNER_TEMP/snyk" "$@" --severity-threshold=high || status=1
+          }
+          scan test --file=go.mod
+          pushd test/livekit/pluginfixture
+          scan test --file=go.mod
+          popd
+          scan iac test "$RUNNER_TEMP/manager.yaml"
+          scan container test "openbao-config-operator:$GITHUB_SHA" --file=Dockerfile
+          exit "$status"

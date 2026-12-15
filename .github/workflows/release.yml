@@ -34,8 +34,13 @@ jobs:
     permissions:
       contents: read
 
+  secrets-check:
+    uses: ./.github/workflows/secret-scan.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+
   version:
-    needs: [ci, e2e]
+    needs: [ci, e2e, secrets-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

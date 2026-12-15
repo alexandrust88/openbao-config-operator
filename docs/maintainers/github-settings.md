@@ -74,6 +74,27 @@ Go deep-copy methods. Automatic analysis needs no scanner token and does not imp
 coverage report. Codecov handles that report. Leave paid add-ons and automatic fixes disabled.
 If a service reaches a free quota, review its status before treating a missing check as a pass.
 
+### Snyk
+
+For pull request checks, connect GitHub in [Snyk](https://app.snyk.io/), import only this
+repository and enable Open Source pull request checks. Confirm the check appears on a
+dependency change. Leave automatic fix PRs off so Renovate and Dependabot own updates.
+
+The optional `snyk.yml` workflow runs separately on demand to conserve the
+[free plan](https://snyk.io/plans/) allowance. Restrict the `snyk` environment to the
+`main` branch before adding a [CLI token](https://docs.snyk.io/developer-tools/snyk-cli/authenticate-to-use-the-cli).
+From the repository checkout, enter the token at the hidden prompt. Once the workflow is on
+protected `main`, dispatch it with the second command.
+
+```sh
+gh secret set SNYK_TOKEN --env snyk
+gh workflow run snyk.yml --ref main
+```
+
+Check **Actions → snyk** for both Go modules, the Helm-rendered manager Deployment and
+the locally built operator image. High or critical findings and scanner errors fail the run.
+The workflow publishes no image and does not run on pull requests.
+
 ## Dependency updates
 
 | Updates | Owner | Review policy |

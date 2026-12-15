@@ -276,7 +276,7 @@ upsert_environment github-pages "$branch_policy" "main branch"
 
 # Preserve existing reviewers. Never fall back to an unrestricted environment for provider credentials.
 if [ "$limited" = false ]; then
-  for env in auth0-lab okta-lab; do
+  for env in auth0-lab okta-lab snyk; do
     existing=$(api --paginate "repos/$repo/environments?per_page=100" --jq ".environments[] | select(.name == \"$env\") | .name")
     if [ -z "$existing" ]; then
       put_json PUT "repos/$repo/environments/$env" <<<"$branch_policy"
