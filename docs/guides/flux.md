@@ -9,7 +9,7 @@ Install Flux, then apply three ordered Flux Kustomizations. Flux deploys OpenBao
 Config Operator and the OpenBao configuration from Git, waits until the operator reports each
 resource `Ready` and `Synced`, and keeps OpenBao matching Git. Every manifest on this page is a
 file from the public [gitops/](../../gitops/README.md) example, which the project's GitOps tests
-deploy on every change.
+deploy on relevant pull requests and weekly.
 
 The example runs OpenBao with a static unseal key and connects the operator with an administrator
 token, to keep the lab short. Use a cluster you can delete;
@@ -133,28 +133,10 @@ helm upgrade --install flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/
   --namespace flux-system --create-namespace --wait --timeout 3m
 ```
 
-A `FluxInstance` tells the Flux Operator which Flux version and controllers to run. Save this as
-`flux-instance.yaml`:
+A `FluxInstance` tells the Flux Operator which Flux version and controllers to run. Download [flux-instance.yaml](../../gitops/flux/flux-instance.yaml) or save the following manifest with that name.
 
 ```yaml title="gitops/flux/flux-instance.yaml"
-apiVersion: fluxcd.controlplane.io/v1
-kind: FluxInstance
-metadata:
-  name: flux
-  namespace: flux-system
-spec:
-  distribution:
-    # renovate: datasource=github-releases depName=fluxcd/flux2
-    version: 2.10.0
-    registry: ghcr.io/fluxcd
-  components:
-    - source-controller
-    - kustomize-controller
-    - helm-controller
-  cluster:
-    type: kubernetes
-    size: small
-    networkPolicy: true
+--8<-- "gitops/flux/flux-instance.yaml"
 ```
 
 ```bash

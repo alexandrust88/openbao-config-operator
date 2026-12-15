@@ -13,30 +13,30 @@ resources. Apply them with kubectl, Argo CD or Flux. The operator reconciles an 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-site-blue)](https://docs.obco.dev/)
 
-[Quickstart](docs/get-started/quickstart.md) · [Documentation](https://docs.obco.dev/) · [Supported resources](docs/kinds.md) · [Security model](docs/security.md) · [Releases](https://github.com/alexandrust88/openbao-config-operator/releases)
+[Quickstart](https://docs.obco.dev/get-started/quickstart/) · [Documentation](https://docs.obco.dev/) · [Supported resources](docs/kinds.md) · [Security model](docs/security.md) · [Releases](https://github.com/alexandrust88/openbao-config-operator/releases)
 
 The operator manages configuration. You deploy, initialise, unseal and upgrade OpenBao
 separately. For synchronising application secrets into Kubernetes, see
 [External Secrets Operator](https://external-secrets.io).
 
-> **Release 1.0.0 · API `v1alpha1`**
+> **API stability · `v1alpha1`**
 > Fields can change in a minor release under the [deprecation policy](docs/reference/compatibility.md#deprecation-policy).
 > Review the [risks](#risks) and [known limitations](docs/reference/limitations.md)
 > before deploying to a shared server.
 
 ## Quick start
 
-The [quickstart](docs/get-started/quickstart.md) installs the operator and a dev OpenBao on a local
-[kind](https://kind.sigs.k8s.io) cluster and reconciles a first policy in a few minutes; CI runs every command on
-that page. The [tutorials](docs/tutorials/index.md) then walk through the platform owner, tenant onboarding and
-team onboarding roles, and the [install guide](docs/get-started/install.md) covers production installs from the
-OCI chart, the Helm repository or `install.yaml`, and how to verify them.
+- **Try it locally.** Follow the [kind quickstart](https://docs.obco.dev/get-started/quickstart/) to grant a workload
+  access to a generated password, then watch the operator repair a policy change. The demo uses a disposable
+  OpenBao dev server. CI runs the same script with the chart and image built from the checkout.
+- **Use an existing OpenBao server.** [Verify and install the release](https://docs.obco.dev/get-started/install/),
+  then [configure a tenant connection](https://docs.obco.dev/get-started/connect/).
 
 ## What do you want to configure?
 
 | Task | Start here |
 |------|------------|
-| Learn the workflow from installation to a Ready policy | [Quickstart on kind](docs/get-started/quickstart.md) |
+| Learn the workflow from installation to a Ready policy | [Quickstart on kind](https://docs.obco.dev/get-started/quickstart/) |
 | Define and update an ACL policy | [Manage OpenBao policies](docs/guides/policies.md) |
 | Reconcile OpenBao configuration from Git | [Argo CD](docs/guides/argocd.md), [Flux](docs/guides/flux.md) |
 | Give each tenant its own OpenBao namespace and connection | [Namespaces and tenants](docs/guides/namespaces-and-tenants.md); to learn it on kind, [Onboard two tenants](docs/tutorials/tenant-onboarding.md) |
@@ -184,13 +184,13 @@ The full documentation is published at
 
 | | |
 |---|---|
-| [Quickstart on kind](docs/get-started/quickstart.md) | a local tutorial: OpenBao dev server, the operator and first resources |
+| [Quickstart on kind](https://docs.obco.dev/get-started/quickstart/) | a local tutorial: OpenBao dev server, the operator and first resources |
 | [Guides](docs/guides/) | auth methods, secrets engines, identity, the access model, tenants, Argo CD |
-| [Install](docs/get-started/install.md), [install options](docs/operate/install-options.md) and [connections](docs/reference/connections.md) | install methods, CRDs, scope, tenancy models, HA, server and connection fields |
+| [Install](https://docs.obco.dev/get-started/install/), [install options](https://docs.obco.dev/operate/install-options/) and [connections](docs/reference/connections.md) | install methods, CRDs, scope, tenancy models, HA, server and connection fields |
 | [Kind catalogue](docs/kinds.md) | every kind, its path, availability and test evidence |
 | [Import a running OpenBao](docs/guides/import.md) | `obc-import` and observe mode |
 | [Operations](docs/operate/) | Argo CD health, backup and restore, runbooks, troubleshooting |
-| [Upgrade](docs/operate/upgrade.md) | API compatibility, CRD upgrades, rollback |
+| [Upgrade](https://docs.obco.dev/operate/upgrade/) | API compatibility, CRD upgrades, rollback |
 | [Security](docs/security.md), [threat model](docs/security/threat-model.md), [hardening](docs/security/hardening.md) | controls, residual risks, recommended settings |
 | [Architecture](docs/architecture.md) and [ADRs](docs/adr/) | design rules and decisions |
 | [Load testing](docs/operate/load-testing.md), [API coverage](docs/api-coverage.md), [verification](docs/project/verification.md) | the evidence behind the claims above |

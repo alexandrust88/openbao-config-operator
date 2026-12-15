@@ -132,10 +132,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/e2e"
           {
             kubectl get pods -A -o wide || true
-            kubectl get events -A --sort-by=.lastTimestamp | tail -n 100 || true
-            for ns in openbao-config-operator openbao-config-operator-system obco-system openbao openbao-2 openbao-live postgres; do
-              kubectl -n "$ns" logs --all-containers --prefix --tail=200 -l app.kubernetes.io/name || true
-            done
+            kubectl get events -A --sort-by=.lastTimestamp \
+              -o custom-columns=NS:.metadata.namespace,OBJECT:.involvedObject.name,TYPE:.type,REASON:.reason |
+              tail -n 100 || true
           } 2>&1 | tee "$RUNNER_TEMP/e2e/diagnostics.log"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -143,7 +142,18 @@ jobs:
         with:
           name: e2e-results
           path: |
-            ${{ runner.temp }}/e2e
+            ${{ runner.temp }}/e2e/junit.xml
+            ${{ runner.temp }}/e2e/inventory.json
+            ${{ runner.temp }}/e2e/tests.log
+            ${{ runner.temp }}/e2e/livekit.log
+            ${{ runner.temp }}/e2e/quickstart.log
+            ${{ runner.temp }}/e2e/tutorials.log
+            ${{ runner.temp }}/e2e/diagnostics.log
+            ${{ runner.temp }}/e2e/livekit/inventory.txt
+            ${{ runner.temp }}/e2e/livekit/exceptions.txt
+            ${{ runner.temp }}/e2e/livekit/exclusions.txt
+            ${{ runner.temp }}/e2e/livekit/applied.txt
+            ${{ runner.temp }}/e2e/livekit/*-results.tsv
             ${{ runner.temp }}/setup.log
           retention-days: 14
           if-no-files-found: error

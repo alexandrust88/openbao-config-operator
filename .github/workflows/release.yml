@@ -33,6 +33,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Require a protected tag creation before publishing
+        if: github.event_name == 'push'
+        env:
+          PROTECTED: ${{ github.ref_protected }}
+          CREATED: ${{ github.event.created }}
+        run: |
+          test "$PROTECTED" = true
+          test "$CREATED" = true
       - run: hack/release/verify-tag-test.sh
       - name: Require an authorized signed release tag
         if: github.event_name == 'push'

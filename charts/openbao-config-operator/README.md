@@ -15,7 +15,7 @@ unseal your OpenBao server separately.
 You need Kubernetes 1.31 or later, Helm 3.8 or later, and permission to create CRDs and cluster
 roles. The operator pods must be able to reach your OpenBao server.
 
-Set `CHART_VERSION` to the chart version you want to install. See the
+Set `CHART_VERSION` to the release version without the leading `v`. See the
 [releases](https://github.com/alexandrust88/openbao-config-operator/releases) for available versions
 and upgrade notes. Follow the [release verification instructions](https://docs.obco.dev/get-started/install/#1-verify-the-release)
 before installing.
@@ -70,8 +70,9 @@ namespace that holds credentials or CA bundles referenced by a `ClusterBaoConnec
 
 ## Metrics
 
-Metrics are served on port 8443 over HTTPS. A scraper needs a token allowed to `GET /metrics`: bind the
-`<fullname>-metrics-reader` ClusterRole to its ServiceAccount. Without `metrics.certSecret` the manager uses a
+Metrics are served on port 8443 over HTTPS. A scraper needs a token allowed to `GET /metrics`.
+With `rbac.create=true`, bind the chart’s `<fullname>-metrics-reader` ClusterRole to the scraper’s
+ServiceAccount. If you manage RBAC separately, grant that permission in your own ClusterRole. Without `metrics.certSecret` the manager uses a
 self-signed certificate, so the ServiceMonitor skips verification by default.
 
 ## Injected identity
@@ -107,8 +108,8 @@ lists every value with its type and constraints.
 | `crds.annotations` | `{}` | extra annotations on every CRD; with `crds.keep: true` a `helm.sh/resource-policy` here is replaced by `keep` |
 | `crds.labels` | `{}` | extra labels on every CRD; the chart's own label keys are refused |
 | `image.repository` | `ghcr.io/alexandrust88/openbao-config-operator` | manager image |
-| `image.tag` | `""` | defaults to the chart `appVersion` |
-| `image.digest` | `""` | `sha256:...`; pulls by digest when set |
+| `image.tag` | `""` | defaults to the chart `appVersion` when no digest is set |
+| `image.digest` | release image digest | the packaged chart pins the manager by digest, which takes precedence over `image.tag`. The source chart leaves this value empty. |
 | `image.pullPolicy` | `IfNotPresent` | when Kubernetes pulls the manager image |
 | `imagePullSecrets` | `[]` | Secrets used to authenticate to the image registry |
 | `replicas` | `2` | more than one requires `leaderElection.enabled` |

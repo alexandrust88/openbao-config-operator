@@ -26,7 +26,13 @@ concurrency:
 jobs:
   build:
     name: pages
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        startsWith(github.event.workflow_run.head_branch, 'v'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -48,7 +54,7 @@ jobs:
           build=true
           if [[ -n "$BASE" && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]]; then
             changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
-            grep -qE '^(\.github/artifacthub-repo\.yml|\.github/pgp-public-key\.asc|\.github/workflows/pages\.yml|README\.md|charts/openbao-config-operator/values|config/crd/bases/|docs/|examples/|examples-generated/|hack/docs/|hack/release/check-version\.sh|mkdocs\.yml)' <<<"$changed" ||
+            grep -qE '^(\.github/artifacthub-repo\.yml|\.github/pgp-public-key\.asc|\.github/workflows/pages\.yml|README\.md|charts/openbao-config-operator/values|config/crd/bases/|docs/|examples/|examples-generated/|gitops/|hack/docs/|hack/release/check-version\.sh|mkdocs\.yml)' <<<"$changed" ||
               build=false
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
@@ -131,7 +137,9 @@ jobs:
           path: _site
 
   deploy:
-    if: github.event_name != 'pull_request' && !github.event.repository.private && needs.build.outputs.build == 'true'
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && !github.event.repository.private && needs.build.outputs.build == 'true'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

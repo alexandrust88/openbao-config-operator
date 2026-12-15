@@ -9,11 +9,12 @@ and operator resources.
 | [argocd/](argocd/) | Argo CD Helm values, AppProjects, root Application and three child Applications |
 | [flux/](flux/) | Flux bootstrap, Git and Helm sources, HelmReleases and ordered Kustomizations |
 | [openbao/](openbao/) | Shared OpenBao Helm values |
+| [databases/](databases/) | Shared database chart and values, plus Argo CD applications for PostgreSQL in root and `lab-alpha` |
 | [config/](config/) | Operator connection and root/tenant policies, auth methods and secrets engines |
 
 The charts have explicit release versions. Application configuration lives in ordinary YAML,
-so you can review changes, fork the repository and substitute your own values. The operator
-chart is pulled from its published Helm repository; it is not built from a copied chart directory.
+so you can review changes, fork the repository and substitute your own values. Argo CD pulls the operator chart from the public Helm repository. Flux uses the published
+OCI chart pinned by digest.
 
 [Run the Argo CD lab](../docs/how-to/argocd-lab.md) and [Run the Flux lab](../docs/how-to/flux-lab.md)
 list the files, the wave and dependency order, the bootstrap Secrets, the trust boundary and cleanup.
@@ -29,7 +30,7 @@ make lab-argocd
 make lab-flux
 ```
 
-CI runs these commands against the public pull-request commit. They verify released-chart
+CI runs both commands weekly, on manual dispatch and against the public head commit of relevant pull requests. They verify released-chart
 installation, root and child namespace access, transit operations and drift correction. They do
 not push Git commits. The operator's separate e2e suite tests an image built from current source.
 
