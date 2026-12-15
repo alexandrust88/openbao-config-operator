@@ -59,7 +59,7 @@ then run these commands from the repository root:
 ```bash
 make manifests generate chart-sync
 make helm-lint
-bin/helm unittest charts/openbao-config-operator
+make helm-unittest
 ```
 
 `make chart-sync` runs `hack/chart/sync-crds.sh`, which copies `config/crd/bases` into the chart CRD

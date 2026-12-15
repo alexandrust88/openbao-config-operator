@@ -2,6 +2,15 @@ name: release admission
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (defaults to the latest stable release)
+        type: string
+        required: false
+  # Only the protected default branch runs this job. Never check out a triggering run or its artifacts.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [release]
+    types: [completed]
   pull_request:
     paths:
       - .github/workflows/release-admission.yml
@@ -16,10 +25,17 @@ permissions: {}
 
 jobs:
   admission:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository)))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+      attestations: read # verify the immutable release asset
     strategy:
       fail-fast: false
       matrix:
@@ -32,4 +48,16 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
       - run: shellcheck hack/e2e/release-admission.sh
-      - run: hack/e2e/release-admission.sh "$CONTROLLER"
+      - name: Check release admission
+        env:
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
+          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
+          EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: hack/e2e/release-admission.sh "$CONTROLLER" "$TAG"
+
+  report-failure:
+    needs: admission
+    if: failure() && github.event_name == 'schedule'
+    uses: ./.github/workflows/report-failure.yml # zizmor: ignore[self-repository]
+    permissions:
+      issues: write # report a scheduled regression

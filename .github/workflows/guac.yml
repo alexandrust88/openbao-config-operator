@@ -1,0 +1,55 @@
+name: guac
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "16 7 * * 2"
+  pull_request:
+    paths:
+      - .github/workflows/guac.yml
+      - .github/workflows/release.yml
+      - .github/workflows/verify-release.yml
+      - hack/release/**
+      - docs/maintainers/sbom-export.md
+
+permissions: {}
+
+concurrency:
+  group: guac-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ingest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read # authenticate the immutable release asset and its source commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck hack/release/guac-lab.sh
+      - name: Verify the published SPDX fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: alexandrust88/openbao-config-operator
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download v1.0.0 --pattern sbom-amd64.spdx.json
+          gh release verify-asset v1.0.0 sbom-amd64.spdx.json
+          gh attestation verify sbom-amd64.spdx.json --repo "$GH_REPO" \
+            --signer-workflow "$GH_REPO/.github/workflows/release.yml" \
+            --source-ref refs/tags/v1.0.0 --source-digest 8c24d3107eeb38955779c38cb43593c0109595ed
+      - name: Ingest and query dependencies in an isolated GUAC graph
+        env:
+          # renovate: datasource=docker depName=ghcr.io/guacsec/guac
+          GUAC_IMAGE: ghcr.io/guacsec/guac:v1.1.0@sha256:1d138a384016bd599e4add5fcd2d86a4ca98c1d859a98b31326a403aa47fcf9f
+        run: hack/release/guac-lab.sh "$RUNNER_TEMP/sbom-amd64.spdx.json"
+
+  report-failure:
+    needs: ingest
+    if: failure() && github.event_name == 'schedule'
+    uses: ./.github/workflows/report-failure.yml # zizmor: ignore[self-repository]
+    permissions:
+      issues: write # report a scheduled regression

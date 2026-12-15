@@ -119,11 +119,17 @@ set `rbac.aggregate.edit=false` and bind the role explicitly. To keep a single k
 
 ### R-RBAC-04: Isolate the operator namespace
 
+The manager creates its leader election Lease in the operator namespace. Kubernetes cannot
+restrict `create` by resource name. The development chart limits Lease `get` and `update`
+to `openbao-config-operator.openbaoconfig.io` and removes Lease deletion. The v1.0.0 chart
+grants broader Lease permissions in the release namespace.
+The manager reads and watches ConfigMaps for CA bundle changes.
+
 - Run nothing else in the operator namespace.
 - Allow `get` on Secrets there (the hash key), `pods/exec`, `pods/attach`, `pods/portforward`
   and Lease writes only to cluster admins.
 - Do not grant workload `create` (pods, deployments, jobs, cronjobs) or `impersonate` on ServiceAccounts
-  there to anyone else: a pod that names the manager ServiceAccount gets its token and its cluster-wide rights.
+  there to anyone else: a pod can name the manager ServiceAccount and explicitly request its API token, even with automatic token mounting disabled on the account.
 - Keep `pprof.enabled=false`; when needed, it binds to 127.0.0.1 only
   (`templates/deployment.yaml:63-65`).
 
@@ -207,7 +213,7 @@ would violate the profile.
 
 ### R-POD-02: Keep the security context
 
-Do not override these values (`values.yaml:184-212`):
+The chart defaults to the following settings.
 
 | setting | value |
 |---------|-------|
@@ -217,8 +223,13 @@ Do not override these values (`values.yaml:184-212`):
 | `allowPrivilegeEscalation`, `privileged` | `false` |
 | `capabilities.drop` | `[ALL]` |
 
-The image is distroless (no shell). Do not mount extra volumes into the directory of the projected
-token; the chart refuses the automount directory (`templates/deployment.yaml:4-7`).
+Keep a non-root identity. If OpenShift assigns the IDs, set `podSecurityContext.runAsUser`
+and `podSecurityContext.runAsGroup` to `null`. For a custom seccomp profile, use
+`Localhost` and set `localhostProfile` to a profile installed on every eligible node.
+The container profile takes precedence over the Pod profile.
+
+Keep the projected OpenBao token in its own directory. Do not mount another volume there
+or use the Kubernetes API token directory for OpenBao login.
 
 ### R-POD-03: Resources and availability
 
@@ -232,8 +243,9 @@ token; the chart refuses the automount directory (`templates/deployment.yaml:4-7
 
 ### R-POD-04: No sidecar injection
 
-The pod needs its ServiceAccount token for the API server, so `automountServiceAccountToken` stays
-`true` (`templates/deployment.yaml:43`). Any injected container would share it. Disable mesh and
+The manager Pod explicitly sets `automountServiceAccountToken: true` for Kubernetes API access.
+The development chart sets the ServiceAccount default to `false`, while v1.0.0 sets it to
+`true`. The Pod setting wins in both cases. Injected containers can share that token. Disable mesh and
 agent injection for the operator namespace, for example `istio-injection=disabled` on the
 namespace, or per pod through `podAnnotations` (`sidecar.istio.io/inject: "false"`,
 `linkerd.io/inject: disabled`); the chart does not set them, because a mesh-only OpenBao or an
@@ -251,41 +263,13 @@ kubectl get pod -n openbao-config-operator -o jsonpath='{.items[*].spec.containe
    ([verify the release](#verify-the-release)).
 2. Install by digest: the released chart pins the image index digest in `image.digest`;
    keep it set when you mirror the image.
-3. Enforce the signature at admission, so a replaced image never starts. With Kyverno 1.18 or
-   later (API `policies.kyverno.io/v1`):
+3. [Test admission with Kyverno or Sigstore Policy Controller](release-admission.md).
+   The examples pin the exact release workflow identity and check signed provenance
+   and an SPDX SBOM. Adapt the namespace and trusted release tag before rollout.
 
-```yaml
-apiVersion: policies.kyverno.io/v1
-kind: ImageValidatingPolicy
-metadata:
-  name: verify-openbao-config-operator
-spec:
-  validationActions: [Deny]
-  matchConstraints:
-    resourceRules:
-      - apiGroups: [""]
-        apiVersions: ["v1"]
-        operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
-  matchImageReferences:
-    - glob: "ghcr.io/alexandrust88/openbao-config-operator*"
-  attestors:
-    - name: release
-      cosign:
-        keyless:
-          identities:
-            - issuer: "https://token.actions.githubusercontent.com"
-              subjectRegExp: "^https://github.com/alexandrust88/openbao-config-operator/.github/workflows/release.yml@refs/tags/v"
-        ctlog:
-          url: https://rekor.sigstore.dev
-  validations:
-    - message: "the image is not signed by the openbao-config-operator release workflow"
-      expression: >-
-        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
-```
-
-When you mirror the image into a private registry, add the mirror to `matchImageReferences`; the
-signature travels with the digest.
+For a private mirror, copy the signatures and attestations as well as the image.
+Verify them against the digest at the destination before allowing the mirror in the
+admission policy.
 
 #### Verify the release
 
@@ -337,7 +321,7 @@ a minimum grade. The OpenVEX check parses the repository document with vexctl. A
 document supplies no exemptions.
 
 See [admission tests](release-admission.md) for Kyverno and Sigstore Policy Controller
-and [SBOM export](../maintainers/sbom-export.md) for optional Dependency-Track and GUAC ingestion.
+and [SBOM imports](../maintainers/sbom-export.md) for disposable Dependency-Track and GUAC tests and optional export.
 
 From a clone of the repository, `hack/release/verify-release.sh @TAG@` runs the checks below and
 ends with `release @TAG@ verified`. It needs cosign v3, crane, jq, yq, curl and Helm 4. Set

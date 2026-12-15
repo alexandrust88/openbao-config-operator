@@ -26,6 +26,7 @@ You manage the server’s deployment, initialisation, unsealing and upgrades sep
 
 | Goal | Start here |
 |------|------------|
+| Check a release before deployment | [Verify signatures and SBOMs](security/hardening.md#verify-the-release) and [enforce admission with Kyverno or Sigstore](security/release-admission.md) |
 | Find a CRD for an OpenBao API path | [Kind catalogue](kinds.md) and [API coverage](api-coverage.md) |
 | Write a policy and grant access to a workload | [ACL policies](guides/policies.md) and [Kubernetes authentication](guides/kubernetes-auth.md) |
 | Map identity provider groups to OpenBao policies | [JWT and OIDC authentication](guides/jwt-oidc-auth.md) |

@@ -154,33 +154,38 @@ connections and their references, so a compromised manager cannot impersonate Se
 cluster-wide, which the threat model lists as residual risk
 [RR-01](security/threat-model.md#residual-risks-and-recommendations).
 
-The manager pod runs as non-root user 65532 on a distroless image, with a read-only root
-filesystem, no capabilities, no privilege escalation and the `RuntimeDefault` seccomp profile.
+By default the manager runs as UID 65532 in a distroless image with a read-only root
+filesystem, all capabilities dropped, privilege escalation disabled and `RuntimeDefault`
+seccomp. [Pod security settings](security/hardening.md#r-pod-02-keep-the-security-context)
+cover platform-assigned IDs and local profiles.
+
+The v1.0.0 chart enables automatic API token mounts on the manager ServiceAccount. The
+development chart disables that default on accounts it creates. Both versions explicitly
+mount the token in the manager Pod. Keep other workloads out of the operator namespace.
+[OpenBao login](get-started/connect.md#log-in-as-the-operator) uses a separate audience.
+
 The metrics endpoint requires an authenticated and authorised client. HTTP/2 is off by default on
 the metrics server (`--enable-http2`).
 
 ## Supply chain
 
-- Images are built for amd64 and arm64 from base images pinned by digest; the runtime image is
-  distroless and runs as non-root user 65532.
-- Each release publishes an image index, platform images and a Helm chart by digest, fails on high
-  and critical image vulnerabilities, then signs and attests them before tagging. Releases refuse to overwrite an existing release, image tag or
-  chart version.
-- The image index, each platform image and the chart are signed with keyless cosign (GitHub OIDC
-  identity), so no long-lived cosign key exists to leak.
-- The chart also carries a Helm provenance file (`.tgz.prov`) signed with a GPG key.
-  Artifact Hub shows the chart as signed because of it. The GPG signature proves who packaged the
-  chart; the cosign signature also proves which workflow run built it.
-- SPDX and CycloneDX SBOMs and build provenance (forms and SLSA levels in
-  [verify the release](security/hardening.md#verify-the-release)) are attached as signed
-  attestations; the chart carries a CycloneDX SBOM of itself and the image it pins. Release
-  assets are covered by a signed `sha256sums.txt`.
-- The released chart pins the image index by digest.
+The [v1.0.0 release](https://github.com/alexandrust88/openbao-config-operator/releases/tag/v1.0.0)
+includes a signed checksum manifest, build provenance and six software bills of materials
+(SBOMs). The Helm chart and the Linux amd64 and arm64 images each have an SPDX and a
+CycloneDX inventory. The chart pins the multi-platform image by digest.
 
 ### Verifying releases
 
-The verification commands are in
-[hardening](security/hardening.md#verify-the-release).
+1. [Verify the release](security/hardening.md#verify-the-release) with the expected repository,
+   release workflow and tag. Cosign authenticates OCI artifacts and the checksum manifest.
+   Helm verifies the packaged chart against its GPG provenance file.
+2. Check the files you downloaded against the verified checksums.
+3. [Enforce release identity at admission](security/release-admission.md) with Kyverno or
+   Sigstore Policy Controller.
+
+The development workflow also requires an authorised SSH signature on new release tags,
+compares two independent image builds and signs per-platform vulnerability summaries.
+The v1.0.0 Git tag was unsigned. Its published artifacts have their own signatures.
 
 ## Report a vulnerability
 

@@ -3,11 +3,7 @@ set -euo pipefail
 assets=${1:?release directory}
 tools=${QUALITY_TOOLS:?scanner directory}
 vex=hack/release/vex.openvex.json
-jq -e '.["@context"] == "https://openvex.dev/ns/v0.2.0" and (.statements | type == "array") and
-  all(.statements[]; (.products | length > 0) and
-    (.status == "affected" or .status == "not_affected" or .status == "fixed" or .status == "under_investigation")
-    and (.status != "not_affected" or (.justification // .impact_statement | length > 0))
-    and (.status != "affected" or (.action_statement | length > 0)))' "$vex" >/dev/null
+jq -e -f hack/release/validate-vex.jq "$vex" >/dev/null
 "$tools/vexctl" merge "$vex" | jq -e --slurpfile original "$vex" \
   '(.statements|length) == ($original[0].statements|length)' >/dev/null
 inventories=(chart sbom-amd64 sbom-arm64)

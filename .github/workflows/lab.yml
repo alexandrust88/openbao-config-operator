@@ -49,7 +49,7 @@ permissions: {}
 
 concurrency:
   group: lab-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lab:

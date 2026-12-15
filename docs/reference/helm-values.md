@@ -127,19 +127,19 @@ empty `networkPolicy.apiServer.cidrs` and `networkPolicy.openbao.to` leave egres
 | `resources.limits.memory` | string | `512Mi` |  | Memory limit. |
 | `podSecurityContext` | object | see below |  | Pod security context. |
 | `podSecurityContext.runAsNonRoot` | bool | `true` | must be `true` | Run as a non-root user. |
-| `podSecurityContext.runAsUser` | int | `65532` |  | User ID. Set it to null where the platform assigns UIDs (OpenShift). |
+| `podSecurityContext.runAsUser` | int or null | `65532` | at least 1 | User ID. Set it to null where the platform assigns UIDs (OpenShift). |
 | `podSecurityContext.runAsGroup` | int | `65532` |  | Group ID. Set it to null where the platform assigns UIDs (OpenShift). |
 | `podSecurityContext.seccompProfile` | object | see below |  |  |
-| `podSecurityContext.seccompProfile.type` | string | `RuntimeDefault` |  | Seccomp profile of the pod. |
-| `securityContext` | object | see below |  | Manager container security context. allowPrivilegeEscalation, readOnlyRootFilesystem and runAsNonRoot are required; added capabilities are refused. |
+| `podSecurityContext.seccompProfile.type` | string | `RuntimeDefault` | one of `RuntimeDefault`, `Localhost` | Seccomp profile of the pod. |
+| `securityContext` | object | see below |  | The manager must run as non-root with a read-only root filesystem and no privilege escalation. Drop ALL capabilities and keep RuntimeDefault or supply a Localhost seccomp profile. |
 | `securityContext.allowPrivilegeEscalation` | bool | `false` | must be `false` | Block privilege escalation. |
 | `securityContext.privileged` | bool | `false` | must be `false` | Run unprivileged. |
 | `securityContext.readOnlyRootFilesystem` | bool | `true` | must be `true` | Mount the root file system read-only. |
 | `securityContext.runAsNonRoot` | bool | `true` | must be `true` | Run as a non-root user. |
 | `securityContext.capabilities` | object | see below |  |  |
-| `securityContext.capabilities.drop` | list | `["ALL"]` |  | Capabilities to drop. |
+| `securityContext.capabilities.drop` | list | `["ALL"]` |  | Must include ALL. Adding capabilities is forbidden. |
 | `securityContext.seccompProfile` | object | see below |  |  |
-| `securityContext.seccompProfile.type` | string | `RuntimeDefault` |  | Seccomp profile of the container. |
+| `securityContext.seccompProfile.type` | string | `RuntimeDefault` | one of `RuntimeDefault`, `Localhost` | Seccomp profile of the container. |
 | `livenessProbe` | object | see below |  | Merged into the httpGet liveness probe on /healthz. |
 | `livenessProbe.initialDelaySeconds` | int | `15` |  | Seconds before the first liveness check. |
 | `livenessProbe.periodSeconds` | int | `20` |  | Seconds between liveness checks. |

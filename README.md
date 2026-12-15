@@ -2,8 +2,9 @@
 
 # OpenBao Config Operator
 
-**A Kubernetes operator for managing OpenBao policies, auth methods and secrets engines as code. Reconcile the
-configuration of an existing OpenBao server from Git with typed custom resources.**
+Manage OpenBao policies, auth methods, secrets engines and identity with Kubernetes custom
+resources. Apply them with kubectl, Argo CD or Flux. The operator reconciles an existing
+[OpenBao](https://openbao.org) server and reports drift in resource status.
 
 [![CI](https://github.com/alexandrust88/openbao-config-operator/actions/workflows/ci.yml/badge.svg)](https://github.com/alexandrust88/openbao-config-operator/actions/workflows/ci.yml)
 [![Conformance](https://github.com/alexandrust88/openbao-config-operator/actions/workflows/conformance.yml/badge.svg)](https://github.com/alexandrust88/openbao-config-operator/actions/workflows/conformance.yml)
@@ -14,20 +15,14 @@ configuration of an existing OpenBao server from Git with typed custom resources
 
 [Quickstart](docs/get-started/quickstart.md) · [Documentation](https://docs.obco.dev/) · [Supported resources](docs/kinds.md) · [Security model](docs/security.md) · [Releases](https://github.com/alexandrust88/openbao-config-operator/releases)
 
-OpenBao Config Operator keeps the configuration of an existing [OpenBao](https://openbao.org) server in the
-state that Kubernetes custom resources declare: policies, namespaces, mounts, auth methods and roles, secrets
-engines, identity, the OIDC provider and MFA. One custom resource is one object at one OpenBao API path. Commit
-YAML to Git, let Argo CD or Flux apply it, and the operator converges OpenBao, reports drift and repairs it.
+The operator manages configuration. You deploy, initialise, unseal and upgrade OpenBao
+separately. For synchronising application secrets into Kubernetes, see
+[External Secrets Operator](https://external-secrets.io).
 
-It does not deploy, initialise, unseal or upgrade OpenBao, and it does not copy secret values into Kubernetes
-(use [External Secrets Operator](https://external-secrets.io) for that).
-
-> **Status: 1.0.0, API `v1alpha1`:** fields can still change in a minor release under the
-> [deprecation policy](docs/reference/compatibility.md#deprecation-policy). Each
-> [release](https://github.com/alexandrust88/openbao-config-operator/releases) ships a signed image, Helm chart and
-> `install.yaml`. The API groups are `<area>.obco.dev/v1alpha1` ([ADR 0025](docs/adr/0025-move-the-api-to-obco-dev.md)).
-> Read the [risks](#risks) and the [known limitations](docs/reference/limitations.md) before you rely on it; the
-> [roadmap](docs/maintainers/roadmap.md) says what comes next.
+> **Release 1.0.0 · API `v1alpha1`**
+> Fields can change in a minor release under the [deprecation policy](docs/reference/compatibility.md#deprecation-policy).
+> Review the [risks](#risks) and [known limitations](docs/reference/limitations.md)
+> before deploying to a shared server.
 
 ## Quick start
 
@@ -98,9 +93,15 @@ Each tenant connection authenticates with its own identity; OpenBao ACLs limit t
 Credentials are supplied by Secret reference. Resources default to leaving their OpenBao objects in place on
 Kubernetes deletion, with an additional opt-in for destructive deletes.
 
-Read the [security model](docs/security.md), [threat model](docs/security/threat-model.md) and
-[production hardening guide](docs/security/hardening.md) before granting access to a shared server. The default
-installation is cluster-wide; namespace isolation requires the documented controls and appropriate OpenBao policies.
+The default installation watches the whole cluster and needs access to Secrets.
+For a shared cluster, limit `watchNamespaces` to the tenants the manager serves and
+review their OpenBao policies. The [hardening guide](docs/security/hardening.md) covers
+RBAC, network access and token handling.
+
+The Helm chart runs the manager as a non-root user with a read-only root filesystem,
+drops all Linux capabilities and uses the runtime's default seccomp profile.
+See [how CI checks the chart](docs/security/ci-security.md#helm-security-checks)
+and [how to enforce signed images](docs/security/release-admission.md).
 
 ## Supported resources and verification
 
@@ -134,13 +135,12 @@ installation is cluster-wide; namespace isolation requires the documented contro
 - **No webhooks, no cert-manager.** Validation is OpenAPI and CEL in the CRDs ([ADR 0005](docs/adr/0005-cel-validation-without-webhooks.md)).
 - **Secrets only by reference.** Inputs come from Kubernetes Secrets; write-only values are tracked as an HMAC in
   status and never appear in status, events, logs or metrics.
-- **Supply chain.** The release workflow builds multi-arch distroless images, signs the images, the chart and the
-  checksums with keyless cosign, and attests SPDX and CycloneDX SBOMs and provenance: GitHub artifact
-  attestations (SLSA Build L2, as GitHub documents it) plus a cosign `slsaprovenance1` statement that the
-  release job writes itself, which claims no SLSA level. Nothing reaches Build L3
-  ([verify a release](SECURITY.md#verifying-releases)). The chart also carries a GPG signature
-  (Helm provenance), which `helm install --verify` checks. Threat model and hardening guide in
-  [docs/security](docs/security/).
+- **Verifiable releases.** Verify the image and chart signatures, the signed checksum
+  manifest and the provenance of each download using the
+  [release verification guide](docs/security/hardening.md#verify-the-release).
+  Each platform image and the Helm chart ship with SPDX and CycloneDX inventories.
+  The [SBOM guide](docs/maintainers/sbom-export.md) covers rescanning and optional export
+  to Dependency-Track or GUAC.
 
 ## Compatibility
 

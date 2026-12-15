@@ -5,9 +5,10 @@ description: "Test a signed OpenBao Config Operator image in kind with Kyverno o
 # Verify OpenBao Config Operator releases at admission
 
 Use an admission policy to check the operator image before a Pod runs. The examples trust
-GitHub Actions as the issuer and the repository's `release.yml` workflow at the exact
-`v1.0.0` tag. The lab pins the [published release](https://github.com/alexandrust88/openbao-config-operator/releases/tag/v1.0.0)
-by digest so it can test the same signatures on every run.
+GitHub Actions as the issuer and the repository's `release.yml` workflow at one exact
+release tag. The lab verifies the published `install.yaml` against GitHub's immutable
+release attestation, then reads the manager image digest and sets the trusted tag in
+a temporary copy of the policy.
 
 | Controller | Scope and checks |
 | --- | --- |
@@ -16,20 +17,26 @@ by digest so it can test the same signatures on every run.
 
 ## Run the admission tests
 
-From a repository checkout, use Docker, Go, Make, kubectl, Bash, curl and shasum.
-The lab downloads the controllers and contacts GHCR and Sigstore. Run either command
-to create an isolated kind cluster with its own kubeconfig.
+Use Docker, Go, Make, kubectl, Bash, curl, shasum, jq and an authenticated GitHub CLI
+with `gh release verify-asset`. From a checkout, run either command to create an isolated
+kind cluster with its own kubeconfig. Omit the tag to check the latest stable release.
 
 ```bash
 hack/e2e/release-admission.sh kyverno
-hack/e2e/release-admission.sh sigstore
+hack/e2e/release-admission.sh sigstore v1.0.0
 ```
+
+The release admission workflow checks each successful tag release against the commit
+that triggered the build. Weekly runs check the latest stable release. Manual runs
+accept an optional tag. Pull requests use the pinned [v1.0.0](https://github.com/alexandrust88/openbao-config-operator/releases/tag/v1.0.0)
+digest without a GitHub token.
 
 The test submits server-side dry-run Pods. No operator credentials or OpenBao server
 are needed. Expect a denial for an unrelated image and admission for the published
 operator. Kyverno also rejects a tag-only reference. The test then changes the required
 SBOM type, provenance type and signing workflow separately. Each change must cause a
-policy denial. Restoring the original policy must admit the same digest again.
+policy denial. A successful response must preserve the tested image digest.
+Restoring the original policy must admit the same digest again.
 
 A webhook timeout or registry outage fails the test. Check connectivity to GHCR and
 Sigstore before changing the policy. The script deletes its cluster on exit.

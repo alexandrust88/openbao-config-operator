@@ -218,6 +218,10 @@ helm-lint: helm ## Lint the Helm chart and render it with default values.
 	"$(HELM)" lint --strict $(CHART_DIR)
 	"$(HELM)" template openbao-config-operator $(CHART_DIR) --namespace openbao-config-operator > /dev/null
 
+.PHONY: helm-unittest
+helm-unittest: helm ## Run the chart tests with the Helm unittest plugin.
+	"$(HELM)" unittest -f 'tests/*_test.yaml' $(CHART_DIR)
+
 .PHONY: validate-manifests
 validate-manifests: kustomize helm kubeconform ## Validate the kustomize and Helm output against the Kubernetes schemas.
 	"$(KUSTOMIZE)" build config/default | "$(KUBECONFORM)" -strict -ignore-missing-schemas -summary

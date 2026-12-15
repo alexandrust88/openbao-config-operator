@@ -36,6 +36,8 @@ var _ = Describe("openbao-config-operator", Ordered, func() {
 		mustRun("kubectl", "-n", operatorNamespace, "get", "secret", "openbao-config-operator-hash-key")
 	})
 
+	It("enforces the manager's effective RBAC and pod security settings", testManagerSecurity)
+
 	It("connects to OpenBao with kubernetes auth as the tenant ServiceAccount", func() {
 		mustRun("kubectl", "apply", "-f", "test/e2e/testdata/tenant.yaml")
 		Eventually(func() (string, error) {

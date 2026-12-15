@@ -4,15 +4,49 @@ set -euo pipefail
 controller=${1:-}
 case "$controller" in
   kyverno | sigstore) ;;
-  *) echo "usage: $0 kyverno|sigstore" >&2; exit 2 ;;
+  *) echo "usage: $0 kyverno|sigstore [tag]" >&2; exit 2 ;;
 esac
-image=ghcr.io/alexandrust88/openbao-config-operator
-release="$image@sha256:1921599d6dea562ff0e2033324a1645be1a0cc5e77fb05a0cf3ec1bab82a7c82"
-other=ghcr.io/sigstore/policy-controller/policy-controller@sha256:0492bb264fb1d9bdc8e3f343ef542cc85b7dd7c7fd8d9524b453c2bd31a1d128
-policy="config/admission/$controller.yaml"
-make kind helm
+repo=alexandrust88/openbao-config-operator
+image=ghcr.io/$repo
+tag=${2:-}
 mkdir -p .tmp
 work=$(mktemp -d "$PWD/.tmp/admission.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
+  tag=v1.0.0
+  release="$image@sha256:1921599d6dea562ff0e2033324a1645be1a0cc5e77fb05a0cf3ec1bab82a7c82"
+else
+  if [[ ${GITHUB_EVENT_NAME:-} == workflow_run ]]; then
+    : "${tag:?missing release tag}" "${EXPECTED_SHA:?missing release commit}"
+  fi
+  if [[ -z $tag ]]; then
+    tag=$(gh release view --repo "$repo" --json tagName --jq .tagName)
+  fi
+  hack/release/check-version.sh "$tag"
+  if [[ -n ${EXPECTED_SHA:-} ]]; then
+    commit=$(gh api "repos/$repo/commits/$tag" --jq .sha)
+    [[ $commit == "$EXPECTED_SHA" ]] || { echo "unexpected release commit" >&2; exit 1; }
+  fi
+  immutable=$(gh api "repos/$repo/releases/tags/$tag" --jq .immutable)
+  [[ $immutable == true ]] || { echo "release is mutable" >&2; exit 1; }
+  gh release download "$tag" --repo "$repo" --pattern install.yaml --dir "$work"
+  gh release verify-asset "$tag" "$work/install.yaml" --repo "$repo"
+  unset GH_TOKEN
+  make yq
+  release=$(bin/yq -N 'select(.kind == "Deployment") | .spec.template.spec.containers[] | select(.name == "manager") | .image' "$work/install.yaml")
+  digest=${release#"$image"@}
+  [[ $digest =~ ^sha256:[a-f0-9]{64}$ && $release == "$image@$digest" ]] || {
+    echo "expected exactly one digest-pinned manager image in $tag" >&2
+    exit 1
+  }
+fi
+policy="$work/policy.yaml"
+sed "s|@refs/tags/v1[.]0[.]0$|@refs/tags/$tag|" "config/admission/$controller.yaml" > "$policy"
+grep -qF "subject: https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag" "$policy"
+echo "Checking $tag ($release)"
+other=ghcr.io/sigstore/policy-controller/policy-controller@sha256:0492bb264fb1d9bdc8e3f343ef542cc85b7dd7c7fd8d9524b453c2bd31a1d128
+make kind helm
 cluster=obco-$controller-$(tr '[:upper:]' '[:lower:]' <<<"${work##*.}")
 export KUBECONFIG="$work/kubeconfig"
 trap 'bin/kind delete cluster --name "$cluster"; rm -rf -- "$work"' EXIT
@@ -26,14 +60,14 @@ fetch() {
 }
 
 if [[ $controller == kyverno ]]; then
-  fetch https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml install.yaml \
+  fetch https://github.com/kyverno/kyverno/releases/download/v1.20.0/install.yaml kyverno.yaml \
     a93cbe980ce77142f6a5b2c0fdee72a2aaa7b1d0434116d2adbed1909dc9483e
   sed -e 's|/kyvernopre:v1.20.0"|/kyvernopre@sha256:339067e083430e0c97007541bef9cfdbac89bee13f7228772c77ae8aead14b8b"|' \
     -e 's|/kyverno:v1.20.0"|/kyverno@sha256:9de49c5416ea536f00a205527197ac048abdf32c5a75d633cd9afff8928f359d"|' \
     -e 's|/reports-controller:v1.20.0"|/reports-controller@sha256:f54e3cc106fadb1a615d0ec11c42f741f51d3580a5f70dfbe7bd7ec58864ef03"|' \
     -e 's|/cleanup-controller:v1.20.0"|/cleanup-controller@sha256:0f9ce0c203561c52499e871a987ff987371f57385fcafe7af1a01dfd6db1feee"|' \
     -e 's|/background-controller:v1.20.0"|/background-controller@sha256:c72df38320a48fc9de10f9d23d087a117853bb08207b7f60f6d1e8457fb3ddb7"|' \
-    "$work/install.yaml" | kubectl apply --server-side -f - >/dev/null
+    "$work/kyverno.yaml" | kubectl apply --server-side -f - >/dev/null
   kubectl rollout status -n kyverno deployment/kyverno-admission-controller --timeout=240s
   unmatched='require a single digest-pinned operator container'
   sbom='missing signed release SBOM'
@@ -57,12 +91,16 @@ fi
 check_admission() {
   local ref=$1 expected=$2 result deadline=$((SECONDS + 120))
   while (( SECONDS < deadline )); do
-    if result=$(kubectl -n obco-system run manager --image="$ref" --restart=Never --dry-run=server -o name 2>&1); then
-      if [[ $expected == allow ]]; then
+    if result=$(kubectl -n obco-system run manager --image="$ref" --restart=Never --dry-run=server -o json 2>&1); then
+      if [[ $expected == allow ]] && jq -e --arg ref "$ref" '
+        .kind == "Pod" and .metadata.namespace == "obco-system" and
+        (.spec.containers | length == 1 and .[0].image == $ref)' <<<"$result" >/dev/null; then
         echo "allowed $ref"
         return
       fi
-    elif [[ $expected != allow && $result == *"denied the request"* && $result =~ $expected ]]; then
+      result="unexpected admission or mutated image"
+    elif [[ $expected != allow && $result == *"denied the request"* && $result =~ $expected &&
+            ! $result =~ timeout|timed.out|connection.refused|Too.Many.Requests|rate.limit|context.deadline ]]; then
       echo "denied $ref ($expected)"
       return
     fi
@@ -75,7 +113,7 @@ check_admission() {
 kubectl apply -f "$policy"
 check_admission "$other" "$unmatched"
 if [[ $controller == kyverno ]]; then
-  check_admission "$image:v1.0.0" "$unmatched"
+  check_admission "$image:$tag" "$unmatched"
 fi
 check_admission "$release" allow
 sed 's|https://spdx.dev/Document|https://example.invalid/missing-sbom|' "$policy" | kubectl apply -f -

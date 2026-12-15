@@ -1,0 +1,70 @@
+name: dependency-track
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/dependency-track.yml
+      - .github/workflows/verify-release.yml
+      - hack/release/dependency-track-lab.*
+      - hack/release/export-sboms.sh
+      - hack/release/chart-sbom.sh
+  schedule:
+    - cron: "23 5 * * 4"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Immutable release tag to import (defaults to the latest release)
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: dependency-track-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read # verify the immutable release asset before starting the server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Authenticate the published chart SBOM
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          tag=${TAG:-$(gh release view --json tagName --jq .tagName)}
+          hack/release/check-version.sh "$tag"
+          gh release download "$tag" --pattern chart.cdx.json --dir "$RUNNER_TEMP"
+          gh release verify-asset "$tag" "$RUNNER_TEMP/chart.cdx.json"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+      - name: Import and read back the chart on an isolated Dependency-Track server
+        env:
+          # renovate: datasource=docker depName=dependencytrack/apiserver
+          DTRACK_IMAGE: dependencytrack/apiserver:4.14.8@sha256:1880087588c1e52758a944fc798d20c9c2a8357a8bfc99ed2241653de0fade3b
+          # renovate: datasource=docker depName=python
+          CLIENT_IMAGE: python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
+        run: |
+          docker pull "$CLIENT_IMAGE"
+          docker pull "$DTRACK_IMAGE"
+          trap 'docker rm -fv dependency-track >/dev/null' EXIT
+          docker run -d --name dependency-track --network none --log-driver none \
+            --cap-drop ALL --security-opt no-new-privileges "$DTRACK_IMAGE"
+          docker run --rm --network container:dependency-track --read-only --user "$(id -u):$(id -g)" \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD/hack/release/dependency-track-lab.py:/lab.py:ro" \
+            -v "$RUNNER_TEMP/chart.cdx.json:/chart.cdx.json:ro" \
+            "$CLIENT_IMAGE" python -I -B /lab.py "$RELEASE_TAG"
+
+  report-failure:
+    needs: import
+    if: failure() && github.event_name == 'schedule'
+    uses: ./.github/workflows/report-failure.yml # zizmor: ignore[self-repository]
+    permissions:
+      issues: write # report a scheduled regression

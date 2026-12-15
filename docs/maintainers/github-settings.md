@@ -204,9 +204,11 @@ Required status checks (the job names, or the job `name:` where one is set):
 | `pr-title.yml` | `Conventional commit title` |
 | `pages.yml` | `pages` (runs on every pull request and builds the site only when a docs path changed) |
 
-Not required, on purpose: `labels` and `helm.yml` (`unittest`, and `lifecycle`, which packages the chart and
-installs, upgrades from the last release, rolls back and uninstalls it on kind) run only when their paths change, and
-a required check that never starts blocks the merge. `govulncheck-nightly` does not run on pull requests.
+The required `manifests` job runs Helm unit tests, KubeLinter, Trivy and the
+[rendered chart checks](../security/ci-security.md#helm-security-checks).
+Keep `labels` and the path-filtered `helm.yml` jobs out of the required list.
+Checkov and the kind install, upgrade, rollback and uninstall tests run on chart-related
+changes. A required workflow skipped by a path filter can block unrelated merges.
 
 ### `release-branches` (branch ruleset)
 

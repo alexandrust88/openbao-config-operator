@@ -1,6 +1,19 @@
 name: verify-release
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/verify-release.yml
+      - .github/workflows/conforma.yml
+      - .github/actions/release-quality/**
+      - hack/release/quality.sh
+      - hack/release/scan.sh
+      - hack/release/grype.yaml
+      - hack/release/vex.openvex.json
+      - hack/release/validate-vex.jq
+      - hack/release/verify-release.sh
+      - hack/release/verified_assets.py
+      - hack/ocm/verify.sh
   # Use only the default branch's verifier. Never download a workflow_run artifact.
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [release]
@@ -21,12 +34,17 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: verify-release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   select:
     if: >-
-      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event_name == 'pull_request' ||
+      (github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -38,10 +56,22 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s hack/release -p test_verified_assets.py
+      - name: Require evidence for OpenVEX statements
+        run: |
+          statement='{"vulnerability":{"name":"CVE-2099-12345"},"products":[{"@id":"pkg:generic/example@1"}]}'
+          check() {
+            jq --argjson statement "$statement" --argjson fields "$1" '.statements = [$statement + $fields]' hack/release/vex.openvex.json |
+              jq -e -f hack/release/validate-vex.jq >/dev/null
+          }
+          check '{"status":"not_affected","justification":"component_not_present"}'
+          check '{"status":"affected","action_statement":"Upgrade the example package."}'
+          for invalid in '{"status":"affected"}' '{"status":"not_affected","impact_statement":" "}' '{"status":"fixed","products":[{}]}'; do
+            if check "$invalid"; then echo "Accepted invalid statement: $invalid"; exit 1; fi
+          done
       - id: select
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
+          TAG: ${{ github.event_name == 'pull_request' && 'v1.0.0' || github.event.workflow_run.head_branch || inputs.tag }}
           DESTINATION: ${{ inputs.destination || 'none' }}
         run: |
           if [ -n "$TAG" ]; then

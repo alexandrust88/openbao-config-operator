@@ -23,6 +23,7 @@ For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/cryp
 | `make manifests generate chart-sync samples` | CRDs, RBAC, deepcopy code, the chart copies and `examples-generated/` can be regenerated | Does not prove the generated output was committed |
 | `make verify-generated` | Regenerating changes nothing tracked under `api`, `config`, `charts` and `examples-generated`, and leaves no untracked generated file | Requires a Git checkout; regenerates every package, so run it only when you own the whole tree |
 | `make govulncheck` | No known vulnerability is reachable from the code | Only covers vulnerabilities in the Go vulnerability database |
+| `hack/chart/security.sh` and `hack/chart/checkov.sh` | [Rendered chart security checks](../security/ci-security.md) on default and namespace-scoped installs, including negative RBAC and container mutations | Effective permissions and admission require the kind tests |
 | `make helm-lint` | The chart lints in strict mode and renders with default values | Does not install the chart |
 | `make validate-manifests` | The kustomize and Helm output validates against the Kubernetes schemas | Custom resources without a published schema are skipped |
 | `make mod-check` | `go.mod` and `go.sum` are tidy, and every downloaded module matches `go.sum` | Does not check for known vulnerabilities |
@@ -30,7 +31,7 @@ For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/cryp
 | `make check` | `fmt-check`, `vet`, `mod-check`, `lint`, `test`, `test-docs`, `verify-generated`, `api-coverage`, `helm-lint` and `validate-manifests`: the fast subset of the pull request gate | Starts no cluster; `test` starts `bao server -dev` for a few packages when `bao` is available; leaves out integration, namespaces, live kit, conformance, chart unit tests and e2e |
 | `make api-coverage` | Every writable path of each OpenAPI snapshot in `api-coverage/` (2.6 and 2.7) has exactly one class with a reason, every typed kind named there has a CRD, and `docs/api-coverage.md` is regenerated; CI fails when the report changes | Path level only: a new request field on a typed path is not detected ([BL-014](backlog.md#bl-014-detect-openbao-api-changes-automatically)) |
 | `make test-samples` | Every generated sample in `examples-generated/` passes server-side validation, CEL included, against envtest with the real CRDs | No OpenBao; not run by a CI workflow, but `make test-docs` (CI job `docs-examples`) dry-runs the same samples |
-| `bin/helm unittest charts/openbao-config-operator` | The chart's unit tests in `charts/openbao-config-operator/tests` pass: CRDs, deployment, RBAC, plugin kinds and resources render as asserted | Rendering only; no install. CI installs the helm-unittest plugin before this step; locally install it yourself |
+| `make helm-unittest` | The chart's unit tests in `charts/openbao-config-operator/tests` pass: CRDs, deployment, RBAC, plugin kinds and resources render as asserted | Rendering only; no install. CI installs the helm-unittest plugin before this step; locally install it yourself |
 | `make test-namespaces` | Every built-in kind through each connection mode (root, child through `spec.openbaoNamespace`, connection based in a child, AppRole login inside a child) against one `bao server -dev` per mode and the manager built from `./cmd`; logins pointed outside their namespace are refused without a write, and the audit log shows where each object was written | Dev mode only; skips locally without `bao` (fails in CI) |
 | `make test-conformance` | Checks built-in kinds for no writes after a further drift pass and tests eligible top-level optional fields by setting and removing them against `bao server -dev` and the manager built from `./cmd` | A pull request measures only the kinds it touches (`hack/ci/conformance-kinds.sh`); push to `main`, the weekly run and a manual run measure every kind. Kinds in `test/conformance/exceptions.yaml` are `n/a` for the named test. Rejected mutations and fields without usable values are reported separately; this is not independent readback of every spec leaf |
 | `make test-livekit` | The live kit in `examples/live` renders with kustomize, built-in examples contain counted spec fields or documented omissions, every rendered object passes server-side validation, and the root and child overlays reach `Ready` against `bao server -dev` | Logins are rewritten to AppRole; CRL URLs point at a controlled local HTTP fixture, and plugin checksums match locally built test binaries. Does not exercise Kubernetes auth; runs in pull request CI. Explicit prerequisite exceptions are not live passes |
@@ -136,6 +137,31 @@ This local provider does not establish compatibility with hardware-specific prov
 Audit collector tests assert actual HTTP and TCP request/response delivery for root and child
 operations, device recovery and delivery stopping after deletion. Syslog transport remains
 outside those tests.
+
+## Diagnose slow GitHub Actions checks
+
+Compare the workflow creation time with the first runner step and the job finish time.
+The wait before that step can include dependencies, concurrency limits and runner queues.
+Use a completed run ID from the Actions page.
+
+```bash
+gh run view "$run_id" --json createdAt,jobs --jq '
+  .createdAt as $created | .jobs[] | select(.steps[0].startedAt != null) |
+  [.name, $created, .steps[0].startedAt, .completedAt] | @tsv'
+```
+
+For example, the [December 15 conformance run](https://github.com/alexandrust88/openbao-config-operator/actions/runs/49634002059)
+waited almost seven minutes before execution. The job took another 12 minutes 35 seconds,
+including 203 seconds checking for unexpected writes and 476 seconds checking defaults.
+In the [same revision’s CI run](https://github.com/alexandrust88/openbao-config-operator/actions/runs/49634002062),
+the identity integration job started over 21 minutes after workflow creation and finished in
+under five minutes. These figures describe one run and will vary with runner availability.
+
+CI groups integration tests into four jobs to share compilation and envtest setup. The
+`rest` job catches test names outside the explicit groups. Manifest validation caches only
+the pinned tools. On a new matching PR revision, the integration lab and GitOps workflows
+cancel superseded runs for that PR. Each job uses its own disposable kind cluster.
+Scheduled runs, manual runs and the credentialed SaaS lab keep their existing lifecycle.
 
 ## Conformance timing
 

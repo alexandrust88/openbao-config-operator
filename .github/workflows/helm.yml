@@ -5,6 +5,7 @@ on:
     paths:
       - charts/**
       - config/crd/**
+      - config/rbac/**
       - hack/chart/**
       - hack/release/package-chart.sh
       - .github/workflows/helm.yml
@@ -15,6 +16,7 @@ on:
     paths:
       - charts/**
       - config/crd/**
+      - config/rbac/**
       - hack/chart/**
       - hack/release/package-chart.sh
       - .github/workflows/helm.yml
@@ -28,7 +30,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  unittest:
+  checkov:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -38,23 +40,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
-      - run: make helm-lint
-      - name: Install helm-unittest
+        with:
+          tools-only: "true"
+      - run: make helm
+      - name: Scan default and namespace-scoped releases
         env:
-          # renovate: datasource=github-release-attachments depName=helm-unittest/helm-unittest
-          HELM_UNITTEST_VERSION: v1.0.3
-          HELM_UNITTEST_SHA256: 9761f23d9509c98770c026e019e743b524b57010f4bc29175f78d2582ace0633
-        run: |
-          archive="$RUNNER_TEMP/helm-unittest.tgz"
-          curl -fsSLo "$archive" "https://github.com/helm-unittest/helm-unittest/releases/download/${HELM_UNITTEST_VERSION}/helm-unittest-linux-amd64-${HELM_UNITTEST_VERSION#v}.tgz"
-          echo "${HELM_UNITTEST_SHA256}  ${archive}" | sha256sum -c -
-          plugin_dir="$(bin/helm env HELM_PLUGINS)/unittest"
-          mkdir -p "$plugin_dir"
-          tar -xzf "$archive" -C "$plugin_dir" untt plugin.yaml
-      - run: bin/helm unittest charts/openbao-config-operator
+          # renovate: datasource=docker depName=docker.io/bridgecrew/checkov
+          CHECKOV_IMAGE: docker.io/bridgecrew/checkov:3.2.493@sha256:18eb9d0ef7922d405dc67602acd33d3f73fca8e7b88be33ec473d79dbce63eae
+        run: hack/chart/checkov.sh
 
   lifecycle:
-    needs: unittest
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -81,6 +76,20 @@ jobs:
           cat "$ARTIFACTS_DIR/setup.log"
           [ "$setup_status" -eq 0 ]
           bin/kind load docker-image "$IMAGE" --name "$KIND_CLUSTER"
+
+      - name: Enforce restricted Pod Security during installs and upgrades
+        env:
+          NAMESPACE: openbao-config-operator
+        run: |
+          k=(kubectl --context "kind-$KIND_CLUSTER")
+          "${k[@]}" create namespace "$NAMESPACE"
+          "${k[@]}" label namespace "$NAMESPACE" pod-security.kubernetes.io/enforce=restricted
+          if out=$("${k[@]}" run root-probe -n "$NAMESPACE" --image="$IMAGE" --dry-run=server \
+              --overrides='{"spec":{"securityContext":{"runAsUser":0}}}' 2>&1); then
+            echo "::error::Admission accepted the root probe"
+            exit 1
+          fi
+          grep -F 'violates PodSecurity "restricted' <<<"$out"
 
       # Package, install, upgrade from the newest released chart, roll back, uninstall; diagnostics land in ARTIFACTS_DIR.
       - name: Run the chart lifecycle

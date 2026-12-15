@@ -15,7 +15,7 @@ environments) are in [GitHub settings](../maintainers/github-settings.md).
 | `pull_request` | anyone with a fork; runs for outside contributors wait for a maintainer's approval | read-only token, no secrets |
 | `push` to `main` or `release-*`, `schedule`, `workflow_dispatch` | maintainers (merged pull requests) | per job, see below |
 | `push` of a `v*` tag | only the owner (tag ruleset, admin role bypass) | the publish jobs, which start only after a maintainer approves the `release` environment |
-| `workflow_run` (`pages.yml`, `verify-release.yml`) | a successful tag-push run of `release` | runs the default branch, reads no artifact of the triggering run |
+| `workflow_run` (`pages.yml`, `verify-release.yml`, `release-admission.yml`) | a successful tag-push run of `release` | runs the default branch, reads no artifact of the triggering run |
 
 Rules every workflow follows:
 
@@ -39,6 +39,17 @@ Rules every workflow follows:
   ([chart signing key](../maintainers/release-process.md#chart-signing-key)).
 - The optional [SBOM export](../maintainers/sbom-export.md) reads credentials only for the selected destination on protected `main`.
 - GitHub-hosted runners only. No AI agent runs in CI.
+
+## Checks on published releases
+
+| Workflow | When it runs | What it checks |
+| --- | --- | --- |
+| `verify-release` | After publication, daily, manually and on changes to verification code | [Release evidence](hardening.md), Conforma signature policy, OpenVEX statements, SBOMQS scores and current Trivy and Grype findings on both platforms |
+| `release-admission` | After publication, weekly, manually and on related pull requests | [Kyverno and Sigstore Policy Controller](release-admission.md) in separate kind clusters |
+| `dependency-track` and `guac` | Weekly, manually and on related pull requests | [SBOM ingestion and readback](../maintainers/sbom-export.md) on isolated servers |
+
+Post-publication failures require investigation. They cannot roll back a release.
+Pull requests cannot select an export destination or access the export environment.
 
 ## Runner auditing and coverage uploads
 
@@ -66,7 +77,7 @@ target is informational. It measures Go statements separately from CRD field and
 
 | Job (workflow) | Checks | Blocks the merge |
 |----------------|--------|------------------|
-| `actionlint` (`workflows.yml`) | workflow syntax, expressions and shellcheck on `run:`; shellcheck on `hack/release/*.sh`, `hack/github/*.sh`, `hack/docs/*.sh`, `hack/ci/*.sh`, `hack/e2e/postgres.sh` and `test/livekit/kind.sh` | yes |
+| `actionlint` (`workflows.yml`) | workflow syntax, expressions and shellcheck on `run:`; shellcheck on `hack/chart/*.sh`, `hack/e2e/release-admission.sh`, `hack/release/*.sh`, `hack/github/*.sh`, `hack/docs/*.sh`, `hack/ci/*.sh`, `hack/e2e/postgres.sh` and `test/livekit/kind.sh` | yes |
 | `zizmor` (`workflows.yml`) | template injection, token permissions, dangerous triggers, cache poisoning, unpinned actions; uploads the full audit to code scanning | yes, on medium or higher |
 | `pinact` (`workflows.yml`) | every `uses:` is a full SHA, its version comment resolves to that SHA upstream (no impostor commits from forks), and the release is at least 7 days old | yes |
 | `poutine` (`workflows.yml`) | untrusted checkout plus execution, injection, known-vulnerable actions, self-hosted runners on pull requests | yes |
@@ -78,6 +89,37 @@ target is informational. It measures Go statements separately from CRD field and
 
 Accepted findings are suppressed one by one with a reason: `.github/zizmor.yml` or a `# zizmor: ignore[...]` comment on
 the line, and `.github/poutine.yml`. Both files are owned by the maintainers (`.github/CODEOWNERS`).
+
+## Helm security checks
+
+The required `manifests` job runs Helm lint, chart unit tests and kubeconform.
+It renders the default cluster-wide manager and a plugin-enabled manager limited to
+`team-a`. KubeLinter and Trivy inspect both profiles. The checks reject host access,
+privilege escalation, writable root filesystems, missing network policy, wildcard RBAC
+and changes to the expected Secret permissions.
+
+| Finding | How CI handles it |
+| --- | --- |
+| KubeLinter requests pod anti-affinity | CI checks hostname topology spread with a selector matching the manager pods. This is a soft scheduling preference. |
+| Trivy reports cluster-wide Secret access (`KSV-0041`) | Only the default manager role can receive the exception. CI checks the resource, verbs and scope separately. The scoped profile must have no cluster-wide Secret grant. |
+| Checkov flags the manager API token, image pull policy, digest and CPU limit | The controller needs an API token. The source chart defaults to `IfNotPresent`, leaves CPU uncapped and acquires its digest during release packaging. Only those four checks on the manager Deployment are accepted. |
+
+Trivy blocks other high and critical findings. Checkov runs on chart-related changes
+in [the Helm workflow](../../.github/workflows/helm.yml). The kind lifecycle job first
+checks that [restricted Pod Security](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
+rejects a root Pod. It then installs, upgrades and rolls back the operator under the same
+policy. The e2e suite inspects both admitted manager replicas and asks the Kubernetes API
+server which actions the manager ServiceAccount can perform. These checks cover the
+chart defaults. Review additional privileges granted by other bindings in your own cluster.
+
+To repeat the static checks with Helm, helm-unittest, yq v4, jq, KubeLinter, Trivy and
+Checkov installed, run the following from the repository root.
+
+```sh
+make helm-lint helm-unittest yq
+HELM=bin/helm YQ=bin/yq hack/chart/security.sh
+hack/chart/checkov.sh
+```
 
 ## Respond to a secret alert
 
