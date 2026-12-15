@@ -8,6 +8,7 @@ on:
       - config/rbac/**
       - hack/chart/**
       - hack/release/package-chart.sh
+      - hack/release/check-version.sh
       - .github/workflows/helm.yml
       - Makefile
   push:
@@ -19,8 +20,11 @@ on:
       - config/rbac/**
       - hack/chart/**
       - hack/release/package-chart.sh
+      - hack/release/check-version.sh
       - .github/workflows/helm.yml
       - Makefile
+  schedule:
+    - cron: "36 5 * * 1"
   workflow_dispatch:
 
 permissions: {}
@@ -30,6 +34,52 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          tools-only: "true"
+      - run: make helm yq
+      - name: Compare packaged metadata and CRDs for stable and prerelease charts
+        run: hack/chart/package-check.sh
+      - name: Resolve the latest immutable release for manual and weekly comparisons
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --json tagName,isImmutable --jq 'select(.isImmutable) | .tagName')
+          hack/release/check-version.sh "$tag"
+          echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+      - name: Check out the previous CRD definitions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.before || steps.baseline.outputs.ref }}
+          sparse-checkout: config/crd/bases
+          path: .tmp/base
+          persist-credentials: false
+      - name: Reject incompatible changes to existing CRDs
+        run: |
+          python3 hack/chart/crd-compat.py --self-test
+          python3 hack/chart/crd-compat.py .tmp/base/config/crd/bases config/crd/bases
+      - name: Validate PromQL in the rendered alerts
+        env:
+          # renovate: datasource=docker depName=quay.io/prometheus/prometheus
+          PROMETHEUS_IMAGE: quay.io/prometheus/prometheus:v3.16.0@sha256:9332054523223e2ddc18d8101799d54a4a8d823b030c53216f063a6c117773cd
+        run: |
+          bin/helm template operator charts/openbao-config-operator --set prometheusRule.enabled=true --set crds.install=false |
+            bin/yq -e 'select(.kind == "PrometheusRule") | .spec' > "$RUNNER_TEMP/rules.yaml"
+          bin/yq -e '[.groups[].rules[].alert] | length > 0' "$RUNNER_TEMP/rules.yaml"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -v "$RUNNER_TEMP/rules.yaml:/rules.yaml:ro" --entrypoint /bin/promtool "$PROMETHEUS_IMAGE" check rules /rules.yaml
+
   checkov:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -91,6 +141,12 @@ jobs:
           fi
           grep -F 'violates PodSecurity "restricted' <<<"$out"
 
+      - name: Validate all rendered CRDs with the Kubernetes API server
+        run: |
+          bin/helm template operator charts/openbao-config-operator --set pluginKinds.enabled=true |
+            bin/yq -e 'select(.kind == "CustomResourceDefinition")' |
+            kubectl --context "kind-$KIND_CLUSTER" create --dry-run=server --validate=strict -f -
+
       # Package, install, upgrade from the newest released chart, roll back, uninstall; diagnostics land in ARTIFACTS_DIR.
       - name: Run the chart lifecycle
         env:
@@ -110,3 +166,10 @@ jobs:
       - name: Delete kind cluster
         if: always()
         run: make cleanup-test-e2e
+
+  report-failure:
+    needs: [compatibility, checkov, lifecycle]
+    if: failure() && github.event_name == 'schedule'
+    uses: ./.github/workflows/report-failure.yml # zizmor: ignore[self-repository]
+    permissions:
+      issues: write # report a scheduled regression

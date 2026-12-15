@@ -121,6 +121,43 @@ HELM=bin/helm YQ=bin/yq hack/chart/security.sh
 hack/chart/checkov.sh
 ```
 
+## Helm compatibility checks
+
+The required `manifests` job renders the chart for each Kubernetes minor from 1.31
+through 1.37. It checks the default install, a two-namespace install with plugins and
+monitoring enabled, and the Kustomize installer. [Kubeconform](https://github.com/yannh/kubeconform)
+uses pinned Kubernetes and monitoring schemas in strict mode. A missing schema fails
+the job. The only exception is `apiextensions.k8s.io/v1/CustomResourceDefinition`.
+The Helm lifecycle job sends every rendered CRD, including plugin types, to the kind
+API server with strict validation and server-side dry run.
+
+[Pluto](https://pluto.docs.fairwinds.com/advanced/) checks the 1.37 renders for known
+deprecated and removed APIs. CI first tests the scanner against the old
+`policy/v1beta1` PodDisruptionBudget at two Kubernetes versions. A clean result covers
+the APIs in Pluto's catalog. Check the target cluster before upgrading.
+
+The [Helm workflow](../../.github/workflows/helm.yml) runs on relevant changes,
+on Mondays and on manual dispatch. The compatibility job checks three things.
+
+- The stable and prerelease packages have the expected versions and image metadata.
+  The stable archive contains the values schema and its Artifact Hub catalogue and
+  examples match the rendered kinds.
+- Existing CRDs retain their served versions, fields and allowed values. Pull requests
+  compare against the base commit and pushes against the previous commit. Weekly and
+  manual runs compare against the latest immutable release. The check flags changed
+  CEL constraints for review even if two expressions are equivalent.
+- [Promtool](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/)
+  parses the rendered alert rules. Checking that each alert fires still needs metrics.
+
+To reproduce the static checks with Pluto on your path, run
+
+```sh
+make helm yq
+PLUTO=pluto make validate-manifests
+hack/chart/package-check.sh
+python3 hack/chart/crd-compat.py --self-test
+```
+
 ## Respond to a secret alert
 
 GitHub push protection can reject supported credentials before a push lands. Actions runs

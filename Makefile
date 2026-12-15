@@ -224,9 +224,7 @@ helm-unittest: helm ## Run the chart tests with the Helm unittest plugin.
 
 .PHONY: validate-manifests
 validate-manifests: kustomize helm kubeconform ## Validate the kustomize and Helm output against the Kubernetes schemas.
-	"$(KUSTOMIZE)" build config/default | "$(KUBECONFORM)" -strict -ignore-missing-schemas -summary
-	"$(HELM)" template openbao-config-operator $(CHART_DIR) --namespace openbao-config-operator | \
-		"$(KUBECONFORM)" -strict -ignore-missing-schemas -summary
+	KUSTOMIZE="$(KUSTOMIZE)" HELM="$(HELM)" KUBECONFORM="$(KUBECONFORM)" CHART_DIR="$(CHART_DIR)" hack/chart/validate.sh
 
 # Env: IMAGE (required, repository:tag already loaded into the kind cluster), KIND_CLUSTER (default obco-helm),
 # PREVIOUS_CHART, PREVIOUS_VERSION, NAMESPACE, ARTIFACTS_DIR; see hack/chart/lifecycle.sh.

@@ -367,13 +367,18 @@ jobs:
       - name: Cache pinned Helm scanner downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/helm-downloads
-          key: helm-security-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          path: |
+            ${{ runner.temp }}/helm-downloads
+            ${{ runner.temp }}/helm-schemas
+          key: helm-security-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml', 'hack/chart/validate.sh') }}
       - name: Verify and install chart tools
         env:
           # renovate: datasource=github-release-attachments depName=helm-unittest/helm-unittest
           HELM_UNITTEST_VERSION: v1.0.3
           HELM_UNITTEST_SHA256: 9761f23d9509c98770c026e019e743b524b57010f4bc29175f78d2582ace0633
+          # renovate: datasource=github-release-attachments depName=FairwindsOps/pluto
+          PLUTO_VERSION: v5.24.6
+          PLUTO_SHA256: e0c9517bb6fd3c7d5062432e538593195c7f73a477736a5f48760f171cc4b78e
           # renovate: datasource=github-release-attachments depName=stackrox/kube-linter
           KUBE_LINTER_VERSION: v0.8.3
           KUBE_LINTER_SHA256: 618d299a3e2839c8ca9d86fce0db617be0fba41f0fecbbbfb7fbf1c04299fae1
@@ -393,6 +398,9 @@ jobs:
           plugin="helm-unittest-linux-amd64-${HELM_UNITTEST_VERSION#v}.tgz"
           trivy="trivy_${TRIVY_VERSION#v}_Linux-64bit.tar.gz"
           fetch helm-unittest/helm-unittest "$HELM_UNITTEST_VERSION" "$plugin" "$HELM_UNITTEST_SHA256"
+          pluto="pluto_${PLUTO_VERSION#v}_linux_amd64.tar.gz"
+          fetch FairwindsOps/pluto "$PLUTO_VERSION" "$pluto" "$PLUTO_SHA256"
+          tar -xzf "$cache/$pluto" -C "$RUNNER_TEMP" pluto
           fetch stackrox/kube-linter "$KUBE_LINTER_VERSION" kube-linter-linux "$KUBE_LINTER_SHA256"
           fetch aquasecurity/trivy "$TRIVY_VERSION" "$trivy" "$TRIVY_SHA256"
           plugin_dir="$(bin/helm env HELM_PLUGINS)/unittest"
@@ -405,7 +413,11 @@ jobs:
         run: |
           shellcheck hack/chart/security.sh
           HELM=bin/helm YQ=bin/yq KUBE_LINTER="$RUNNER_TEMP/kube-linter" TRIVY="$RUNNER_TEMP/trivy" hack/chart/security.sh
-      - run: make validate-manifests
+      - name: Validate schemas and detect deprecated Kubernetes APIs
+        env:
+          PLUTO: ${{ runner.temp }}/pluto
+          SCHEMA_CACHE: ${{ runner.temp }}/helm-schemas
+        run: make validate-manifests
 
   saas-browser-harness:
     runs-on: ubuntu-24.04
