@@ -30,6 +30,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+      - name: Cache extra module downloads for tidy, the linter and the plugin fixture
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: lint-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', '.custom-gcl.yml', 'test/livekit/pluginfixture/go.*') }}
       - run: make fmt-check vet mod-check
       - run: go vet -tags conformance,load,docs ./test/...
       - run: make lint-config lint
@@ -436,7 +441,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: npm ci --ignore-scripts --prefix hack/lab/browser
+      - uses: ./.github/actions/browser-deps # zizmor: ignore[self-repository]
       - name: Exercise real Chromium against isolated login fixtures
         run: |
           python3 - <<'PY'

@@ -159,7 +159,10 @@ under five minutes. These figures describe one run and will vary with runner ava
 
 CI groups integration tests into four jobs to share compilation and envtest setup. The
 `rest` job catches test names outside the explicit groups. Manifest validation caches tools and schemas. Linux amd64 runners
-download checksum-pinned yq, Kustomize and kubeconform binaries. The first job to
+download checksum-pinned binaries for yq, Kustomize, kubeconform, kind, controller-gen,
+setup-envtest and crane. The lint job also caches module downloads for tidy and
+the plugin fixture. Browser jobs cache npm packages by lockfile, and Pages caches
+pip downloads while requiring the hashes in the documentation requirements file. The first job to
 populate the [Go module cache](../security/ci-security.md#runner-auditing-and-coverage-uploads)
 saves it before compilation. Jobs that start together on a cold cache may still
 download the same modules. On a new matching PR revision, the integration lab and GitOps workflows

@@ -40,7 +40,7 @@ jobs:
         run: |
           make kind helm
           echo "$PWD/bin" >> "$GITHUB_PATH"
-          npm ci --ignore-scripts --prefix hack/lab/browser
+      - uses: ./.github/actions/browser-deps # zizmor: ignore[self-repository]
       - name: Load provisioning credential
         env:
           SAAS_CREDENTIALS_JSON: ${{ secrets.SAAS_CREDENTIALS_JSON }}

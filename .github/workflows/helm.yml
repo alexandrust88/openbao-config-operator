@@ -114,6 +114,7 @@ jobs:
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
           build-profile: manager
+          tool-set: kind-helm
 
       - name: Create kind cluster and build the operator image
         env:

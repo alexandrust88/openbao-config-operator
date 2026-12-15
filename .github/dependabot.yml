@@ -44,6 +44,7 @@ updates:
   - package-ecosystem: github-actions
     directories:
       - /
+      - /.github/actions/browser-deps
       - /.github/actions/setup-go
       - /.github/actions/release-quality
     schedule:
