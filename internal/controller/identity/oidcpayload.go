@@ -2,7 +2,6 @@ package identity
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -154,7 +153,7 @@ func selectorLabels(s *commonv1alpha1.LabelSelector) map[string]string {
 // oidcClientIDByName returns the client ID of the OIDC client called name.
 func oidcClientIDByName(ctx context.Context, c openbao.Client, name string) (string, error) {
 	data, err := c.Read(ctx, "identity/oidc/client/"+name)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return "", fmt.Errorf("oidc client %q not found: %w", name, engine.ErrReferenceNotReady)
 	}
 	if err != nil {
@@ -184,7 +183,7 @@ func mfaMethodIDByName(ctx context.Context, c openbao.Client, name string) (stri
 // the client's own OpenBao namespace; listings also include methods of parent namespaces.
 func findMFAMethod(ctx context.Context, c openbao.Client, collection, name string) (engine.Payload, bool, error) {
 	ids, err := c.List(ctx, collection)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {
@@ -193,7 +192,7 @@ func findMFAMethod(ctx context.Context, c openbao.Client, collection, name strin
 	namespace := strings.Trim(c.Namespace(), "/")
 	for _, id := range ids {
 		method, err := c.Read(ctx, collection+"/"+id)
-		if errors.Is(err, openbao.ErrNotFound) {
+		if openbao.IsPathNotFound(err) {
 			continue
 		}
 		if err != nil {

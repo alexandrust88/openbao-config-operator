@@ -559,3 +559,16 @@ func TestAuthMountDefaults(t *testing.T) {
 	desired, _ := a.Desired(context.Background(), nil, m)
 	assertInSync(t, desired, observed, a.Fields())
 }
+
+func TestObserveMissingNamespaceIsNotAnAbsentObject(t *testing.T) {
+	c := &recordingBao{readErr: &openbao.ResponseError{StatusCode: 404, Errors: []string{"namespace not found"}}}
+	for _, table := range []string{authTable, secretsTable} {
+		if _, found, err := observeMount(t.Context(), c, table, "test"); found || !errors.Is(err, openbao.ErrNamespaceNotFound) {
+			t.Errorf("mount table %q: found=%v err=%v", table, found, err)
+		}
+	}
+	_, found, err := ACLPolicyAdapter{}.Observe(t.Context(), c, newPolicy("reader", "", "x"))
+	if found || !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		t.Errorf("ACL policy: found=%v err=%v", found, err)
+	}
+}

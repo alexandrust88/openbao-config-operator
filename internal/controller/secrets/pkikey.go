@@ -184,7 +184,7 @@ func pkiReadyKey(ctx context.Context, r engine.Resolver, namespace, name string)
 	if err := r.Object(ctx, client.ObjectKey{Namespace: namespace, Name: name}, key); err != nil {
 		return nil, fmt.Errorf("PKIKey %s/%s: %w", namespace, name, err)
 	}
-	if key.Status.ID == "" || !pkiReady(key.Status.Conditions) {
+	if key.Status.ID == "" || !pkiReady(key) {
 		return nil, fmt.Errorf("PKIKey %s/%s is not Ready: %w", namespace, name, engine.ErrReferenceNotReady)
 	}
 	return key, nil

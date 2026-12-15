@@ -196,3 +196,28 @@ func TestLifecycleCleanupPreservesOtherFinalizers(t *testing.T) {
 		t.Fatal("cleanup repeated a remote deletion while another finalizer retained the CR")
 	}
 }
+
+func TestLifecycleDeleteRejectsMismatchedRecordedPath(t *testing.T) {
+	for _, path := range []string{"adminx/sys/policies/acl/p", "other/sys/policies/acl/p", "admin", "admin//sys/policies/acl/p"} {
+		t.Run(path, func(t *testing.T) {
+			obj := deletable(newResource(testName))
+			obj.Finalizers = []string{DefaultFinalizer}
+			obj.Status = commonv1alpha1.ResourceStatus{
+				Acquired: commonv1alpha1.AcquiredCreated, Namespace: litAdmin, Path: path,
+			}
+			h := newHarness(t, testAdapter{}, obj)
+			h.deleteResource()
+			if _, err := h.reconcile(); err == nil {
+				t.Fatal("inconsistent status allowed remote cleanup")
+			}
+			if got := h.store.deleteCount(); got != 0 {
+				t.Fatalf("issued %d remote deletes", got)
+			}
+			got := h.get()
+			assertCondition(t, got, commonv1alpha1.ConditionSynced, metav1.ConditionFalse, commonv1alpha1.ReasonCleanupBlocked)
+			if !slices.Contains(got.Finalizers, DefaultFinalizer) {
+				t.Fatal("cleanup released the finalizer")
+			}
+		})
+	}
+}

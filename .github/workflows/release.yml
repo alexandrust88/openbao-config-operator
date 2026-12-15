@@ -23,18 +23,38 @@ env:
   BUILDKIT_IMAGE: moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c
 
 jobs:
+  verify-tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: hack/release/verify-tag-test.sh
+      - name: Require an authorized signed release tag
+        if: github.event_name == 'push'
+        env:
+          RELEASE_SSH_PUBLIC_KEY: ${{ vars.RELEASE_SSH_PUBLIC_KEY }}
+        run: hack/release/verify-tag.sh "$GITHUB_REF_NAME" "$(git rev-parse "$GITHUB_SHA^{commit}")"
+
   ci:
+    needs: verify-tag
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
     permissions:
       contents: read
       id-token: write # ceiling for codecov-main in reusable CI, skipped on tags and dispatch
 
   e2e:
+    needs: verify-tag
     uses: ./.github/workflows/e2e.yml # zizmor: ignore[self-repository] actionlint rejects the $/ form
     permissions:
       contents: read
 
   secrets-check:
+    needs: verify-tag
     uses: ./.github/workflows/secret-scan.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
@@ -121,10 +141,46 @@ jobs:
             exit 1
           fi
 
-  # A manual run proves every step without publishing: OCI layout output, throwaway cosign key, local verification.
+  build-image:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        build: [primary, rebuild]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+      - name: Build without registry or signing permissions
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          BUILD: ${{ matrix.build }}
+        run: |
+          epoch=$(git log -1 --format=%ct)
+          created=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=false --sbom=false \
+            --build-arg VERSION="$TAG" --build-arg COMMIT="$GITHUB_SHA" --build-arg CREATED="$created" \
+            --build-arg SOURCE_DATE_EPOCH="$epoch" --output type=oci,dest=image.tar,rewrite-timestamp=true .
+          tar -xOf image.tar index.json | jq -er '.manifests | select(length == 1) | .[0].digest' > "$BUILD.digest"
+          if [ "$BUILD" = rebuild ]; then rm image.tar; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oci-${{ matrix.build }}
+          path: |
+            image.tar
+            ${{ matrix.build }}.digest
+          retention-days: 2
+          if-no-files-found: error
+
   dry-run:
     if: github.event_name == 'workflow_dispatch'
-    needs: version
+    needs: [version, build-image]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -138,10 +194,23 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - id: buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+          name: oci-primary
+          path: .tmp/builds
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oci-rebuild
+          path: .tmp/rebuild
+      - id: build
+        name: Require identical independent OCI builds
+        run: |
+          cd .tmp/builds
+          cmp primary.digest ../rebuild/rebuild.digest
+          digest=$(cat primary.digest)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          tar -xOf image.tar "blobs/sha256/${digest#sha256:}" | sha256sum | grep -q "^${digest#sha256:} "
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         with:
           cosign-release: v3.1.4
@@ -150,9 +219,13 @@ jobs:
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
           IMAGE: ${{ needs.version.outputs.image }}
           CHART: ${{ needs.version.outputs.chart }}
-          BUILDER: ${{ steps.buildx.outputs.name }}
-          REPRO_CHECK: "1"
+          REPRODUCED_DIGEST: ${{ steps.build.outputs.digest }}
+          RELEASE_BUILDER: ${{ env.BUILDKIT_IMAGE }}
+          IMAGE_OCI_TAR: ${{ github.workspace }}/.tmp/builds/image.tar
         run: make release-dry-run
+      - uses: ./.github/actions/release-quality # zizmor: ignore[self-repository]
+        with:
+          directory: .tmp/release-dryrun/dist
       - name: Summary
         run: cat .tmp/release-dryrun/release-notes.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -168,7 +241,7 @@ jobs:
 
   image:
     if: github.event_name == 'push'
-    needs: version
+    needs: [version, build-image]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: release
@@ -192,9 +265,23 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+          name: oci-primary
+          path: .tmp/builds
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oci-rebuild
+          path: .tmp/rebuild
+      - id: build
+        name: Require identical independent OCI builds
+        run: |
+          cd .tmp/builds
+          cmp primary.digest ../rebuild/rebuild.digest
+          digest=$(cat primary.digest)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          tar -xOf image.tar "blobs/sha256/${digest#sha256:}" | sha256sum | grep -q "^${digest#sha256:} "
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -205,29 +292,13 @@ jobs:
         run: |
           CRANE=bin/crane hack/release/check-absent.sh "$IMAGE:$TAG"
           CRANE=bin/crane hack/release/check-absent.sh "$IMAGE:$VERSION"
-      - id: source
-        name: Source date
-        run: |
-          epoch=$(git log -1 --format=%ct)
-          echo "epoch=$epoch" >> "$GITHUB_OUTPUT"
-          echo "created=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
-      # Pushed by digest only; the tags follow once the scan gate, signature and attestations are in place.
-      - id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - run: make oras
+      - name: Publish the verified layout by digest
         env:
-          SOURCE_DATE_EPOCH: ${{ steps.source.outputs.epoch }}
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true,rewrite-timestamp=true
-          build-args: |
-            VERSION=${{ env.TAG }}
-            COMMIT=${{ github.sha }}
-            CREATED=${{ steps.source.outputs.created }}
-            SOURCE_DATE_EPOCH=${{ steps.source.outputs.epoch }}
-          # Provenance and the SBOMs are attached below as signed attestations instead.
-          provenance: false
-          sbom: false
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          bin/oras cp --from-oci-layout ".tmp/builds/image.tar@$DIGEST" "$IMAGE"
+          test "$(bin/oras resolve "$IMAGE@$DIGEST")" = "$DIGEST"
       - id: platforms
         name: Resolve the platform digests
         env:
@@ -235,6 +306,7 @@ jobs:
         run: |
           platforms=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" |
             jq -c '[.manifests[] | select(.platform.os != "unknown") | {platform: "\(.platform.os)/\(.platform.architecture)", digest}]')
+          jq -e 'map(.platform) | sort == ["linux/amd64","linux/arm64"]' <<<"$platforms" >/dev/null
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
       - run: make syft grype yq kustomize
       - name: Build install.yaml and crds.yaml
@@ -248,10 +320,16 @@ jobs:
           jq -r '.[] | "\(.platform) \(.digest)"' <<<"$PLATFORMS" | while read -r platform digest; do
             arch=${platform#*/}
             bin/syft scan "registry:$IMAGE@$digest" --source-name "$IMAGE" --source-version "$TAG" --quiet \
-              --output "spdx-json=sbom-$arch.spdx.json" --output "cyclonedx-json=sbom-$arch.cdx.json"
+              --output "spdx-json=sbom-$arch.spdx.json" --output "cyclonedx-json=sbom-$arch.cdx.json" --output "syft-json=sbom-$arch.syft.json"
           done
       - name: Vulnerability gate
-        run: GRYPE=bin/grype YQ=bin/yq hack/release/scan.sh sbom-*.spdx.json
+        env:
+          PLATFORMS: ${{ steps.platforms.outputs.platforms }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          REPRODUCED_DIGEST=$(cat .tmp/rebuild/rebuild.digest) SYFT=bin/syft hack/release/build-inputs.sh . "$DIGEST"
+          PLATFORM_DIGESTS=$(jq -r '.[] | "\(.platform) \(.digest)"' <<<"$PLATFORMS") \
+            GRYPE=bin/grype YQ=bin/yq hack/release/scan.sh sbom-*.spdx.json
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         with:
           cosign-release: v3.1.4
@@ -272,6 +350,8 @@ jobs:
               cosign attest --yes --type spdxjson --predicate "sbom-$arch.spdx.json" "$subject"
               cosign attest --yes --type cyclonedx --predicate "sbom-$arch.cdx.json" "$subject"
             done
+            cosign attest --yes --type "https://github.com/$GITHUB_REPOSITORY/attestations/vulnerability/v1" \
+              --predicate "vulnerability-$arch.json" "$IMAGE@$digest"
             cosign attest --yes --type slsaprovenance1 --predicate provenance.json "$IMAGE@$digest"
           done
           if [ "$(jq '.statements | length' hack/release/vex.openvex.json)" -gt 0 ]; then
@@ -298,6 +378,9 @@ jobs:
           path: |
             sbom-*.json
             grype-db-status.json
+            source.*.json
+            vulnerability-*.json
+            build-inputs.json
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -307,8 +390,19 @@ jobs:
             dist/crds.yaml
           if-no-files-found: error
 
+  platform-provenance:
+    needs: image
+    uses: ./.github/workflows/platform-provenance.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+      packages: read # resolve the GHCR index by digest
+      id-token: write # keyless GitHub provenance signing
+      attestations: write # record each platform digest on GitHub
+    with:
+      index: ${{ needs.image.outputs.digest }}
+
   chart:
-    needs: [version, image]
+    needs: [version, image, platform-provenance]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -464,8 +558,8 @@ jobs:
           path: dist
       - name: Check the downloaded files
         run: |
-          expected=(install.yaml crds.yaml "openbao-config-operator-$VERSION.tgz" "openbao-config-operator-$VERSION.tgz.prov" chart.cdx.json chart.spdx.json grype-db-status.json)
-          mapfile -t -O "${#expected[@]}" expected < <(jq -r '.[].platform | sub(".*/"; "") | "sbom-\(.).spdx.json", "sbom-\(.).cdx.json"' <<<"$PLATFORMS")
+          expected=(install.yaml crds.yaml "openbao-config-operator-$VERSION.tgz" "openbao-config-operator-$VERSION.tgz.prov" chart.cdx.json chart.spdx.json grype-db-status.json source.spdx.json source.cdx.json build-inputs.json)
+          mapfile -t -O "${#expected[@]}" expected < <(jq -r '.[].platform | sub(".*/"; "") | "sbom-\(.).spdx.json", "sbom-\(.).cdx.json", "sbom-\(.).syft.json", "vulnerability-\(.).json"' <<<"$PLATFORMS")
           diff <(printf '%s\n' "${expected[@]}" | sort) <(cd dist && find . -mindepth 1 | sed 's|^\./||' | sort)
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -539,8 +633,8 @@ jobs:
           path: dist
       - name: Check the downloaded files
         run: |
-          expected=(install.yaml crds.yaml "openbao-config-operator-$VERSION.tgz" "openbao-config-operator-$VERSION.tgz.prov" chart.cdx.json chart.spdx.json grype-db-status.json ocm-component-descriptor.yaml)
-          mapfile -t -O "${#expected[@]}" expected < <(jq -r '.[].platform | sub(".*/"; "") | "sbom-\(.).spdx.json", "sbom-\(.).cdx.json"' <<<"$PLATFORMS")
+          expected=(install.yaml crds.yaml "openbao-config-operator-$VERSION.tgz" "openbao-config-operator-$VERSION.tgz.prov" chart.cdx.json chart.spdx.json grype-db-status.json source.spdx.json source.cdx.json build-inputs.json ocm-component-descriptor.yaml)
+          mapfile -t -O "${#expected[@]}" expected < <(jq -r '.[].platform | sub(".*/"; "") | "sbom-\(.).spdx.json", "sbom-\(.).cdx.json", "sbom-\(.).syft.json", "vulnerability-\(.).json"' <<<"$PLATFORMS")
           diff <(printf '%s\n' "${expected[@]}" | sort) <(cd dist && find . -mindepth 1 | sed 's|^\./||' | sort)
       # Built after the check above and before the checksums, so it is signed and covered by the provenance.
       - name: Examples bundle
@@ -575,9 +669,17 @@ jobs:
             notes
           if-no-files-found: error
 
+  slsa-watcher:
+    needs: assets
+    uses: ./.github/workflows/slsa-provenance.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+      actions: read # observe and hash the completed dist artifact
+      id-token: write # sign independent watcher provenance
+
   # pages.yml rebuilds the docs site and the Helm repository index after this workflow succeeds on a tag push.
   release:
-    needs: [version, assets]
+    needs: [version, assets, slsa-watcher]
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -613,3 +715,31 @@ jobs:
             --notes-file notes/release-notes.md --generate-notes "${flags[@]}" \
             dist/install.yaml dist/crds.yaml dist/*.tgz dist/*.tgz.prov dist/*.json dist/*.intoto.jsonl dist/ocm-component-descriptor.yaml \
             dist/examples-*.tar.gz dist/sha256sums.txt
+
+  mark-tagged:
+    name: Mark release pull request tagged
+    needs: [version, release]
+    continue-on-error: true
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # relabel the merged release pull request
+    steps:
+      - name: Mark the merged release pull request as tagged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          version=${TAG#v}
+          prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --label "autorelease: pending" --limit 50 \
+            --json number,title --jq ".[] | select(.title | endswith(\" release $version\")) | .number")
+          if [ -z "$prs" ]; then
+            echo "No merged release pull request for $version is pending"
+            exit 0
+          fi
+          for pr in $prs; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$pr/labels" -f "labels[]=autorelease: tagged" >/dev/null
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$pr/labels/autorelease:%20pending" >/dev/null
+            echo "Marked #$pr as tagged"
+          done

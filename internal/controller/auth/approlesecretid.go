@@ -389,13 +389,13 @@ func deliveredSecretIDAccessor(ctx context.Context, r engine.Resolver, s *authv1
 // lookupSecretID returns nil when the role, the accessor or an unexpired secret ID is missing. The role is read
 // first because a lookup under a missing role is a 500, not a 404.
 func lookupSecretID(ctx context.Context, c openbao.Client, rolePath, accessor string) (engine.Payload, error) {
-	if _, err := c.Read(ctx, rolePath); errors.Is(err, openbao.ErrNotFound) {
+	if _, err := c.Read(ctx, rolePath); openbao.IsPathNotFound(err) {
 		return nil, nil
 	} else if err != nil {
 		return nil, fmt.Errorf("read %s: %w", rolePath, err)
 	}
 	data, err := c.Write(ctx, rolePath+"/secret-id-accessor/lookup", engine.Payload{secretIDAccessorKey: accessor})
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -444,6 +444,9 @@ func destroyUndeliveredOverflow(ctx context.Context, c openbao.Client, rolePath 
 // unknown accessor is a 500.
 func destroySecretID(ctx context.Context, c openbao.Client, rolePath, accessor string) error {
 	data, err := lookupSecretID(ctx, c, rolePath, accessor)
+	if errors.Is(err, openbao.ErrNamespaceNotFound) {
+		return nil
+	}
 	if err != nil || data == nil {
 		return err
 	}

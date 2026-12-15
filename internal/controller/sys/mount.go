@@ -2,7 +2,6 @@ package sys
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -108,7 +107,7 @@ func mountPayload(typ string, f sysv1alpha1.MountFields) engine.Payload {
 // destructive kind only with the allow-destructive-delete annotation. The table read is shared through mountTables.
 func observeMount(ctx context.Context, c openbao.Client, table, path string) (engine.Payload, bool, error) {
 	mounts, err := mountTables.read(ctx, c, table)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

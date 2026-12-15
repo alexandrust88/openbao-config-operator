@@ -296,6 +296,16 @@ GitHub release, image tag or chart version, and stops when it cannot tell whethe
 pushes the image and the chart by digest and tags them only after the signatures and attestations
 are in place (the image also after a high and critical vulnerability gate).
 
+For releases after v1.0.0, the release workflow verifies an SSH-signed tag and runs two
+independent builds on fresh GitHub-hosted runners. The build jobs have read-only repository
+access. A separate job compares their OCI index digests before pushing the image. Both builds
+use the same source, Dockerfile and pinned builder, so the comparison catches nondeterminism
+but cannot detect an identical compromise in both builds.
+
+The [SLSA Build track](https://slsa.dev/spec/v1.2/build-track-basics) distinguishes provenance
+from build isolation. The repository has no independent assessment of the builder and does
+not claim complete dependency capture under the [draft specification](https://slsa.dev/spec/draft/).
+
 Provenance comes in two forms: GitHub artifact attestations (SLSA Build L2) and a cosign
 `slsaprovenance1` statement from the release job (no SLSA level). Nothing reaches SLSA Build L3.
 The cosign statement lists the source commit and the Dockerfile base images as
@@ -305,11 +315,29 @@ release tag, not only the base images.
 | Subject | Signed | Attestations |
 | --- | --- | --- |
 | image index | cosign | SPDX and CycloneDX SBOM per platform, provenance (cosign `slsaprovenance1` and GitHub), OpenVEX when the release publishes statements |
-| each platform image (amd64, arm64) | cosign | SPDX and CycloneDX SBOM, provenance (cosign `slsaprovenance1`) |
+| each platform image (amd64, arm64) | cosign | SPDX and CycloneDX SBOM, provenance and, after v1.0.0, GitHub platform provenance and a signed Grype scan summary |
 | chart (OCI) | cosign (Sigstore bundle and legacy `sha256-<digest>.sig`) and GPG (Helm provenance, `.tgz.prov` layer) | SPDX and CycloneDX SBOM (the chart and the image it pins), provenance (cosign `slsaprovenance1` and GitHub) |
 | chart release asset (`.tgz`) | GPG (`.tgz.prov` next to it) | covered by `sha256sums.txt` |
 | release assets | `sha256sums.txt.sigstore.json` | GitHub provenance for every file in `sha256sums.txt`, also attached as `openbao-config-operator.intoto.jsonl` |
 | OCM component descriptor ([below](#verify-and-transfer-the-ocm-component)) | cosign | provenance (cosign `slsaprovenance1`) |
+
+The release assets after v1.0.0 include Syft JSON for each image, source SPDX and
+CycloneDX inventories of the operator Go module, and `build-inputs.json`. This file records
+the source revision, pinned builder and base images, build input hashes and matching rebuild
+digest. The source inventories exclude the separate live test module. The build inputs
+describe selected dependencies rather than a complete inventory of the runner.
+
+Each `vulnerability-<architecture>.json` records the scanned digest, SPDX hash, scanner
+version, database date, policy hash, finding counts and ignored vulnerability IDs.
+A passing release scan describes the database available at build time. The
+[verification workflow](../../.github/workflows/verify-release.yml) checks published
+artifacts after release and rescans the latest patch of the two newest stable minor lines
+daily. Trivy and Grype check both platform inventories. SBOMQS reports quality scores without
+a minimum grade. The OpenVEX check parses the repository document with vexctl. An empty
+document supplies no exemptions.
+
+See [admission tests](release-admission.md) for Kyverno and Sigstore Policy Controller
+and [SBOM export](../maintainers/sbom-export.md) for optional Dependency-Track and GUAC ingestion.
 
 From a clone of the repository, `hack/release/verify-release.sh @TAG@` runs the checks below and
 ends with `release @TAG@ verified`. It needs cosign v3, crane, jq, yq, curl and Helm 4. Set

@@ -17,6 +17,11 @@ var ErrNotFound = errors.New("openbao: not found")
 // does not exist (yet). It also matches ErrNotFound.
 var ErrNamespaceNotFound = errors.New("openbao: namespace not found")
 
+// IsPathNotFound distinguishes an absent object from a missing parent namespace during reconciliation.
+func IsPathNotFound(err error) bool {
+	return errors.Is(err, ErrNotFound) && !errors.Is(err, ErrNamespaceNotFound)
+}
+
 // ErrPermissionDenied wraps a 403 for a token that is still valid: the policy denies the request, so logging in
 // again would not help.
 var ErrPermissionDenied = errors.New("openbao: permission denied")

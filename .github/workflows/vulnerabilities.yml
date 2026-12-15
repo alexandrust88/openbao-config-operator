@@ -57,7 +57,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      issues: read
+      issues: read # look up the hosted Renovate dependency dashboard
     steps:
       - name: Check for the hosted Renovate dashboard
         env:

@@ -110,12 +110,13 @@ sboms_spdx=()
 while read -r platform digest; do
   arch=${platform#*/}
   "$syft" scan "oci-dir:$out/oci" --platform "$platform" --source-name "$image" --source-version "$tag" --quiet \
-    --output "spdx-json=$out/dist/sbom-$arch.spdx.json" --output "cyclonedx-json=$out/dist/sbom-$arch.cdx.json"
+    --output "syft-json=$out/dist/sbom-$arch.syft.json" --output "spdx-json=$out/dist/sbom-$arch.spdx.json" --output "cyclonedx-json=$out/dist/sbom-$arch.cdx.json"
   sboms_spdx+=("$out/dist/sbom-$arch.spdx.json")
 done <<<"$platform_digests"
 
 echo "== vulnerability gate"
-"$repo_root/hack/release/scan.sh" "${sboms_spdx[@]}"
+REPRODUCED_DIGEST=${rebuilt:-${REPRODUCED_DIGEST:-}} "$repo_root/hack/release/build-inputs.sh" "$out/dist" "$index_digest"
+PLATFORM_DIGESTS="$platform_digests" "$repo_root/hack/release/scan.sh" "${sboms_spdx[@]}"
 
 echo "== provenance"
 "$repo_root/hack/release/provenance.sh" >"$out/provenance.json"
@@ -183,8 +184,8 @@ sign() {
 attest() {
   local name=$1 type=$2 predicate=$3 subject=$4
   COSIGN_PASSWORD="" "$cosign" attest-blob "${offline[@]}" --type "$type" --predicate "$predicate" \
-    --bundle "$out/sig/$name.$type.json" "$subject" >/dev/null 2>&1
-  checks+=("att|$type|$out/sig/$name.$type.json|$subject")
+    --bundle "$out/sig/$name.${type##*/}.json" "$subject" >/dev/null 2>&1
+  checks+=("att|$type|$out/sig/$name.${type##*/}.json|$subject")
 }
 
 index_blob=$(blob "$index_digest")
@@ -193,6 +194,7 @@ attest image-index slsaprovenance1 "$out/provenance.json" "$index_blob"
 while read -r platform digest; do
   arch=${platform#*/}
   sign "image-$arch" "$(blob "$digest")"
+  attest "scan-$arch" "https://github.com/${GITHUB_REPOSITORY:-alexandrust88/openbao-config-operator}/attestations/vulnerability/v1" "$out/dist/vulnerability-$arch.json" "$(blob "$digest")"
   attest "image-$arch" spdxjson "$out/dist/sbom-$arch.spdx.json" "$(blob "$digest")"
   attest "image-$arch" cyclonedx "$out/dist/sbom-$arch.cdx.json" "$(blob "$digest")"
   attest "image-$arch" slsaprovenance1 "$out/provenance.json" "$(blob "$digest")"

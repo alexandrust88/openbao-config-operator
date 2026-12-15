@@ -62,7 +62,7 @@ func (BaoWorkflowAdapter) Fields() engine.FieldSpec { return engine.FieldSpec{} 
 // reported as the spec text.
 func (a BaoWorkflowAdapter) Observe(ctx context.Context, c openbao.Client, w *sysv1alpha1.BaoWorkflow) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, a.Path(w))
-	if errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

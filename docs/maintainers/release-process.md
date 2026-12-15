@@ -80,13 +80,61 @@ Set these once when the repository is created:
 - Discussions on, with the categories Announcements, Q&A, Ideas and Show and tell.
 - Private vulnerability reporting on.
 
+## Release tag signing
+
+Choose one dedicated Ed25519 signing key. Keep the private key on the maintainer's machine.
+For a new key, use a passphrase when prompted. Skip generation if you already have a
+dedicated key. Run these commands from the repository checkout.
+
+```bash
+key="$HOME/.ssh/openbao-release"
+ssh-keygen -t ed25519 -f "$key" -C openbao-release
+ssh-keygen -lf "$key.pub"
+gh variable set RELEASE_SSH_PUBLIC_KEY --body "$(awk '{print $1, $2}' "$key.pub")"
+```
+
+Check the fingerprint before registering the public key. To rotate, repeat the setup with
+a new key path between releases. Changing the variable affects reruns of older tags.
+GitHub's Verified badge is optional. The workflow verifies the tag locally against the
+repository variable and fails closed if it is missing. This key is independent of the
+Helm signing key. Restrict changes to Actions variables to trusted administrators.
+
+## Platform provenance
+
+The [platform workflow](../../.github/workflows/platform-provenance.yml) runs separately
+from the build. It checks GitHub's attestation for the index against the release workflow,
+tag and commit. It resolves each Linux platform digest from the registry, signs a GitHub
+provenance attestation for that digest and verifies the returned bundle. Both platforms
+must pass before the chart can publish.
+
+The original [SLSA GitHub generator](https://github.com/slsa-framework/slsa-github-generator)
+is archived. The [watcher workflow](../../.github/workflows/slsa-provenance.yml) runs the
+checksum-pinned [SLSA attester](https://github.com/slsa-framework/attester) on a fresh runner
+without checking out repository code. It hashes the files in the completed `dist` artifact
+and signs provenance before GitHub publication. Download `slsa-watcher` from the release run
+while its Actions artifacts are retained. The immutable release separately carries GitHub
+provenance in `openbao-config-operator.intoto.jsonl`. Neither job establishes SLSA Build L3
+or draft L4 compliance.
+
+### Verify an immutable release with Conforma
+
+The independent release checks run [Conforma](https://conforma.dev/docs/cli/signing.html)
+against the digest in the verified chart SBOM. The verifier uses Conforma’s built-in
+signature checks and requires signed SPDX, CycloneDX and SLSA v1 predicates on the index
+and both platform images. The certificate must identify the release workflow and tag.
+To repeat this check for one release, run the following command from the checkout.
+
+```bash
+gh workflow run conforma.yml --ref main -f tag=v1.0.0
+```
+
 ## Before the first release
 
 Do both steps for the first release, 1.0.0, unless the image and chart packages are already public, and again when
 the repository moves to a new owner.
 
 1. **Rehearse in a fork.** Fork the repository into a throwaway account, enable Actions in the fork, run `hack/github/apply-settings.sh` against
-   it, push a throwaway tag such as `v0.0.1-rehearsal.1` and let the release workflow run to the end. Check the
+   it, configure its release signing public key, push a signed throwaway tag such as `v0.0.1-rehearsal.1` and let the release workflow run to the end. Check the
    release page and the packages, then run
    `REPOSITORY=<owner>/openbao-config-operator hack/release/verify-release.sh v0.0.1-rehearsal.1`. Delete the fork and
    its packages afterwards; nothing it published is used.
@@ -168,20 +216,30 @@ the tag. Steps 2 and 5 differ by path.
    nothing. Locally, `make release-dry-run` does the same.
 5. **Merge the pull request from step 2** (squash), and wait until the `ci` and `e2e` runs on its merge commit are
    green.
-6. **Tag the merge commit** with an annotated tag and push it:
+6. **Sign the merge commit's tag.** Complete [release tag signing](#release-tag-signing) first.
+   Fetch without tags and confirm that the commit printed below matches step 5.
 
    ```bash
-   git fetch origin
-   git switch --detach origin/main
-   git log -1 --format='%H %s'
-   git tag -a vX.Y.Z -m "vX.Y.Z"
-   git push origin vX.Y.Z
+   git fetch --no-tags origin main
+   git log -1 --format='%H %s' origin/main
    ```
 
-   The commit printed by `git log` must be the merge commit from step 5. Only the repository owner can push a
-   `v*` tag ([tag ruleset](github-settings.md#release-tags-tag-ruleset)). `git tag -s` signs the tag instead, which
-   is a convention: nothing checks the tag signature (see
-   [github-settings.md](github-settings.md#release-tags-signed-tag-ruleset-optional)).
+   Replace `vX.Y.Z` with the release version. Verify locally before pushing because
+   the [tag ruleset](github-settings.md#release-tags-tag-ruleset) blocks changes to existing tags.
+
+   ```bash
+   (
+     set -e
+     tag=vX.Y.Z
+     key="$HOME/.ssh/openbao-release"
+     commit=$(git rev-parse origin/main)
+     git -c gpg.format=ssh -c user.signingkey="$key" tag -s "$tag" -m "$tag" "$commit"
+     export RELEASE_SSH_PUBLIC_KEY
+     RELEASE_SSH_PUBLIC_KEY=$(gh variable get RELEASE_SSH_PUBLIC_KEY)
+     hack/release/verify-tag.sh "$tag" "$commit"
+     git push origin "refs/tags/$tag"
+   )
+   ```
 7. **Watch the release workflow and approve its jobs.** It runs CI and e2e on the tagged commit, checks the version,
    verifies ancestry on protected `main` or the matching protected `release-X.Y` branch, refuses to
    overwrite an existing release (and stops when it cannot tell), builds the multi-arch image, scans it, signs the
@@ -189,8 +247,8 @@ the tag. Steps 2 and 5 differ by path.
    SBOMs and the provenance ([forms and SLSA levels](../security/hardening.md#verify-the-release)), and creates
    the GitHub release with the generated notes. The `image`, `chart`, `ocm`, `assets` and `release` jobs each wait for an
    approval in the `release` environment; before the first
-   approval, check that the run's commit is the one from step 6. The tag push also runs `release-please` once more,
-   which marks the release pull request `autorelease: tagged` so the next release pull request can open; on the
+   approval, check that the run's commit is the one from step 6. After tag and version verification, the workflow
+   marks the release pull request `autorelease: tagged` so the next release pull request can open; on the
    manual path it finds no release pull request and stops.
 
    Releases run one at a time (concurrency group `release`). GitHub keeps only one waiting run per group, so a

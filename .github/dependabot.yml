@@ -45,6 +45,7 @@ updates:
     directories:
       - /
       - /.github/actions/setup-go
+      - /.github/actions/release-quality
     schedule:
       interval: weekly
     open-pull-requests-limit: 0

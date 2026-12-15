@@ -14,14 +14,13 @@ runs:
         path: |
           ~/go/pkg/mod
           ~/.cache/go-build
-        key: go-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('**/go.sum') }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('**/go.mod', '**/go.sum') }}
         restore-keys: |
-          go-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-
-          go-${{ runner.os }}-
+          go-${{ runner.os }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-
     - shell: bash
       run: mkdir -p bin
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: bin
-        key: tools-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('Makefile', 'go.mod', '.custom-gcl.yml') }}
-        restore-keys: tools-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-
+        # Executables are reusable only with matching build recipes and dependency pins.
+        key: tools-${{ runner.os }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('Makefile', 'go.mod', 'go.sum', '.custom-gcl.yml', '.github/actions/setup-go/action.yml') }}

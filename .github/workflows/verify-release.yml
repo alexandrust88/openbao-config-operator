@@ -1,0 +1,189 @@
+name: verify-release
+
+on:
+  # Use only the default branch's verifier. Never download a workflow_run artifact.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [release]
+    types: [completed]
+  schedule:
+    - cron: "48 4 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag, or leave empty for the latest patch of each supported minor
+        required: false
+        type: string
+      destination:
+        description: Optional SBOM export after verification (requires an explicit tag)
+        type: choice
+        options: [none, dependency-track, guac]
+        default: none
+
+permissions: {}
+
+jobs:
+  select:
+    if: >-
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tags: ${{ steps.select.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s hack/release -p test_verified_assets.py
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
+          DESTINATION: ${{ inputs.destination || 'none' }}
+        run: |
+          if [ -n "$TAG" ]; then
+            hack/release/check-version.sh "$TAG"
+            tags=$(jq -cn --arg tag "$TAG" '[$tag]')
+          else
+            [ "$DESTINATION" = none ] || { echo "::error::Specify one release tag for export."; exit 1; }
+            tags=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 \
+              --json tagName --jq '[.[].tagName]' | python3 hack/release/verified_assets.py --supported-tags)
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: select
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      attestations: read # verify GitHub release and build attestations
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJSON(needs.select.outputs.tags) }}
+    env:
+      TAG: ${{ matrix.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v3.1.4
+      - name: Install verification tools
+        run: make helm crane yq ocm grype
+      - id: verified
+        name: Verify the immutable release, OCI signatures, source revision and every downloaded payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SSH_PUBLIC_KEY: ${{ vars.RELEASE_SSH_PUBLIC_KEY }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+          ALLOW_ABSENT: "0"
+        run: |
+          export PATH="$PWD/bin:$PATH" ASSETS_DIR="$RUNNER_TEMP/published"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          [ -z "$TRIGGER_SHA" ] || [ "$sha" = "$TRIGGER_SHA" ]
+          if [ "$TAG" != v1.0.0 ]; then
+            hack/release/verify-tag.sh "$TAG" "$sha"
+          fi
+          gh release verify "$TAG"
+          gh release download "$TAG" --dir "$ASSETS_DIR"
+          command -v ocm
+          REPOSITORY="$GITHUB_REPOSITORY" SOURCE_SHA="$sha" hack/release/verify-release.sh "$TAG"
+      - uses: ./.github/actions/release-quality # zizmor: ignore[self-repository]
+        with:
+          directory: ${{ runner.temp }}/published
+      - name: Rescan both verified platform SBOMs against current advisories
+        if: "!cancelled() && steps.verified.outcome == 'success'"
+        run: |
+          export PATH="$PWD/bin:$PATH" ASSETS_DIR="$RUNNER_TEMP/published"
+          mkdir "$RUNNER_TEMP/rescan"
+          cp "$ASSETS_DIR"/sbom-{amd64,arm64}.spdx.json "$RUNNER_TEMP/rescan/"
+          status=0
+          for sbom in "$RUNNER_TEMP"/rescan/*.spdx.json; do
+            hack/release/scan.sh "$sbom" || status=1
+          done
+          exit "$status"
+
+  conforma:
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJSON(needs.select.outputs.tags) }}
+    uses: ./.github/workflows/conforma.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+      attestations: read # allow Conforma to authenticate the release asset
+    with:
+      tag: ${{ matrix.tag }}
+
+  report-failure:
+    needs: [select, verify, conforma]
+    if: failure() && github.event_name == 'schedule'
+    uses: ./.github/workflows/report-failure.yml # zizmor: ignore[self-repository]
+    permissions:
+      issues: write # open or update the scheduled failure issue
+
+  export:
+    needs: [verify, conforma]
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      inputs.tag != '' && (inputs.destination == 'dependency-track' || inputs.destination == 'guac')
+    environment: sbom-export
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: read # verify GitHub release and build attestations
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Authenticate immutable SBOM downloads again on the export runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESTINATION: ${{ inputs.destination }}
+        run: |
+          hack/release/check-version.sh "$TAG"
+          format=cdx
+          if [ "$DESTINATION" = guac ]; then format=spdx; fi
+          gh release download "$TAG" --pattern "*.$format.json" --dir "$RUNNER_TEMP/sboms"
+          for file in "$RUNNER_TEMP"/sboms/*."$format".json; do
+            gh release verify-asset "$TAG" "$file"
+          done
+      - name: Submit CycloneDX to Dependency-Track
+        if: inputs.destination == 'dependency-track'
+        env:
+          DTRACK_URL: ${{ vars.DTRACK_URL }}
+          DTRACK_API_KEY: ${{ secrets.DTRACK_API_KEY }}
+        run: hack/release/export-sboms.sh dependency-track
+      - name: Install verified GUAC client
+        if: inputs.destination == 'guac'
+        env:
+          # renovate: datasource=github-release-attachments depName=guacsec/guac
+          GUAC_VERSION: v1.1.0
+          GUAC_SHA256: fb929dfb5a96dc3e5d8c6af52806f565c465662e5de3af42926b886bac1675d2
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/guacsec/guac/releases/download/$GUAC_VERSION/guacone-linux-amd64" -o guacone
+          echo "$GUAC_SHA256  guacone" | sha256sum --check
+          chmod 700 guacone
+      - name: Ingest SPDX into GUAC
+        if: inputs.destination == 'guac'
+        env:
+          GUAC_GQL_URL: ${{ vars.GUAC_GQL_URL }}
+          GUAC_TOKEN: ${{ secrets.GUAC_TOKEN }}
+        run: hack/release/export-sboms.sh guac

@@ -13,6 +13,9 @@ grype=${GRYPE:-grype}
 yq=${YQ:-yq}
 
 today=$(date -u +%F)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+"$yq" -r '.ignore // [] | .[] | [.vulnerability // "", .reason // ""] | @tsv' "$config" > "$work/ignore"
 bad=0
 while IFS=$'\t' read -r vuln reason; do
   [ -n "$vuln" ] || continue
@@ -23,12 +26,30 @@ while IFS=$'\t' read -r vuln reason; do
     echo "scan: ignore for $vuln expired on ${BASH_REMATCH[1]}" >&2
     bad=1
   fi
-done < <("$yq" -r '.ignore // [] | .[] | [.vulnerability // "", .reason // ""] | @tsv' "$config")
+done < "$work/ignore"
 [ "$bad" -eq 0 ] || exit 1
 
 for sbom in "$@"; do
   echo "scan: $sbom"
-  "$grype" "sbom:$sbom" --config "$config" --fail-on high --output table
+  rc=0
+  "$grype" "sbom:$sbom" --config "$config" --fail-on high --output json > "$work/result" || rc=$?
+  jq -r '.matches[] | select(.vulnerability.severity == "Critical" or .vulnerability.severity == "High")
+    | [.vulnerability.id, .vulnerability.severity, .artifact.name, .artifact.version] | @tsv' "$work/result"
+  if [ "$rc" -ne 0 ]; then exit "$rc"; fi
+  if [ -n "${PLATFORM_DIGESTS:-}" ]; then
+    arch=$(basename "$sbom" .spdx.json)
+    arch=${arch#sbom-}
+    digest=$(awk -v platform="linux/$arch" '$1 == platform {print $2}' <<<"$PLATFORM_DIGESTS")
+    [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+    jq -e --arg digest "$digest" --arg sbom "$(shasum -a 256 "$sbom" | awk '{print $1}')" \
+      --arg policy "$(shasum -a 256 "$config" | awk '{print $1}')" '
+      select(.descriptor.version and .descriptor.db.status.built and (.matches | type == "array")) |
+      {imageDigest:$digest, sbomSHA256:$sbom, policySHA256:$policy, threshold:"high", result:"pass",
+       scanner:.descriptor.version, databaseBuilt:.descriptor.db.status.built,
+       counts:(.matches | group_by(.vulnerability.severity) | map({key:.[0].vulnerability.severity,value:length}) | from_entries),
+       ignored:[.ignoredMatches[]? | .vulnerability.id] | unique}
+      | select((.counts.High // 0) + (.counts.Critical // 0) == 0)' "$work/result" > "$(dirname "$sbom")/vulnerability-$arch.json"
+  fi
 done
 
 status=$(dirname "$1")/grype-db-status.json

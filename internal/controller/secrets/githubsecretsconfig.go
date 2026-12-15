@@ -2,7 +2,6 @@ package secrets
 
 import (
 	"context"
-	"errors"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -61,7 +60,7 @@ func (GitHubSecretsConfigAdapter) SecretRefs(c *secretsv1alpha1.GitHubSecretsCon
 // of a 404, so a config without a private key is reported as absent.
 func (a GitHubSecretsConfigAdapter) Observe(ctx context.Context, c openbao.Client, cfg *secretsv1alpha1.GitHubSecretsConfig) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, a.Path(cfg))
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

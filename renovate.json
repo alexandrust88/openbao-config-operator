@@ -222,7 +222,7 @@
       "customType": "regex",
       "description": "Release assets pinned by version and sha256 in workflow env (helm-unittest, pinact, poutine)",
       "managerFilePatterns": [
-        "/^\\.github/workflows/.+\\.ya?ml$/"
+        "/^\\.github/(?:workflows|actions)/.+\\.ya?ml$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+)\\n\\s+[A-Z_]+_VERSION: (?<currentValue>\\S+)\\n\\s+[A-Z_]+_SHA256: (?<currentDigest>[a-f0-9]{64})"

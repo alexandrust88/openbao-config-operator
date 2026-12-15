@@ -69,7 +69,7 @@ func (a SSHZeroAddressConfigAdapter) Observe(ctx context.Context, c openbao.Clie
 	currentGrant := obj.Status.Acquired != "" && obj.DeletionTimestamp.IsZero() && obj.Spec.ManagementPolicy != commonv1alpha1.ManagementPolicyObserve &&
 		obj.Status.GrantedGeneration != 0 && obj.Status.GrantedGeneration == obj.Generation
 	observed, err := c.Read(ctx, a.Path(obj))
-	if errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound) {
+	if openbao.IsPathNotFound(err) {
 		if currentGrant && obj.Spec.CreationPolicy != commonv1alpha1.CreationPolicyAdopt {
 			return nil, false, a.removedRolesError(obj, obj.Spec.Roles)
 		}

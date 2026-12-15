@@ -1,0 +1,61 @@
+name: conforma
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Immutable release tag to verify
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read # authenticate the release asset used to resolve the image
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Resolve the image from the immutable chart SBOM
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          gh release download "$TAG" --pattern chart.cdx.json
+          gh release verify-asset "$TAG" chart.cdx.json
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest=$(jq -er --arg image "$image" '[.components[] | select(.type == "container" and .name == $image)] |
+            select(length == 1) | .[0].version | select(test("^sha256:[a-f0-9]{64}$"))' chart.cdx.json)
+          echo "SUBJECT=$image@$digest" >> "$GITHUB_ENV"
+      - name: Install Conforma
+        env:
+          # renovate: datasource=github-release-attachments depName=conforma/cli
+          CONFORMA_VERSION: v0.10.87
+          CONFORMA_SHA256: 6a3886e7c17056f6a38f7df825346c63d8f533d08cff830fe6eade8a3c079f6d
+        run: |
+          curl -fsSL --retry 3 "https://github.com/conforma/cli/releases/download/$CONFORMA_VERSION/ec_linux_amd64" -o ec
+          echo "$CONFORMA_SHA256  ec" | sha256sum --check
+          chmod 700 ec
+      - name: Require signatures, provenance and both SBOM attestations for every image
+        run: |
+          ./ec validate image --image "$SUBJECT" --policy '{"sources":[]}' --strict \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com --output json=verification.json
+          jq -e --arg subject "$SUBJECT" '
+            .success == true and
+            ([.components[].containerImage] | unique | length == 3 and index($subject) != null) and
+            all(.components[];
+              .success == true and (.signatures | length > 0) and
+              ([.attestations[] | select(.signatures | length > 0) | .predicateType] |
+                contains(["https://slsa.dev/provenance/v1", "https://spdx.dev/Document", "https://cyclonedx.org/bom"])))
+          ' verification.json

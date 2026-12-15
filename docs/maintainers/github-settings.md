@@ -236,8 +236,10 @@ active. Bypass list: empty, because a bypass actor skips every rule of its rules
 |------|-------|
 | Require signed commits | on: the commit a `v*` tag points at must carry a signature GitHub verifies |
 
-The signature of the tag object itself (`git tag -s` in [release-process.md](release-process.md)) is not enforced:
-neither GitHub nor the release workflow checks it, so it is a convention, not a control.
+The release workflow separately requires an SSH signature on the annotated tag object.
+Configure the approved public key in the repository variable `RELEASE_SSH_PUBLIC_KEY`
+before pushing a tag. Follow [release tag signing](release-process.md#release-tag-signing)
+even when the optional signed-commit ruleset is disabled.
 
 ## Security
 
@@ -279,7 +281,6 @@ Allowed third-party actions (update when a workflow adds one):
 ```text
 crazy-max/ghaction-github-labeler@*
 codecov/codecov-action@*
-docker/build-push-action@*
 docker/login-action@*
 docker/setup-buildx-action@*
 googleapis/release-please-action@*

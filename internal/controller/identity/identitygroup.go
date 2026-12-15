@@ -2,7 +2,6 @@ package identity
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -66,7 +65,7 @@ func (IdentityGroupAdapter) Fields() engine.FieldSpec {
 func (a IdentityGroupAdapter) Observe(ctx context.Context, c openbao.Client, g *identityv1alpha1.IdentityGroup) (engine.Payload, bool, error) {
 	path := a.Path(g)
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

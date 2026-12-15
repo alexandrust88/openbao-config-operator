@@ -1064,7 +1064,14 @@ func (r *Reconciler[T]) deleteRemote(ctx context.Context, obj T) error {
 	if relative := strings.Join(recorded[len(baseSegments):], "/"); relative != "" {
 		bao = base.WithNamespace(relative)
 	}
-	path := strings.TrimPrefix(strings.TrimPrefix(status.Path, recordedNamespace), "/")
+	absolute := openbao.CanonicalPath(status.Path)
+	if err := openbao.ValidatePath(absolute); err != nil {
+		return fmt.Errorf("status.path: %w", err)
+	}
+	path, ok := strings.CutPrefix(absolute, joinPath(recordedNamespace, ""))
+	if !ok || path == "" {
+		return fmt.Errorf("status.path %q does not identify an object in status.openbaoNamespace %q", status.Path, recordedNamespace)
+	}
 	if _, ok := any(r.adapter).(Marker[T]); ok && !r.sharedPath() {
 		observed, found, err := r.observe(ctx, bao, obj, path)
 		switch {
@@ -1315,7 +1322,7 @@ func (r *Reconciler[T]) observe(ctx context.Context, bao openbao.Client, obj T, 
 		return observer.Observe(ctx, bao, obj)
 	}
 	observed, err := bao.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

@@ -187,6 +187,7 @@ nav:
       - Tenant quotas: operate/tenant-quotas.md
       - Backup and restore: operate/backup-restore.md
       - Hardening: security/hardening.md
+      - Release admission: security/release-admission.md
       - Load testing: operate/load-testing.md
   - Reference:
       - reference/index.md
@@ -234,6 +235,7 @@ nav:
               - ZITADEL: how-to/zitadel-lab.md
       - Maintainers:
           - Release process: maintainers/release-process.md
+          - SBOM export: maintainers/sbom-export.md
           - GitHub settings: maintainers/github-settings.md
           - CI security: security/ci-security.md
           - Search indexing: maintainers/search-indexing.md

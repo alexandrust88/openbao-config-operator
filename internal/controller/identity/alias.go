@@ -53,7 +53,7 @@ func readAlias(ctx context.Context, c openbao.Client, collection, id string) (en
 	}
 	path := collection + "/id/" + id
 	alias, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

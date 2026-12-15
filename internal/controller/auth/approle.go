@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -80,7 +79,7 @@ func (AppRoleAdapter) DriftTier() engine.Tier { return engine.TierAccessCritical
 func (AppRoleAdapter) Observe(ctx context.Context, c openbao.Client, a *authv1alpha1.AppRole) (engine.Payload, bool, error) {
 	path := appRolePath(a)
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

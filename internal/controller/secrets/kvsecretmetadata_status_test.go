@@ -89,3 +89,17 @@ func TestKVMetadataNamespaceFailurePreservesObservation(t *testing.T) {
 		t.Fatalf("missing namespace treated as missing metadata: found=%v err=%v", found, err)
 	}
 }
+
+func TestKVNamespaceFailureStopsWrites(t *testing.T) {
+	bao := &kvMetaBao{metaErr: errors.Join(openbao.ErrNotFound, openbao.ErrNamespaceNotFound)}
+	_, err := (KVSecretMetadataAdapter{}).Write(t.Context(), bao, &secretsv1alpha1.KVSecretMetadata{}, engine.Payload{}, false)
+	if !errors.Is(err, openbao.ErrNamespaceNotFound) || bao.wrote != nil {
+		t.Fatalf("metadata write after namespace loss: wrote=%t err=%v", bao.wrote != nil, err)
+	}
+	if _, _, err := kvMetadataCAS(t.Context(), bao, "kv", nil); !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		t.Errorf("mount config ignored namespace loss: %v", err)
+	}
+	if _, _, found, err := readKV(t.Context(), bao, "kv", "app", 2); found || !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		t.Errorf("data read returned found=%v err=%v", found, err)
+	}
+}

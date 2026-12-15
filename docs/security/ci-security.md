@@ -15,7 +15,7 @@ environments) are in [GitHub settings](../maintainers/github-settings.md).
 | `pull_request` | anyone with a fork; runs for outside contributors wait for a maintainer's approval | read-only token, no secrets |
 | `push` to `main` or `release-*`, `schedule`, `workflow_dispatch` | maintainers (merged pull requests) | per job, see below |
 | `push` of a `v*` tag | only the owner (tag ruleset, admin role bypass) | the publish jobs, which start only after a maintainer approves the `release` environment |
-| `workflow_run` (`pages.yml` only) | a successful tag-push run of `release` | runs the default branch, reads no artifact of the triggering run |
+| `workflow_run` (`pages.yml`, `verify-release.yml`) | a successful tag-push run of `release` | runs the default branch, reads no artifact of the triggering run |
 
 Rules every workflow follows:
 
@@ -32,14 +32,22 @@ Rules every workflow follows:
   helm-unittest, pinact and poutine in the workflow `env:`), or is built with `go install` at an exact version (the
   Go checksum database verifies it). The envtest control-plane binaries are fetched by `setup-envtest`, which checks
   them against its release index, and cosign by the SHA-pinned `sigstore/cosign-installer` action.
-- Cosign signing is keyless (OIDC to Sigstore), so the repository holds no cosign key. The workflows read three
-  secrets, each from an environment: the release-please GitHub App key (`RELEASE_APP_PRIVATE_KEY`, `release-please`
+- Cosign signing is keyless (OIDC to Sigstore), so the repository holds no cosign key. Release automation reads three environment
+  secrets, including the release-please GitHub App key (`RELEASE_APP_PRIVATE_KEY`, `release-please`
   environment), and the GPG chart signing key and its passphrase (`HELM_SIGNING_KEY`, `HELM_SIGNING_PASSPHRASE`,
   `release` environment), which only the step that packages the chart reads
   ([chart signing key](../maintainers/release-process.md#chart-signing-key)).
+- The optional [SBOM export](../maintainers/sbom-export.md) reads credentials only for the selected destination on protected `main`.
 - GitHub-hosted runners only. No AI agent runs in CI.
 
 ## Runner auditing and coverage uploads
+
+The shared Go setup scopes caches to a workflow, job, runner OS and architecture.
+The executable cache requires an exact match on the build recipes and dependency pins.
+Release image builds and provenance signers do not use that cache. Label previews have
+read-only access on pull requests. Only a protected main-branch run can update labels.
+Release Please uses a scoped GitHub App token and receives no separate repository token
+permissions.
 
 StepSecurity Harden-Runner runs first in the public repository’s lint, Go test, integration shard,
 kind e2e, crypto lab and Renovate validation jobs. Audit mode sends runner activity metadata,

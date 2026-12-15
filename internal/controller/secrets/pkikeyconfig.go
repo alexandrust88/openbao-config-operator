@@ -2,7 +2,6 @@ package secrets
 
 import (
 	"context"
-	"errors"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -72,7 +71,7 @@ func pkiKeyConfigObserved(config engine.Payload, key engine.Payload, keyFound bo
 func (PKIKeyConfigAdapter) Observe(ctx context.Context, c openbao.Client, k *secretsv1alpha1.PKIKeyConfig) (engine.Payload, bool, error) {
 	mount := pkiMount(k.Spec.MountPath)
 	data, err := c.Read(ctx, mount+"/config/keys")
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

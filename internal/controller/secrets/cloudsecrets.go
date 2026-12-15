@@ -2,7 +2,6 @@ package secrets
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/alexandrust88/openbao-config-operator/internal/engine"
@@ -12,7 +11,7 @@ import (
 // readCloud reads path and reports a 404 as absent.
 func readCloud(ctx context.Context, c openbao.Client, path string) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

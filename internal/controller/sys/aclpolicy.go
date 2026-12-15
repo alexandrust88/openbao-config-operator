@@ -3,7 +3,6 @@ package sys
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -88,7 +87,7 @@ func (ACLPolicyAdapter) Fields() engine.FieldSpec { return engine.FieldSpec{} }
 // reported as the rendered spec, so the engine does not rewrite it.
 func (a ACLPolicyAdapter) Observe(ctx context.Context, c openbao.Client, p *sysv1alpha1.ACLPolicy) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, a.Path(p))
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

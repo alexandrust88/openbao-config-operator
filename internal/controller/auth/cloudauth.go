@@ -20,7 +20,7 @@ var ErrAuthMountMissing = fmt.Errorf("auth method not enabled: %w", engine.ErrUn
 // missing mount or an unregistered plugin surfaces as a clear error instead of a failing create.
 func observeExternalAuth(ctx context.Context, c openbao.Client, path, mount, pluginType string) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, checkAuthMount(ctx, c, mount, pluginType)
 	}
 	if err != nil {
@@ -33,6 +33,9 @@ func observeExternalAuth(ctx context.Context, c openbao.Client, path, mount, plu
 // sys/auth skips the check; the write then reports the problem.
 func checkAuthMount(ctx context.Context, c openbao.Client, mount, pluginType string) error {
 	mounts, err := c.Read(ctx, "sys/auth")
+	if errors.Is(err, openbao.ErrNamespaceNotFound) {
+		return err
+	}
 	if err != nil {
 		return nil
 	}

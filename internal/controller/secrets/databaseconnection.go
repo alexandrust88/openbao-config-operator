@@ -96,7 +96,7 @@ func (DatabaseConnectionAdapter) FieldsFor(_ context.Context, _ engine.Resolver,
 func (a DatabaseConnectionAdapter) Observe(ctx context.Context, c openbao.Client, obj *secretsv1alpha1.DatabaseConnection) (engine.Payload, bool, error) {
 	path := a.Path(obj)
 	read, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

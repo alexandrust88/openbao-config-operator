@@ -108,7 +108,7 @@ func (KVSecretMetadataAdapter) Destructive() bool { return true }
 func (a KVSecretMetadataAdapter) Write(ctx context.Context, c openbao.Client, m *secretsv1alpha1.KVSecretMetadata, desired engine.Payload, _ bool) (engine.Payload, error) {
 	payload := maps.Clone(desired)
 	existing, err := c.Read(ctx, a.Path(m))
-	if err != nil && !errors.Is(err, openbao.ErrNotFound) {
+	if err != nil && !openbao.IsPathNotFound(err) {
 		return nil, err
 	}
 	if m.Spec.CustomMetadata == nil {
@@ -154,7 +154,7 @@ func kvMetadataCAS(ctx context.Context, c openbao.Client, mount string, existing
 		}
 	}
 	config, err := c.Read(ctx, mount+"/config")
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return version, false, nil
 	}
 	if err != nil {
@@ -194,7 +194,7 @@ func (KVSecretMetadataAdapter) MarkerOf(observed engine.Payload) (engine.Ownersh
 // Observe implements engine.Observer and clears public observations when metadata is absent.
 func (a KVSecretMetadataAdapter) Observe(ctx context.Context, c openbao.Client, m *secretsv1alpha1.KVSecretMetadata) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, a.Path(m))
-	if errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound) {
+	if openbao.IsPathNotFound(err) {
 		m.Status.DataVersion, m.Status.MetadataVersion, m.Status.RemoteCreatedTime = nil, nil, nil
 		return nil, false, nil
 	}

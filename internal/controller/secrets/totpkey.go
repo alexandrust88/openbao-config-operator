@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -127,7 +126,7 @@ func (TOTPKeyAdapter) Destructive() bool { return true }
 func (a TOTPKeyAdapter) Observe(ctx context.Context, c openbao.Client, k *secretsv1alpha1.TOTPKey) (engine.Payload, bool, error) {
 	path := a.Path(k)
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

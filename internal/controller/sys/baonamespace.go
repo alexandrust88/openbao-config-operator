@@ -61,7 +61,7 @@ func (BaoNamespaceAdapter) Fields() engine.FieldSpec { return engine.FieldSpec{}
 // Observe implements engine.Observer.
 func (a BaoNamespaceAdapter) Observe(ctx context.Context, c openbao.Client, n *sysv1alpha1.BaoNamespace) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, a.Path(n))
-	if errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound) {
+	if openbao.IsPathNotFound(err) {
 		n.Status.ID = ""
 		n.Status.NamespaceUUID, n.Status.RemotePath = "", ""
 		n.Status.Locked, n.Status.Tainted = nil, nil
