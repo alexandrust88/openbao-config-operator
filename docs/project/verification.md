@@ -10,6 +10,49 @@ and their results; a skipped test is not a pass.
 
 For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/crypto-lab.md).
 
+## When checks run
+
+| Event | Automatic checks |
+| --- | --- |
+| Push to a feature branch | Gitleaks audits the pushed commits, even without an open pull request. |
+| Pull request | Secret and dependency scanning, CodeQL, title validation and the checks selected below. The Pages and conformance jobs report whether they found work. |
+| Merge to `main` | Full core CI, kind e2e, conformance, CodeQL, OSV, secret scanning and release preparation. Workflow checks, chart compatibility and Pages builds depend on changed files. |
+| Nightly | Unit tests, namespaces, live kit, browser harness, kind e2e, integration with the race detector, full conformance, all 13 integration lab profiles, vulnerability checks and published release rescanning. |
+| Weekly | HSM and PKI profiles, GitOps, fuzzing, load, Helm lifecycle and workflow audits, secret history, admission and SBOM ingestion. Hosted OIDC runs only when enabled on protected `main`. |
+| Signed release tag | Tag verification, core tests, integration, kind e2e, generated files, API and docs examples, chart checks, OSV, Govulncheck and Gitleaks before publication. The release omits the separate namespace, live-kit and browser suites. |
+| Published release | Independent signature, provenance and SBOM checks, chart installation on kind, admission tests and Pages publication. Daily rescans do not create a cluster. |
+
+### Pull request selection
+
+The [selector](../../hack/ci/regression.py) compares the tested merge commit with the
+pull request base. It counts both paths of a rename and combines checks across files.
+Missing comparison data or an unrecognized path selects the full core suite.
+The selector never grants exceptions based on the author or pull request title.
+
+| Change | Selected work |
+| --- | --- |
+| Operator, API or shared build code | Full core regression. Conformance measures affected kinds. Individual labs also watch their own controllers and fixtures. |
+| Go modules or toolchain | Full core regression. An isolated Ginkgo or Gomega pin runs Go tests, lint, Govulncheck, Renovate validation and kind e2e. |
+| Database image | The affected lab, lint and manifest examples. A shared database helper selects every database profile. A change to the PostgreSQL fixture used by kind also selects e2e. |
+| Browser dependencies | The browser harness and affected identity profiles. Hosted provider credentials stay off PR runners. |
+| Helm chart | Chart validation, generation checks, compatibility, lifecycle and kind e2e. |
+| Docs | Pages build and example checks. Documentation scripts also receive shell lint. |
+| Workflow or dependency bot configuration | Workflow validation, dependency ownership and permission tests. CI routing changes run full core regression. |
+| Isolated Syft pin | Validate the source inventory in both SBOM formats. Helm or kubeconform pins instead select chart checks. |
+
+The integration and e2e results check that the execution job matched the selection.
+The [PR gates](../maintainers/github-settings.md#migrate-required-checks-in-stages)
+also reject missing jobs, unexpected skips and failed selectors.
+Review the job summary for the selected names. To reproduce the selector locally on a
+GitHub PR merge commit, set `BASE` to the verified base SHA and run the following.
+
+```bash
+GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/1/merge BASE="${BASE:?set the base SHA}" python3 hack/ci/regression.py
+python3 -B -m unittest discover -s hack/ci
+python3 -B hack/ci/lab-profiles-test.py
+python3 -B -m unittest discover -s hack/github
+```
+
 ## Canonical checks
 
 | Command | What it proves | Limits |
@@ -33,8 +76,8 @@ For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/cryp
 | `make test-samples` | Every generated sample in `examples-generated/` passes server-side validation, CEL included, against envtest with the real CRDs | No OpenBao; not run by a CI workflow, but `make test-docs` (CI job `docs-examples`) dry-runs the same samples |
 | `make helm-unittest` | The chart's unit tests in `charts/openbao-config-operator/tests` pass: CRDs, deployment, RBAC, plugin kinds and resources render as asserted | Rendering only; no install. CI installs the helm-unittest plugin before this step; locally install it yourself |
 | `make test-namespaces` | Every built-in kind through each connection mode (root, child through `spec.openbaoNamespace`, connection based in a child, AppRole login inside a child) against one `bao server -dev` per mode and the manager built from `./cmd`; logins pointed outside their namespace are refused without a write, and the audit log shows where each object was written | Dev mode only; skips locally without `bao` (fails in CI) |
-| `make test-conformance` | Checks built-in kinds for no writes after a further drift pass and tests eligible top-level optional fields by setting and removing them against `bao server -dev` and the manager built from `./cmd` | A pull request measures only the kinds it touches (`hack/ci/conformance-kinds.sh`); push to `main`, the weekly run and a manual run measure every kind. Kinds in `test/conformance/exceptions.yaml` are `n/a` for the named test. Rejected mutations and fields without usable values are reported separately; this is not independent readback of every spec leaf |
-| `make test-livekit` | The live kit in `examples/live` renders with kustomize, built-in examples contain counted spec fields or documented omissions, every rendered object passes server-side validation, and the root and child overlays reach `Ready` against `bao server -dev` | Logins are rewritten to AppRole; CRL URLs point at a controlled local HTTP fixture, and plugin checksums match locally built test binaries. Does not exercise Kubernetes auth; runs in pull request CI. Explicit prerequisite exceptions are not live passes |
+| `make test-conformance` | Checks built-in kinds for no writes after a further drift pass and tests eligible top-level optional fields by setting and removing them against `bao server -dev` and the manager built from `./cmd` | A pull request measures only the kinds it touches (`hack/ci/conformance-kinds.sh`); push to `main`, the nightly run and a manual run measure every kind. Kinds in `test/conformance/exceptions.yaml` are `n/a` for the named test. Rejected mutations and fields without usable values are reported separately; this is not independent readback of every spec leaf |
+| `make test-livekit` | The live kit in `examples/live` renders with kustomize, built-in examples contain counted spec fields or documented omissions, every rendered object passes server-side validation, and the root and child overlays reach `Ready` against `bao server -dev` | Logins are rewritten to AppRole; CRL URLs point at a controlled local HTTP fixture, and plugin checksums match locally built test binaries. Does not exercise Kubernetes auth; runs on selected pull requests. Explicit prerequisite exceptions are not live passes |
 | `make test-e2e` | In a disposable kind cluster, installs the Helm chart and a three-node self-initialising OpenBao Raft cluster with TLS and PVCs; exercises Kubernetes authentication, configuration writes, drift repair, source Secret rotation, steady state and deletion; verifies Orphan versus Delete in root and child namespaces, nested OpenBao namespace teardown, auth-mount removal and recovery, and Kubernetes namespace cleanup; checks TLS rejection, active-Service routing, OpenBao pod replacement with retained PVC/data, and manager leader failover | Needs Docker, kubectl and Helm on the `PATH`; the Makefile downloads kind. This command runs the focused Go suite, including the two-tenant isolation test; the CI workflow also runs `test/livekit/kind.sh` across connection modes and the quickstart, tutorial and uninstall scripts (`hack/docs/`). A compiled suite is not evidence of a successful cluster run |
 | `go test ./<package> -run '^$' -fuzz '^<FuzzTest>$' -fuzztime 1m` | The fuzz targets hold for generated input: OpenBao paths, login paths and namespaces (`internal/openbao`), JWT audience parsing (`internal/connection`), the ownership path, field comparison and write-only hashing (`internal/engine`), and import names (`internal/importer`) | Seed corpora run in `make test`; the weekly and on-demand fuzz workflow explores new inputs |
 
@@ -197,8 +240,8 @@ version floors, denied access and destructive-delete guards. It does not cover e
 providers or wait for scheduled automatic rotation. LDAP has
 `hack/lab/plugins/up.sh` and `test.sh`. Details: [Run the application labs](labs/application-labs.md).
 
-The `integration lab` workflow runs Keycloak, Authentik, ZITADEL, transit, ESO and the database profiles below on relevant pull
-requests and weekly; manual dispatch also runs PKI and LDAP. Each profile has its own kind cluster.
+The `integration lab` workflow selects affected profiles on pull requests. It runs all profiles
+nightly, including PKI and LDAP, with up to three disposable kind clusters at a time.
 Browser tests use the official, digest-pinned Playwright container and a localhost OIDC callback.
 They verify the provider login and OpenBao authorisation result; they do not exercise the entire
 OpenBao web UI.

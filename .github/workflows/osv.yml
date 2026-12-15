@@ -1,0 +1,33 @@
+name: osv
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions: {}
+
+concurrency:
+  group: osv-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # renovate: datasource=docker depName=ghcr.io/google/osv-scanner
+  OSV_SCANNER_IMAGE: ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
+
+jobs:
+  osv-scanner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Exit 1 is a finding, 127 is "no verdict" (osv.dev unreachable or the matcher failed); both fail the job.
+      - name: osv-scanner
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src "$OSV_SCANNER_IMAGE" \
+            scan source --recursive --format table .

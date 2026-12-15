@@ -5,28 +5,19 @@ on:
   pull_request:
     paths:
       - '.github/workflows/gitops.yml'
-      - '.github/actions/setup-go/**'
       - 'hack/lab/gitops/**'
-      - 'hack/lab/databases/**'
-      - 'hack/lab/database.py'
-      - 'hack/lab/test_databases.py'
+      - 'hack/lab/databases/common.py'
+      - 'hack/lab/databases/sql_common.py'
+      - 'hack/lab/databases/provider_utils.py'
+      - 'hack/lab/databases/postgresql.py'
+      - 'hack/lab/databases/postgresql.yaml'
       - 'gitops/**'
       - 'hack/lab/identity.py'
-      - 'hack/e2e/**'
-      - 'api/**'
-      - 'internal/**'
-      - 'cmd/**'
-      - 'config/**'
-      - 'charts/**'
+      - 'hack/e2e/tls.sh'
       - 'docs/how-to/argocd-lab.md'
       - 'docs/how-to/flux-lab.md'
       - 'docs/guides/argocd*'
       - 'docs/guides/flux.md'
-      - 'Makefile'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'go.mod'
-      - 'go.sum'
   schedule:
     - cron: '17 5 * * 3'
 
@@ -45,6 +36,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         provider: [argocd, flux]
     env:

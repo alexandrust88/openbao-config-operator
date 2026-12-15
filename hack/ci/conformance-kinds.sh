@@ -46,7 +46,7 @@ while IFS= read -r -d '' path || [ -n "$path" ]; do
   # git quotes unusual paths when not run with -z; a newline means the input was not NUL-separated.
   if [[ $path == \"* || $path == *$'\n'* ]]; then all "a changed path is quoted or not NUL-separated"; fi
   case $path in
-    go.mod | go.sum | Makefile | .github/workflows/conformance.yml | .github/actions/setup-go/* | hack/ci/conformance-kinds*.sh)
+    go.mod | go.sum | Makefile | .github/workflows/conformance.yml | hack/ci/conformance-kinds*.sh)
       all "build or kind selection changed" ;;
     docs/kinds.md)
       all "kind catalogue changed" ;;

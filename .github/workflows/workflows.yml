@@ -2,6 +2,8 @@ name: workflows
 
 on:
   pull_request:
+  schedule:
+    - cron: "36 3 * * 2"
   push:
     branches:
       - main
@@ -17,7 +19,18 @@ env:
   ZIZMOR_IMAGE: ghcr.io/zizmorcore/zizmor:1.32.0@sha256:3014cc8f68f663935f69b3c3e0e41f5ce102b268d97db13db0f62208747f860d
 
 jobs:
+  scope:
+    uses: ./.github/workflows/regression-scope.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+    with:
+      caller: workflows
+
   renovate-config:
+    needs: scope
+    if: >-
+      !cancelled() && (needs.scope.result != 'success' ||
+      contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'renovate-config'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -52,6 +65,10 @@ jobs:
               any(.packageFiles.regex[].deps[]; .depName == "ghcr.io/renovatebot/renovate"))'
 
   actionlint:
+    needs: scope
+    if: >-
+      !cancelled() && (needs.scope.result != 'success' ||
+      contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'actionlint'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -63,11 +80,17 @@ jobs:
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
           tools-only: "true"
+      - run: go test -mod=readonly ./test/dependencies -count=1
       - run: make actionlint
       - run: bin/actionlint
       - name: shellcheck
         run: shellcheck hack/chart/*.sh hack/release/*.sh hack/e2e/release-admission.sh hack/github/*.sh hack/docs/*.sh hack/ci/*.sh hack/e2e/postgres.sh test/livekit/kind.sh
 
+      - name: Validate Syft against the source inventory
+        if: contains(fromJSON(needs.scope.outputs.jobs), 'syft')
+        run: |
+          make syft
+          SYFT=bin/syft hack/release/build-inputs.sh "$RUNNER_TEMP" "sha256:$(printf '%064d' 0)"
       - name: Test release controls
         run: |
           hack/release/verify-tag-test.sh
@@ -76,6 +99,10 @@ jobs:
           YQ=bin/yq hack/release/test-scan.sh
 
   zizmor:
+    needs: scope
+    if: >-
+      !cancelled() && (needs.scope.result != 'success' ||
+      contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'zizmor'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -106,6 +133,10 @@ jobs:
   # Every uses: is a full SHA whose "# vX.Y.Z" comment resolves to that same commit upstream, which also rules out
   # impostor commits from forks, and whose release is at least min_age days old (.github/pinact.yaml).
   pinact:
+    needs: scope
+    if: >-
+      !cancelled() && (needs.scope.result != 'success' ||
+      contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'pinact'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -131,6 +162,10 @@ jobs:
           "$RUNNER_TEMP/pinact" run --check --verify-comment
 
   poutine:
+    needs: scope
+    if: >-
+      !cancelled() && (needs.scope.result != 'success' ||
+      contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'poutine'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -153,3 +188,20 @@ jobs:
       - name: poutine
         run: |
           "$RUNNER_TEMP/poutine" analyze_local . --disable-version-check --fail-on-violation --quiet
+
+  gate-workflows:
+    name: gate / workflows
+    if: always() && github.event_name == 'pull_request'
+    needs: [scope, actionlint, zizmor, pinact, poutine, renovate-config]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hack/github
+      - run: python3 hack/github/check_gate.py workflows
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}

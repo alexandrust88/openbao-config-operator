@@ -15,7 +15,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  e2e:
+  scope:
+    uses: ./.github/workflows/regression-scope.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+    with:
+      caller: e2e
+
+  kind-tests:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     permissions:
@@ -144,3 +153,18 @@ jobs:
         run: |
           make cleanup-test-e2e
           make cleanup-test-e2e KIND_CLUSTER=openbao-quickstart
+
+  e2e:
+    needs: [scope, kind-tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULT: ${{ needs.kind-tests.result }}
+          SELECTION: ${{ needs.scope.result }}
+          EXPECTED: ${{ contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'e2e') && 'success' || 'skipped' }}
+        run: |
+          test "$SELECTION" = success
+          test "$RESULT" = "$EXPECTED"

@@ -46,8 +46,16 @@ runs:
       with:
         path: ~/go/pkg/mod
         key: ${{ steps.modules.outputs.cache-primary-key }}
+    - name: Restore compiled Go packages for pull requests
+      if: github.event_name == 'pull_request' && inputs.tools-only != 'true' && inputs.modules-only != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/go-build
+        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ inputs.build-profile || github.job }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: |
+          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ inputs.build-profile || github.job }}-
     - name: Cache compiled Go packages
-      if: inputs.tools-only != 'true' && inputs.modules-only != 'true'
+      if: github.event_name != 'pull_request' && inputs.tools-only != 'true' && inputs.modules-only != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/go-build

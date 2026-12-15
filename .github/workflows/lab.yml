@@ -25,26 +25,33 @@ on:
   pull_request:
     paths:
       - '.github/workflows/lab.yml'
-      - '.github/actions/setup-go/**'
+      - 'hack/ci/lab-profiles*.py'
       - '.github/actions/browser-deps/**'
       - 'hack/lab/**'
+      - '!hack/lab/hsm/**'
+      - '!hack/lab/nethsm/**'
+      - '!hack/lab/gitops/**'
+      - '!hack/lab/saas/**'
+      - 'hack/lab/saas/operator_lab.py'
+      - 'hack/lab/saas/jwt_*.py'
+      - 'hack/lab/saas/browser.mjs'
       - 'examples/apps/transit/**'
-      - 'examples/recipes/**'
-      - 'gitops/databases/**'
-      - 'hack/e2e/**'
-      - 'test/e2e/testdata/**'
-      - 'api/**'
-      - 'internal/**'
-      - 'cmd/**'
-      - 'config/**'
-      - 'charts/**'
-      - 'Makefile'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'go.mod'
-      - 'go.sum'
+      - 'examples/recipes/generated-credentials/**'
+      - 'gitops/databases/chart/**'
+      - 'api/identity/**'
+      - 'internal/controller/identity/**'
+      - 'api/auth/*/jwt*.go'
+      - 'internal/controller/auth/jwt*.go'
+      - 'api/**/ldap*.go'
+      - 'internal/controller/**/ldap*.go'
+      - 'api/secrets/*/database*.go'
+      - 'internal/controller/secrets/database*.go'
+      - 'api/secrets/*/pki*.go'
+      - 'internal/controller/secrets/pki*.go'
+      - 'api/secrets/*/transit*.go'
+      - 'internal/controller/secrets/transit*.go'
   schedule:
-    - cron: '43 4 * * 2'
+    - cron: '43 4 * * *'
 
 permissions: {}
 
@@ -53,7 +60,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  select:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      profiles: ${{ steps.matrix.outputs.profiles }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: python3 -B hack/ci/lab-profiles-test.py
+      - id: matrix
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: python3 hack/ci/lab-profiles.py "$GITHUB_EVENT_NAME" "$PROFILE" >> "$GITHUB_OUTPUT"
+
   lab:
+    needs: select
+    if: needs.select.outputs.profiles != '[]'
     name: lab / ${{ matrix.profile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -61,8 +88,9 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.profile != 'all' && format('["{0}"]', inputs.profile) || github.event_name == 'workflow_dispatch' && '["identity", "authentik", "zitadel", "transit", "eso", "pki", "ldap", "db-postgresql", "db-mysql", "db-mariadb", "db-cassandra", "db-influxdb", "db-valkey"]' || '["identity", "authentik", "zitadel", "transit", "eso", "db-postgresql", "db-mysql", "db-mariadb", "db-cassandra", "db-influxdb", "db-valkey"]') }}
+        profile: ${{ fromJSON(needs.select.outputs.profiles) }}
     env:
       LAB_CONTEXT: kind-openbao-config-operator-lab
       PROFILE: ${{ matrix.profile }}
@@ -74,6 +102,9 @@ jobs:
         with:
           build-profile: manager
           tool-set: kind-helm
+      - name: Validate PKI harness
+        if: matrix.profile == 'pki'
+        run: python3 -B -m unittest discover -s hack/lab/pki -p 'test_*.py'
       - name: Install lab tools
         run: |
           make kind helm

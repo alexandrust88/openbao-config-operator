@@ -56,7 +56,8 @@ Pull requests cannot select an export destination or access the export environme
 The shared Go setup caches modules by operating system, architecture, Go version and
 the root module files. Jobs run `go mod download` and `go mod verify` and reject
 changes to `go.mod` or `go.sum` before saving the cache. Compiler output is separate
-for race tests, integration tests and manager builds. CodeQL restores modules only
+for race tests, integration tests and manager builds. Pull requests restore compiled
+packages without uploading a separate build cache for every PR. CodeQL restores modules only
 so that it observes compilation. The executable cache requires an exact match on
 the tool set, Go version and build recipes.
 Release image builds and provenance signers do not use that cache. Label previews have
@@ -87,7 +88,7 @@ target is informational. It measures Go statements separately from CRD field and
 | `poutine` (`workflows.yml`) | untrusted checkout plus execution, injection, known-vulnerable actions, self-hosted runners on pull requests | yes |
 | `analyze (go)`, `analyze (actions)` (`codeql.yml`) | CodeQL for the Go code and for the workflows | yes, high alerts |
 | `gitleaks` (`secret-scan.yml`) | PR commits under the base branch policy, branch pushes, release history and a daily history scan | yes |
-| `osv-scanner` (`vulnerabilities.yml`), `govulncheck` (`ci.yml`) | known vulnerabilities in dependencies | yes |
+| `osv-scanner` (`osv.yml`), `govulncheck` (`ci.yml`) | known vulnerabilities in dependencies | yes |
 | `dependency-review` (`dependency-review.yml`) | new dependencies with high-severity advisories or a denied licence | yes |
 | `scorecard` (`scorecard.yml`) | OpenSSF Scorecard of the repository settings and workflows | no, reported to code scanning |
 

@@ -43,11 +43,11 @@ jobs:
       - id: changes
         name: Check for docs changes
         env:
-          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           build=true
-          if { [ "$EVENT_NAME" = pull_request ] || [ "$EVENT_NAME" = push ]; } && git rev-parse -q --verify HEAD^1 >/dev/null; then
-            changed=$(git diff --name-only HEAD^1 HEAD)
+          if [[ -n "$BASE" && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]]; then
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
             grep -qE '^(\.github/artifacthub-repo\.yml|\.github/pgp-public-key\.asc|\.github/workflows/pages\.yml|README\.md|charts/openbao-config-operator/values|config/crd/bases/|docs/|examples/|examples-generated/|hack/docs/|hack/release/check-version\.sh|mkdocs\.yml)' <<<"$changed" ||
               build=false
           fi

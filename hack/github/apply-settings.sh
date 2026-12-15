@@ -4,12 +4,13 @@
 # A private repository on the free plan has no rulesets, environment protection rules, code scanning, secret
 # scanning or Pages: the script skips each with a warning and applies the rest; run it again once the repository is
 # public (or on GitHub Pro) to apply them.
-# Usage: hack/github/apply-settings.sh <owner/repo>
+# Usage: hack/github/apply-settings.sh <owner/repo> | --print-checks
 # Env:   RELEASE_REVIEWER (default the repository owner), REQUIRE_SIGNED_COMMITS (default false),
+#        CHECK_MODE (legacy, both or gates; defaults to legacy),
 #        SOLO_MAINTAINER (default true; set false once MAINTAINERS.md lists a second maintainer)
 set -euo pipefail
 
-[ $# -eq 1 ] || { echo "usage: $0 <owner/repo>" >&2; exit 2; }
+[ $# -eq 1 ] || { echo "usage: $0 <owner/repo> | --print-checks" >&2; exit 2; }
 repo=$1
 owner=${repo%%/*}
 reviewer=${RELEASE_REVIEWER:-$owner}
@@ -24,17 +25,29 @@ actions_app_id=15368
 admin_role_id=5
 
 required_checks=(
-  lint test integration namespaces livekit verify-generated api-coverage govulncheck manifests docs-examples
-  e2e
-  conformance
+  e2e conformance
   "analyze (go)" "analyze (actions)"
-  dependency-review
-  gitleaks
-  osv-scanner
-  actionlint zizmor pinact poutine renovate-config
-  "Conventional commit title"
-  pages
+  dependency-review gitleaks osv-scanner
+  "Conventional commit title" pages
 )
+individual=(
+  lint test integration namespaces livekit verify-generated api-coverage govulncheck manifests docs-examples
+  actionlint zizmor pinact poutine renovate-config
+)
+gates=(
+  "gate / policy" "gate / quality" "gate / tests" "gate / regression"
+  "gate / helm" "gate / docs" "gate / security" "gate / workflows"
+)
+case ${CHECK_MODE:-legacy} in
+  legacy) required_checks+=("${individual[@]}") ;;
+  both) required_checks+=("${individual[@]}" "${gates[@]}") ;;
+  gates) required_checks+=("${gates[@]}") ;;
+  *) echo "CHECK_MODE must be legacy, both or gates" >&2; exit 2 ;;
+esac
+if [ "$repo" = --print-checks ]; then
+  printf '%s\n' "${required_checks[@]}"
+  exit 0
+fi
 
 allowed_actions=(
   "crazy-max/ghaction-github-labeler@*"

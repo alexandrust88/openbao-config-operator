@@ -87,6 +87,7 @@ expect "conformance exceptions" '^mode=all conf_kinds=$' test/conformance/except
 expect "fixture of a kind" '^mode=kinds conf_kinds=\(\?i\)\^\(baoendpoint\)\$$' test/conformance/fixtures/core/baoendpoint.yaml
 expect "fixture of no kind" '^mode=all conf_kinds=$' test/conformance/fixtures/sys/removed.yaml
 expect "go.sum" '^mode=all conf_kinds=$' go.sum
+expect "action pin" '^mode=none conf_kinds=$' .github/actions/setup-go/action.yml
 expect "workflow" '^mode=all conf_kinds=$' .github/workflows/conformance.yml
 expect "selection script" '^mode=all conf_kinds=$' hack/ci/conformance-kinds.sh
 

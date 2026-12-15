@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/dependency-track.yml
-      - .github/workflows/verify-release.yml
+      - hack/release/check-version.sh
       - hack/release/dependency-track-lab.*
       - hack/release/export-sboms.sh
       - hack/release/chart-sbom.sh

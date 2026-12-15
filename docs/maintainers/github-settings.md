@@ -189,7 +189,9 @@ list: empty.
 | Require code scanning results | CodeQL: security alerts "High or higher", alerts "Errors" |
 | Require signed commits | optional (`REQUIRE_SIGNED_COMMITS=true` in the script). Squash merges made in the GitHub UI are signed by GitHub, so this only constrains direct pushes to release branches |
 
-Required status checks (the job names, or the job `name:` where one is set):
+The settings script defines the following individual checks. The live ruleset can differ.
+On 15 December 2026 the `main` ruleset required 22 of these checks, excluding
+`docs-examples` and `renovate-config`. Compare the live list before applying settings.
 
 | Workflow | Check |
 |----------|-------|
@@ -199,7 +201,7 @@ Required status checks (the job names, or the job `name:` where one is set):
 | `codeql.yml` | `analyze (go)`, `analyze (actions)` |
 | `dependency-review.yml` | `dependency-review` |
 | `secret-scan.yml` | `gitleaks` |
-| `vulnerabilities.yml` | `osv-scanner` |
+| `osv.yml` | `osv-scanner` |
 | `workflows.yml` | `actionlint`, `zizmor`, `pinact`, `poutine`, `renovate-config` |
 | `pr-title.yml` | `Conventional commit title` |
 | `pages.yml` | `pages` (runs on every pull request and builds the site only when a docs path changed) |
@@ -209,6 +211,52 @@ The required `manifests` job runs Helm unit tests, KubeLinter, Trivy and the
 Keep `labels` and the path-filtered `helm.yml` jobs out of the required list.
 Checkov and the kind install, upgrade, rollback and uninstall tests run on chart-related
 changes. A required workflow skipped by a path filter can block unrelated merges.
+
+### Migrate required checks in stages
+
+The settings script defaults to `CHECK_MODE=legacy`, the 24 individual checks listed
+above. The proposed migration replaces 15 of those checks with eight gates. The other
+nine remain required in every mode. They are `e2e`, `conformance`, both CodeQL analyses,
+`dependency-review`, `gitleaks`, `osv-scanner`, `Conventional commit title` and `pages`.
+The separate code scanning rule stays active.
+
+| Gate | Jobs it checks |
+| --- | --- |
+| `gate / policy` | CI scope selection and its tests |
+| `gate / quality` | `lint`, `verify-generated`, `api-coverage` |
+| `gate / tests` | `test`, `integration` |
+| `gate / regression` | `namespaces`, `livekit` |
+| `gate / helm` | `manifests` |
+| `gate / docs` | `docs-examples` |
+| `gate / security` | `govulncheck` |
+| `gate / workflows` | `actionlint`, `zizmor`, `pinact`, `poutine`, `renovate-config` |
+
+Each gate checks the results of its own workflow dependencies. Scope selection must
+succeed. A selected job must succeed, and the integration aggregate must always succeed.
+An unselected job can be skipped. Missing dependencies, failures and cancellations
+fail the gate.
+
+Preview each list offline. This command makes no API calls.
+
+```bash
+for mode in legacy both gates; do
+  echo "$mode"
+  CHECK_MODE=$mode hack/github/apply-settings.sh --print-checks
+done
+```
+
+1. Merge the workflows under the current rules. On new pull requests for docs, Go,
+   charts and workflows, verify all eight gate names and the jobs selected for each change.
+   Confirm that a failing selected job fails its gate. Update open branches that predate
+   the gates before requiring them.
+2. Compare the preview with the live ruleset. Preserve any extra protections before
+   proceeding. The settings script replaces the ruleset and reapplies repository settings.
+   Keep the same maintainer, reviewer and signature options throughout.
+3. Run the settings script with `CHECK_MODE=both` and the repository argument to require
+   both sets of checks. Test the same changes under this ruleset before switching.
+4. Only after validation, run it with `CHECK_MODE=gates` to require the eight gates
+   alongside the nine independent checks. Keep this option on future settings runs.
+   Reapply `CHECK_MODE=legacy` to restore the individual checks.
 
 ### `release-branches` (branch ruleset)
 
@@ -313,7 +361,7 @@ The workflows also run while the repository is private on a free plan. The featu
 | Workflow | Skipped while private | Still runs |
 |----------|-----------------------|------------|
 | `codeql.yml` | the CodeQL analysis and upload; `analyze (go)` and `analyze (actions)` pass without analysing | |
-| `dependency-review.yml` | the whole job; the `dependency-review` check passes as skipped | `osv-scanner` (`vulnerabilities.yml`) covers known vulnerabilities |
+| `dependency-review.yml` | the whole job; the `dependency-review` check passes as skipped | `osv-scanner` (`osv.yml`) covers known vulnerabilities |
 | `workflows.yml` | the zizmor SARIF report and its upload | the zizmor gate (`--min-severity=medium`), `actionlint`, `pinact`, `poutine` |
 | `scorecard.yml` | the Scorecard run, its publication and upload | |
 | `pages.yml` | `configure-pages`, the Pages artifact and the `deploy` job | the docs and Helm index build, so the `pages` check still fails on a broken site |

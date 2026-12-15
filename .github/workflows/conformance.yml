@@ -8,7 +8,7 @@ on:
     branches:
       - main
   schedule:
-    - cron: "17 2 * * 6"
+    - cron: "17 2 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -34,11 +34,11 @@ jobs:
         name: Select the kinds to measure
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/conformance"
           selection="$RUNNER_TEMP/conformance/selection.txt"
-          if [ "$EVENT_NAME" = pull_request ] && git rev-parse -q --verify HEAD^1 >/dev/null; then
-            git -c core.quotePath=false diff -z --name-only HEAD^1 HEAD >"$RUNNER_TEMP/conformance/changed-files.z"
+          if [ "$EVENT_NAME" = pull_request ] && python3 -B hack/ci/regression.py --paths >"$RUNNER_TEMP/conformance/changed-files.z"; then
             tr '\0' '\n' <"$RUNNER_TEMP/conformance/changed-files.z" >"$RUNNER_TEMP/conformance/changed-files.txt"
             hack/ci/conformance-kinds.sh <"$RUNNER_TEMP/conformance/changed-files.z" >"$selection"
           else
@@ -59,7 +59,7 @@ jobs:
           build-profile: envtest
           tool-set: bao-envtest
       - if: steps.select.outputs.mode != 'none'
-        run: make bao setup-envtest
+        run: make bao
       - name: Run the conformance matrix
         if: steps.select.outputs.mode != 'none'
         env:
@@ -109,7 +109,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
-          build-profile: envtest
+          build-profile: race
           tool-set: bao-envtest
       - run: make bao
       - run: docker pull "$POSTGRES_IMAGE"
