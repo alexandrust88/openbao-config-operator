@@ -406,13 +406,13 @@ GRYPE_SHA256_linux_arm64 ?= 819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826e
 # renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
 GRYPE_SHA256_darwin_arm64 ?= 8bbb3c01695d1e954875cf9f7403c5d3cdb652caf763867955fad520e3cd6c00
 # renovate: datasource=github-releases depName=oras-project/oras
-ORAS_VERSION ?= v1.3.6
-# renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.3.6
-ORAS_SHA256_linux_amd64 ?= 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
-# renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.3.6
-ORAS_SHA256_linux_arm64 ?= b84269e78dfc2d5329a4aab373da3200de95e6c138338cf6c66c10c0a3f248c1
-# renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.3.6
-ORAS_SHA256_darwin_arm64 ?= e2b25a53234e2471c5fc81936f957fa612065ab559c21834c02d8bfbc2f62b30
+ORAS_VERSION ?= v1.4.0
+# renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.4.0
+ORAS_SHA256_linux_amd64 ?= d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
+# renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.4.0
+ORAS_SHA256_linux_arm64 ?= 0791fc200831563e498638d30e8ee8aac20ad1da2610760120fe3f770e12a8a4
+# renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.4.0
+ORAS_SHA256_darwin_arm64 ?= 0a7f499bb28793a97bd0939de8654607e753ff6082fd72697a700868b9cdab53
 # renovate: datasource=github-releases depName=rhysd/actionlint
 ACTIONLINT_VERSION ?= v1.7.12
 # renovate: datasource=github-release-attachments depName=rhysd/actionlint version=v1.7.12
