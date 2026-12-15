@@ -44,7 +44,8 @@ jobs:
       github.event_name == 'pull_request' ||
       (github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name != 'workflow_run' ||
-       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')))
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository)))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -87,7 +88,7 @@ jobs:
   verify:
     needs: select
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
       attestations: read # verify GitHub release and build attestations
@@ -144,6 +145,14 @@ jobs:
             hack/release/scan.sh "$sbom" || status=1
           done
           exit "$status"
+      - name: Install the signed release chart and verify the running manager on kind
+        if: >-
+          !cancelled() && steps.verified.outcome == 'success' &&
+          (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
+        timeout-minutes: 12
+        run: |
+          make kind
+          hack/release/smoke-chart.sh "$TAG" "$RUNNER_TEMP/published"
 
   conforma:
     needs: select

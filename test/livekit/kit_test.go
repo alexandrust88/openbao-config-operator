@@ -106,13 +106,19 @@ func decodeFile(t testing.TB, path string) []*unstructured.Unstructured {
 // overlays returns the overlay directories below examples/live/overlays (<mode>/<variant>), relative to the kit.
 func overlays(t testing.TB, kit string) []string {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(kit, "overlays", "*", "*", "kustomization.yaml"))
+	matches, err := filepath.Glob(filepath.Join(kit, "overlays", "*", "*"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := make([]string, 0, len(matches))
-	for _, m := range matches {
-		rel, _ := filepath.Rel(kit, filepath.Dir(m))
+	for _, dir := range matches {
+		if _, err := os.Stat(filepath.Join(dir, "kustomization.yaml")); err != nil {
+			t.Fatal(err)
+		}
+		rel, err := filepath.Rel(kit, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
 		out = append(out, rel)
 	}
 	sort.Strings(out)

@@ -25,6 +25,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         provider: [okta, auth0]
     env:
@@ -35,6 +36,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: manager
+          tool-set: kind-helm
       - name: Install lab tools
         timeout-minutes: 6
         run: |

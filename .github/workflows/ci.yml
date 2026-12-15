@@ -15,7 +15,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    uses: ./.github/workflows/regression-scope.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+    with:
+      caller: ci
+
   lint:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'lint')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -62,6 +71,8 @@ jobs:
           go vet ./...
 
   test:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'test')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -153,6 +164,8 @@ jobs:
   # Pair shorter groups to reduce duplicate envtest setup and compilation on busy runners.
   # The last shard skips the other groups so new top-level tests always run.
   integration-shard:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'integration-shard')
     name: integration (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -163,6 +176,7 @@ jobs:
       POSTGRES_IMAGE: postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include:
           - shard: sys-pki
@@ -197,7 +211,7 @@ jobs:
 
   # The required check: one stable name however the shards change.
   integration:
-    needs: integration-shard
+    needs: [scope, integration-shard]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -205,9 +219,15 @@ jobs:
     steps:
       - env:
           RESULT: ${{ needs.integration-shard.result }}
-        run: test "$RESULT" = success
+          SELECTION: ${{ needs.scope.result }}
+          EXPECTED: ${{ contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'integration-shard') && 'success' || 'skipped' }}
+        run: |
+          test "$SELECTION" = success
+          test "$RESULT" = "$EXPECTED"
 
   namespaces:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'namespaces')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -224,6 +244,8 @@ jobs:
       - run: make test-namespaces
 
   livekit:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'livekit')
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     permissions:
@@ -233,9 +255,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: envtest
+          tool-set: bao-envtest-kustomize
       - name: Install htpasswd for the bcrypt input Secret
         run: command -v htpasswd || { sudo apt-get update && sudo apt-get install -y --no-install-recommends apache2-utils; }
-      - run: make live-render
       - run: make bao
       - name: Run the live kit
         env:
@@ -259,6 +283,8 @@ jobs:
           if-no-files-found: error
 
   verify-generated:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'verify-generated')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -268,9 +294,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: generation
       - run: make verify-generated
 
   docs-examples:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'docs-examples')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -280,6 +310,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: envtest
+          tool-set: envtest
       - run: make docs-lint
       # go test -json becomes a JUnit report; the step fails on a test failure, a missing top-level test, no manifest
       # subtests or any skipped test.
@@ -338,6 +371,8 @@ jobs:
           if-no-files-found: error
 
   api-coverage:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'api-coverage')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -353,6 +388,8 @@ jobs:
       - run: git diff --exit-code -- docs/api-coverage.md
 
   govulncheck:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'govulncheck')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -362,9 +399,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          modules-only: "true"
       - run: make govulncheck
 
   manifests:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'manifests')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -433,6 +474,8 @@ jobs:
         run: make validate-manifests
 
   saas-browser-harness:
+    needs: scope
+    if: contains(fromJSON(needs.scope.outputs.jobs), 'saas-browser-harness')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -453,3 +496,122 @@ jobs:
           command[-1:] = ["--test", "/lab/saas/browser_test.mjs", "/lab/saas/browser_live_test.mjs"]
           subprocess.run(command, check=True, timeout=240)
           PY
+
+  gate-quality:
+    name: gate / quality
+    if: always() && github.event_name == 'pull_request'
+    needs: [scope, lint, verify-generated, api-coverage]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hack/github
+      - run: python3 hack/github/check_gate.py quality
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+
+  gate-tests:
+    name: gate / tests
+    if: always() && github.event_name == 'pull_request'
+    needs: [scope, test, integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hack/github
+      - run: python3 hack/github/check_gate.py tests
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+
+  gate-regression:
+    name: gate / regression
+    if: always() && github.event_name == 'pull_request'
+    needs: [scope, namespaces, livekit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hack/github
+      - run: python3 hack/github/check_gate.py regression
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+
+  gate-helm:
+    name: gate / helm
+    if: always() && github.event_name == 'pull_request'
+    needs: [scope, manifests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hack/github
+      - run: python3 hack/github/check_gate.py helm
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+
+  gate-docs:
+    name: gate / docs
+    if: always() && github.event_name == 'pull_request'
+    needs: [scope, docs-examples]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hack/github
+      - run: python3 hack/github/check_gate.py docs
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+
+  gate-security:
+    name: gate / security
+    if: always() && github.event_name == 'pull_request'
+    needs: [scope, govulncheck]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hack/github
+      - run: python3 hack/github/check_gate.py security
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+
+  gate-policy:
+    name: gate / policy
+    if: always() && github.event_name == 'pull_request'
+    needs: [scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hack/github
+      - run: python3 hack/github/check_gate.py policy
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}

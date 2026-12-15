@@ -4,20 +4,12 @@ on:
   pull_request:
     paths:
       - '.github/workflows/crypto-lab.yml'
-      - '.github/actions/setup-go/**'
-      - 'hack/lab/**'
-      - 'hack/e2e/**'
-      - 'test/e2e/**'
-      - 'api/**'
-      - 'internal/**'
-      - 'cmd/**'
-      - 'config/**'
-      - 'charts/**'
-      - 'Makefile'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'go.mod'
-      - 'go.sum'
+      - 'hack/lab/hsm/**'
+      - 'hack/lab/nethsm/**'
+      - 'hack/lab/gitops/diagnostics.py'
+      - 'test/e2e/external_keys_test.go'
+      - 'api/**/externalkey*.go'
+      - 'internal/controller/**/externalkey*.go'
   workflow_dispatch:
     inputs:
       profile:
@@ -48,10 +40,10 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        # NetHSM is a compatibility probe; failures remain failures, including on scheduled runs.
-        profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.profile != 'all' && format('["{0}"]', inputs.profile) || github.event_name == 'pull_request' && '["bouncyhsm", "softhsm", "pki"]' || '["bouncyhsm", "softhsm", "pki", "nethsm"]') }}
+        # The integration lab covers PKI on pull requests.
+        profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.profile != 'all' && format('["{0}"]', inputs.profile) || github.event_name == 'pull_request' && '["bouncyhsm", "softhsm"]' || '["bouncyhsm", "softhsm", "pki", "nethsm"]') }}
     env:
       LAB_CONTEXT: kind-openbao-config-operator-lab
       PROFILE: ${{ matrix.profile }}
@@ -70,6 +62,7 @@ jobs:
           build-profile: manager
           tool-set: kind-helm
       - name: Validate crypto harness
+        if: strategy.job-index == 0
         run: |
           python3 -m unittest discover -s hack/lab/hsm -p 'test_*.py'
           python3 -m unittest discover -s hack/lab/nethsm -p 'test_*.py'

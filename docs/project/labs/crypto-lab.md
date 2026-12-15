@@ -15,7 +15,7 @@ Docker, Kubernetes or provider accounts on your workstation. No repository secre
 | --- | --- | --- |
 | `bouncyhsm` | Network PKCS#11 simulator with persistent storage and three OpenBao raft nodes | Relevant pull requests, weekly schedule and manual runs |
 | `softhsm` | Direct PKCS#11 library and persistent token storage on one OpenBao node | Relevant pull requests, weekly schedule and manual runs |
-| `pki` | cert-manager, trust-manager, lego, OpenSSL and step CLI interoperability | Relevant pull requests, weekly schedule and manual runs |
+| `pki` | cert-manager, trust-manager, lego, OpenSSL and step CLI interoperability | Integration lab for affected PRs and nightly runs, crypto lab weekly and manually |
 | `nethsm` | Nitrokey's test container and its PKCS#11 module | Weekly schedule and manual runs |
 | `all` | All four profiles, each on a separate runner | Manual runs |
 

@@ -59,8 +59,14 @@ jobs:
     permissions:
       contents: read
 
+  osv:
+    needs: verify-tag
+    uses: ./.github/workflows/osv.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+
   version:
-    needs: [ci, e2e, secrets-check]
+    needs: [ci, e2e, secrets-check, osv]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

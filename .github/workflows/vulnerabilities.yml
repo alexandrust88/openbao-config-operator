@@ -1,10 +1,6 @@
 name: vulnerabilities
 
 on:
-  pull_request:
-  push:
-    branches:
-      - main
   schedule:
     - cron: "11 4 * * *"
   workflow_dispatch:
@@ -13,31 +9,16 @@ permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  # renovate: datasource=docker depName=ghcr.io/google/osv-scanner
-  OSV_SCANNER_IMAGE: ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
+  cancel-in-progress: false
 
 jobs:
   osv-scanner:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    uses: ./.github/workflows/osv.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Exit 1 is a finding, 127 is "no verdict" (osv.dev unreachable or the matcher failed); both fail the job.
-      - name: osv-scanner
-        run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src "$OSV_SCANNER_IMAGE" \
-            scan source --recursive --format table .
 
-  # ci.yml runs govulncheck on every pull request and push; this nightly run catches advisories published since.
+  # The nightly run catches advisories published since the last build.
   govulncheck-nightly:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -52,7 +33,6 @@ jobs:
       - run: make govulncheck
 
   renovate-dashboard:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -1,0 +1,28 @@
+name: nightly regression
+
+on:
+  schedule:
+    - cron: "23 0 * * *"
+
+permissions: {}
+
+concurrency:
+  group: nightly-regression
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+      id-token: write # ceiling for codecov-main, disabled on schedules
+  e2e:
+    uses: ./.github/workflows/e2e.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+  report-failure:
+    if: failure()
+    needs: [ci, e2e]
+    uses: ./.github/workflows/report-failure.yml # zizmor: ignore[self-repository]
+    permissions:
+      issues: write # report the scheduled failure

@@ -197,7 +197,7 @@ There are two paths, and both end with a tag push that starts the release workfl
 maintainer merges the release pull request. On the manual path, a maintainer writes the changelog entry and pushes
 the tag. Steps 2 and 5 differ by path.
 
-1. **Check main.** The latest `ci`, `e2e` and weekly `conformance` runs on `main` are green, and no
+1. **Check main.** The latest `ci`, `e2e` and nightly `conformance` runs on `main` are green, and no
    `priority/critical-urgent` issue is open for the release.
 2. **Prepare the changelog entry.**
    - With release-please: review the open release pull request, titled `chore(main): release X.Y.Z`. Check that
@@ -405,3 +405,16 @@ or commit messages before then.
 
 Minor releases roughly every six to eight weeks when there are features to ship; patch releases whenever a fix is
 ready. A release is never cut to meet a date with failing gates.
+
+
+## Published chart smoke test
+
+After a successful tag release, `verify-release` authenticates the release assets,
+then installs the downloaded chart on a disposable kind cluster with Helm provenance
+verification. The deployment must roll out and every selected manager container must
+be Ready with the digest from the verified installer. An empty pod list fails the check.
+The job deletes the cluster on exit.
+
+To repeat this check, run `verify-release` on protected `main` with an explicit release
+tag. Scheduled rescans skip cluster creation. A failure after publication requires
+investigation and does not roll back the release.

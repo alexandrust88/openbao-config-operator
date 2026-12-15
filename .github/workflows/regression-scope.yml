@@ -1,0 +1,40 @@
+name: regression scope
+
+on:
+  workflow_call:
+    inputs:
+      caller:
+        type: string
+        required: true
+    outputs:
+      jobs:
+        value: ${{ jobs.select.outputs.jobs }}
+
+permissions: {}
+
+concurrency:
+  group: scope-${{ github.workflow }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.caller }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.select.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: |
+          python3 -B -m unittest discover -s hack/ci
+          python3 -B -m unittest discover -s hack/github
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 -B hack/ci/regression.py >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"

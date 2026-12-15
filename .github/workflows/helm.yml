@@ -34,7 +34,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    uses: ./.github/workflows/regression-scope.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+    with:
+      caller: helm
+
   compatibility:
+    needs: scope
+    if: "!contains(fromJSON(needs.scope.outputs.jobs), 'syft')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -81,6 +90,8 @@ jobs:
             -v "$RUNNER_TEMP/rules.yaml:/rules.yaml:ro" --entrypoint /bin/promtool "$PROMETHEUS_IMAGE" check rules /rules.yaml
 
   checkov:
+    needs: scope
+    if: "!contains(fromJSON(needs.scope.outputs.jobs), 'syft')"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -100,6 +111,8 @@ jobs:
         run: hack/chart/checkov.sh
 
   lifecycle:
+    needs: scope
+    if: "!contains(fromJSON(needs.scope.outputs.jobs), 'syft')"
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:

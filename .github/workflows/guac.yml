@@ -7,9 +7,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/guac.yml
-      - .github/workflows/release.yml
-      - .github/workflows/verify-release.yml
-      - hack/release/**
+      - hack/release/guac-lab.sh
+      - hack/release/export-sboms.sh
       - docs/maintainers/sbom-export.md
 
 permissions: {}
