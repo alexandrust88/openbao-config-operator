@@ -47,14 +47,12 @@ echo "------------------------------------"
 echo "Installing development tools..."
 echo "------------------------------------"
 
-# Sums from each release's published checksum file; bump version and both sums together
-# renovate: datasource=github-releases depName=kubernetes-sigs/kind
+# Manual pins (Renovate cannot update the sums): sums from each release's published checksum file;
+# bump version and both sums together
 KIND_VERSION=v0.33.0
 declare -A KIND_SHA256=([amd64]=aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d [arm64]=20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2)
-# renovate: datasource=github-releases depName=kubernetes-sigs/kubebuilder
 KUBEBUILDER_VERSION=v4.13.1
 declare -A KUBEBUILDER_SHA256=([amd64]=c91a214f3cada120cd7468ee4633621da963e997cf19a1cf320ebd36e6324fd6 [arm64]=7d39d8c2ed3f0bde122b5ba4ee5106d07da3a920b6865a8be4a56e689f8a0a56)
-# renovate: datasource=github-releases depName=kubernetes/kubernetes
 KUBECTL_VERSION=v1.35.8
 declare -A KUBECTL_SHA256=([amd64]=874d5e72dbb819f43cff16bcd1e4f8bac5b7f2361fe1e55049b0a6c676fb0cbf [arm64]=cc749967b62f4422260bc9c0aa7a7c55f45175ae38cb8d95767b5d2b7e04c1fd)
 

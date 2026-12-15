@@ -224,8 +224,7 @@ func (r Resolver) newObject(gvk schema.GroupVersionKind) (client.Object, error) 
 
 // readyStatus returns the status of a referent that is Ready for its current generation, has an ID, and was
 // reconciled on the referring object's server and in its OpenBao namespace; an ID or path from another server or
-// namespace would be rejected, misread or, worse, name a different object there. A referent without status.path
-// was not written by the engine and has no recorded namespace to compare.
+// namespace could name a different object there, including for Observe-only resources.
 func (r Resolver) readyStatus(ctx context.Context, kind string, obj client.Object) (*commonv1alpha1.ResourceStatus,
 	error) {
 	managed, ok := obj.(commonv1alpha1.Managed)
@@ -254,8 +253,10 @@ func (r Resolver) readyStatus(ctx context.Context, kind string, obj client.Objec
 		return nil, fmt.Errorf("%s %s/%s was reconciled on OpenBao server %q, not %q like the referring resource: %w",
 			kind, obj.GetNamespace(), obj.GetName(), status.ServerID, id, engine.ErrReferenceNotReady)
 	}
-	if status.Path == "" {
-		return status, nil
+	if status.Path == "" && status.Namespace == "" &&
+		managed.GetResourceSpec().ManagementPolicy == commonv1alpha1.ManagementPolicyObserve {
+		return nil, fmt.Errorf("%s %s/%s has no observed OpenBao namespace: %w",
+			kind, obj.GetNamespace(), obj.GetName(), engine.ErrReferenceNotReady)
 	}
 	if want := canonicalNamespace(c.Namespace()); canonicalNamespace(status.Namespace) != want {
 		return nil, fmt.Errorf("%s %s/%s is in OpenBao namespace %q, not %q like the referring resource",

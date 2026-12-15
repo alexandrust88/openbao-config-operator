@@ -1,0 +1,38 @@
+name: slsa-provenance
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # observe the release run and hash the dist artifact
+      id-token: write # sign watcher provenance with this workflow's identity
+    steps:
+      - name: Observe the completed release assets
+        env:
+          GH_WORKFLOW: ${{ github.workflow_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+          # renovate: datasource=github-release-attachments depName=slsa-framework/attester
+          ATTESTER_VERSION: v0.1.2
+          ATTESTER_SHA256: 4b931854d4062039293473aad5db3bd28ed7da3a14542ddc0d29a468f3533809
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]
+          [[ "$GH_WORKFLOW" == "$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" ]]
+          curl -fsSL --retry 3 "https://github.com/slsa-framework/attester/releases/download/$ATTESTER_VERSION/slsa-attester-$ATTESTER_VERSION-linux-amd64" -o observer
+          echo "$ATTESTER_SHA256  observer" | sha256sum --check
+          chmod 700 observer
+          ./observer watch --watch-jobs=assets --timeout=5m --sign=true --collect-artifacts=true \
+            --expand-artifacts=true --artifacts-filter=dist --output=provenance.intoto.json
+          test -s provenance.intoto.json
+      - name: Upload attestation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: slsa-watcher
+          path: provenance.intoto.json
+          if-no-files-found: error

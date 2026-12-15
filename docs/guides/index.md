@@ -51,6 +51,7 @@ Before tenants get their own connections, read [the tenant boundary](../security
 | Create a KV version 2 mount and fill it from Kubernetes Secrets or generated values | [KV secrets](kv-secrets.md) |
 | Issue certificates from a root and an intermediate CA | [PKI](pki.md) |
 | Declare encryption keys and rotate them on a schedule | [Transit](transit.md) |
+| Allow an SSH OTP role to issue outside its CIDR restrictions | [SSH address overrides](ssh-address-overrides.md) |
 | Issue dynamic and static database credentials | [Database secrets](database-secrets.md) |
 
 The database recipes configure dynamic credentials for one database each:

@@ -209,7 +209,7 @@ func randomValue(current map[string]any, s *secretsv1alpha1.RandomSecret) (strin
 func generateRandom(ctx context.Context, c openbao.Client, s *secretsv1alpha1.RandomSecret) (string, error) {
 	if name := s.Spec.PasswordPolicyName; name != "" {
 		resp, err := c.Read(ctx, "sys/policies/password/"+name+"/generate")
-		if errors.Is(err, openbao.ErrNotFound) {
+		if openbao.IsPathNotFound(err) {
 			return "", fmt.Errorf("password policy %q not found: %w", name, engine.ErrReferenceNotReady)
 		}
 		if err != nil {

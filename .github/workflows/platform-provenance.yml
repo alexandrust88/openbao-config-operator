@@ -1,0 +1,65 @@
+name: platform-provenance
+
+on:
+  workflow_call:
+    inputs:
+      index:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  attest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read # resolve the GHCR index by digest
+      id-token: write # keyless GitHub provenance signing
+      attestations: write # record each platform digest on GitHub
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - name: Require the release workflow and a tag push
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]
+          [[ "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" ]]
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Resolve the subject from the published index without checking out or running build code.
+      - id: subject
+        env:
+          INDEX: ${{ inputs.index }}
+          ARCH: ${{ matrix.arch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$INDEX" =~ ^sha256:[a-f0-9]{64}$ ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          gh attestation verify "oci://$image@$INDEX" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
+          digest=$(docker buildx imagetools inspect --raw "$image@$INDEX" |
+            jq -er --arg arch "$ARCH" '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch)] |
+              select(length == 1) | .[0].digest | select(test("^sha256:[a-f0-9]{64}$"))')
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.subject.outputs.image }}
+          subject-digest: ${{ steps.subject.outputs.digest }}
+      - name: Verify the platform attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          IMAGE: ${{ steps.subject.outputs.image }}
+          DIGEST: ${{ steps.subject.outputs.digest }}
+        run: |
+          gh attestation verify "oci://$IMAGE@$DIGEST" --bundle "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/platform-provenance.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"

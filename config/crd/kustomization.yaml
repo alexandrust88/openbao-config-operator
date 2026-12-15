@@ -56,6 +56,7 @@ resources:
 - bases/secrets.obco.dev_randomsecrets.yaml
 - bases/secrets.obco.dev_sshcas.yaml
 - bases/secrets.obco.dev_sshroles.yaml
+- bases/secrets.obco.dev_sshzeroaddressconfigs.yaml
 - bases/secrets.obco.dev_totpkeys.yaml
 - bases/secrets.obco.dev_transitcacheconfigs.yaml
 - bases/secrets.obco.dev_transitkeyconfigs.yaml

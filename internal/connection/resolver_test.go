@@ -218,6 +218,38 @@ func TestForNotReady(t *testing.T) {
 	}
 }
 
+func TestRevokedNamespaceCannotReuseWorkingConnection(t *testing.T) {
+	ctx := t.Context()
+	ns := tenantNamespace()
+	conn := namespacedConn(tokenAuth)
+	r, pool := newResolver(t, conn, ns, secret(teamA, "bao-token", map[string]string{tokenKey: litToken}))
+	ref := commonv1alpha1.ConnectionReference{Name: connName}
+	if _, err := r.For(ctx, teamA, ref); err != nil {
+		t.Fatal(err)
+	}
+	pool.key = ""
+	delete(ns.Labels, tenantLabel)
+	if err := r.Client.Update(ctx, ns); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.For(ctx, teamA, ref); !errors.Is(err, engine.ErrConnectionDenied) {
+		t.Errorf("reconcile after revocation: %v, want ErrConnectionDenied", err)
+	}
+	if _, err := r.ForCleanup(ctx, teamA, ref); !errors.Is(err, engine.ErrConnectionDenied) {
+		t.Errorf("cleanup through a live connection after revocation: %v, want ErrConnectionDenied", err)
+	}
+	if pool.key != "" {
+		t.Fatal("revoked namespace reached the client pool")
+	}
+	ns.Labels = map[string]string{tenantLabel: litTrue}
+	if err := r.Client.Update(ctx, ns); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.For(ctx, teamA, ref); err != nil || pool.key != PoolKey(conn) {
+		t.Fatalf("restored namespace: err = %v, pool key = %q", err, pool.key)
+	}
+}
+
 func TestForNamespacedIsolation(t *testing.T) {
 	r, _ := newResolver(t, namespacedConn(tokenAuth))
 	_, err := r.For(context.Background(), "team-b", commonv1alpha1.ConnectionReference{Name: connName})

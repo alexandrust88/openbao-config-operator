@@ -2,7 +2,32 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
+  "required": ["podSecurityContext", "securityContext"],
   "definitions": {
+    "nonRootUID": {"type": ["integer", "null"], "minimum": 1},
+    "securityProfile": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"enum": ["RuntimeDefault", "Localhost"]},
+        "localhostProfile": {"type": "string", "minLength": 1}
+      },
+      "if": {"properties": {"type": {"const": "Localhost"}}},
+      "then": {"required": ["localhostProfile"]},
+      "else": {"not": {"required": ["localhostProfile"]}}
+    },
+    "seccompProfile": {
+      "type": "object",
+      "allOf": [{"$ref": "#/definitions/securityProfile"}],
+      "properties": {
+        "type": {"$ref": "#/definitions/securityProfile/properties/type"},
+        "localhostProfile": {
+          "type": "string",
+          "pattern": "^[^/\\s]+(/[^/\\s]+)*$",
+          "not": {"pattern": "(^|/)[.]{1,2}(/|$)"}
+        }
+      }
+    },
     "port": {"type": "integer", "minimum": 1, "maximum": 65535},
     "stringMap": {"type": "object", "additionalProperties": {"type": "string"}},
     "objectList": {"type": "array", "items": {"type": "object"}},
@@ -234,17 +259,34 @@
     "resources": {"type": "object"},
     "podSecurityContext": {
       "type": "object",
-      "properties": {"runAsNonRoot": {"const": true}}
+      "required": ["runAsNonRoot", "seccompProfile"],
+      "properties": {
+        "runAsNonRoot": {"const": true},
+        "runAsUser": {"$ref": "#/definitions/nonRootUID"},
+        "seccompProfile": {"$ref": "#/definitions/seccompProfile"},
+        "appArmorProfile": {"$ref": "#/definitions/securityProfile"}
+      }
     },
     "securityContext": {
       "type": "object",
-      "required": ["allowPrivilegeEscalation", "readOnlyRootFilesystem", "runAsNonRoot"],
+      "required": ["allowPrivilegeEscalation", "readOnlyRootFilesystem", "runAsNonRoot", "capabilities", "seccompProfile"],
       "properties": {
         "allowPrivilegeEscalation": {"const": false},
         "privileged": {"const": false},
         "readOnlyRootFilesystem": {"const": true},
         "runAsNonRoot": {"const": true},
-        "capabilities": {"type": "object", "properties": {"add": {"maxItems": 0}}}
+        "runAsUser": {"$ref": "#/definitions/nonRootUID"},
+        "seccompProfile": {"$ref": "#/definitions/seccompProfile"},
+        "appArmorProfile": {"$ref": "#/definitions/securityProfile"},
+        "procMount": {"const": "Default"},
+        "capabilities": {
+          "type": "object",
+          "required": ["drop"],
+          "properties": {
+            "add": {"type": "array", "maxItems": 0},
+            "drop": {"type": "array", "items": {"type": "string"}, "contains": {"const": "ALL"}}
+          }
+        }
       }
     },
     "livenessProbe": {"type": "object"},

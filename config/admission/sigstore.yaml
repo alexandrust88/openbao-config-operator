@@ -1,0 +1,19 @@
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: openbao-release
+spec:
+  images:
+    - glob: "ghcr.io/alexandrust88/openbao-config-operator@sha256:*"
+  authorities:
+    - name: release
+      signatureFormat: bundle
+      keyless:
+        identities:
+          - issuer: https://token.actions.githubusercontent.com
+            subject: https://github.com/alexandrust88/openbao-config-operator/.github/workflows/release.yml@refs/tags/v1.0.0
+      attestations:
+        - name: provenance
+          predicateType: https://slsa.dev/provenance/v1
+        - name: sbom
+          predicateType: https://spdx.dev/Document

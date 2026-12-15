@@ -83,7 +83,7 @@ func (SSHCAAdapter) Destructive() bool { return true }
 func (a SSHCAAdapter) Observe(ctx context.Context, c openbao.Client, ca *secretsv1alpha1.SSHCA) (engine.Payload, bool, error) {
 	path := a.Path(ca)
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) || isNoDefaultIssuer(err) {
+	if openbao.IsPathNotFound(err) || isNoDefaultIssuer(err) {
 		return nil, false, nil
 	}
 	if err != nil {

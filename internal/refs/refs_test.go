@@ -262,6 +262,36 @@ func TestReferentMustShareBaoNamespace(t *testing.T) {
 	}
 }
 
+func TestObservedReferentNamespace(t *testing.T) {
+	for _, tc := range []struct {
+		name, observed, consumer string
+		allowed                  bool
+	}{
+		{"same", "tenants/a", "tenants/a/", true},
+		{"sibling", "tenants/b", "tenants/a", false},
+		{"child to root", "tenants/b", "", false},
+		{"root", "/", "", true},
+		{"legacy unrecorded", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			labels := map[string]string{litApp: "x"}
+			obj := referent("observed", "observed-id", true, labels)
+			obj.Spec.ManagementPolicy = commonv1alpha1.ManagementPolicyObserve
+			obj.Status.Namespace = tc.observed
+			r := newResolver(t, obj)
+			r.OpenBao = func(context.Context) (openbao.Client, error) { return readClient{ns: tc.consumer}, nil }
+			got, err := r.One(t.Context(), policyTarget, Ref{ObjectName: obj.Name})
+			if (err == nil) != tc.allowed || tc.allowed && got != obj.Status.ID {
+				t.Fatalf("named reference: %q, %v", got, err)
+			}
+			ids, err := r.All(t.Context(), policyTarget, Ref{MatchLabels: labels})
+			if (err == nil) != tc.allowed || tc.allowed && !slices.Equal(ids, []string{obj.Status.ID}) {
+				t.Fatalf("selector: %v, %v", ids, err)
+			}
+		})
+	}
+}
+
 func TestAuthMountPath(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := sysv1alpha1.AddToScheme(scheme); err != nil {

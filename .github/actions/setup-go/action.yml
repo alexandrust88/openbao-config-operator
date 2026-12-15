@@ -1,27 +1,65 @@
 name: setup-go
-description: Go from go.mod with a Go module/build cache and a bin/ tool cache, both scoped to the calling job.
+description: Share verified module downloads, compiled packages by build profile and pinned tools by tool set.
+
+inputs:
+  tools-only:
+    description: Skip operator dependencies and compiler cache for tool-only jobs.
+    default: "false"
+  modules-only:
+    description: Restore module downloads without compiled packages or executable tools.
+    default: "false"
+  build-profile:
+    description: Share compiler output only with jobs using the same build flags and workload.
+    default: ""
+  tool-set:
+    description: Jobs that install the same tools may use one exact-key bin cache.
+    default: ""
 
 runs:
   using: composite
   steps:
-    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+    - id: go
+      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
         go-version-file: go.mod
         cache: false
-    # One cache per job: a shared setup-go key is saved once by whichever job finishes first, often nearly empty.
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - name: Restore shared Go modules
+      if: inputs.tools-only != 'true'
+      id: modules
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: |
-          ~/go/pkg/mod
-          ~/.cache/go-build
-        key: go-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('**/go.sum') }}
+        path: ~/go/pkg/mod
+        key: gomod-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
         restore-keys: |
-          go-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-
-          go-${{ runner.os }}-
-    - shell: bash
+          gomod-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+    - name: Verify the module cache against the checkout
+      if: inputs.tools-only != 'true'
+      shell: bash
+      run: |
+        go mod download
+        go mod verify
+        git diff --exit-code -- go.mod go.sum
+    # Publish before compiling so later jobs can reuse downloads even if tests fail.
+    - name: Save verified Go modules
+      if: inputs.tools-only != 'true' && steps.modules.outputs.cache-primary-key != '' && steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/pkg/mod
+        key: ${{ steps.modules.outputs.cache-primary-key }}
+    - name: Cache compiled Go packages
+      if: inputs.tools-only != 'true' && inputs.modules-only != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/go-build
+        key: gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ inputs.build-profile || github.job }}-${{ hashFiles('go.mod', 'go.sum') }}
+        restore-keys: |
+          gobuild-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ inputs.build-profile || github.job }}-
+    - if: inputs.modules-only != 'true'
+      shell: bash
       run: mkdir -p bin
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - name: Cache pinned executables
+      if: inputs.modules-only != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: bin
-        key: tools-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('Makefile', 'go.mod', '.custom-gcl.yml') }}
-        restore-keys: tools-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-
+        key: tools-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ inputs.tool-set || format('{0}-{1}', github.workflow, github.job) }}-${{ hashFiles('Makefile', 'go.mod', '.custom-gcl.yml', '.github/actions/setup-go/action.yml') }}

@@ -123,9 +123,10 @@ Acceptance criteria:
 Status: done
 
 The listed gaps are implemented, including CertAuthCRL, TransitCacheConfig, TransitKeyConfig,
-KVSecretMetadata, PKICELRole and PKIKeyConfig. Paths that stay on BaoEndpoint are classified in
-[API coverage](../api-coverage.md): cubbyhole, sys/raw, sys/loggers, SSH issuer and zero-address
-configuration, the LDAP library set, and external keys (those need a KMS plugin).
+KVSecretMetadata, PKICELRole, PKIKeyConfig and SSHZeroAddressConfig. Paths that stay on BaoEndpoint are classified in
+[API coverage](../api-coverage.md): cubbyhole, sys/raw, sys/loggers, SSH issuer
+configuration, the LDAP library set, and external-key provider configuration. External keys
+can use the built-in Transit provider; hardware-specific providers require their own setup.
 
 ## BL-010: Provable API coverage in CI
 

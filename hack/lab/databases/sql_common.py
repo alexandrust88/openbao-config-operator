@@ -24,7 +24,7 @@ def install(name, mount_ca=True):
     common.lab.apply(manifest(name)['items'])
     common.lab.kube('-n', namespace, 'rollout', 'status', 'deployment/' + name, '--timeout=300s')
     try:
-        probe(name, 'root', 'database-admin', 'connect')
+        probe(name, 'root', 'database-admin', 'bootstrap' if name == 'postgresql' else 'connect')
     except RuntimeError:
         if name == 'mysql':
             mysql_tls_diagnostic()
@@ -82,7 +82,39 @@ def role(name, tenant):
 
 POSTGRES_PROBE = r'''
 set -eu
+failure() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    code=$(sed -nE 's/.*(ERROR|FATAL):[[:space:]]+([0-9A-Z]{5})([^0-9A-Z].*)?$/\2/p' /tmp/error 2>/dev/null | head -n 1 || true)
+    case "$code" in [0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z][0-9A-Z]) ;; *) code=unknown ;; esac
+    category=assertion
+    if [ "$status" -eq 127 ]; then category=client
+    elif grep -Eqi 'could not translate host name|Name does not resolve|Temporary failure in name resolution' /tmp/error; then category=dns
+    elif grep -Eqi 'password authentication failed|no pg_hba.conf entry' /tmp/error; then category=auth
+    elif grep -Eqi 'certificate|SSL|TLS' /tmp/error; then category=tls
+    elif grep -Eqi 'Connection refused|timeout expired|server closed the connection|No route to host|startup readiness timed out' /tmp/error; then category=connection
+    elif [ "$code" != unknown ]; then category=query
+    fi
+    printf 'POSTGRES_FAILURE code=%s category=%s\n' "$code" "$category" >/dev/termination-log 2>/dev/null || true
+  fi
+  exit "$status"
+}
+trap failure EXIT
 export PGPASSWORD="$DB_PASSWORD" PGUSER="$DB_USERNAME" PGDATABASE=app PGHOST=postgresql.obco-db-postgresql.svc PGCONNECT_TIMEOUT=10 PGSSLMODE=verify-full PGSSLROOTCERT=/ca/ca.crt
+# Deployment readiness does not prove Service DNS and endpoint propagation.
+if [ "$MODE" = bootstrap ]; then
+  attempts=0
+  while :; do
+    if pg_isready --quiet --timeout=2 >/dev/null 2>/tmp/error; then break; else status=$?; fi
+    case "$status" in 1|2) ;; *) exit "$status" ;; esac
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 10 ]; then
+      if [ ! -s /tmp/error ]; then printf 'PostgreSQL startup readiness timed out\n' >/tmp/error; fi
+      exit 1
+    fi
+    sleep 2
+  done
+fi
 query() { psql -X -A -t -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -c "$1" >/tmp/result 2>/tmp/error; }
 if [ "$MODE" = revoked ]; then
   if query 'SELECT 1'; then exit 1; fi
@@ -155,7 +187,7 @@ printf '{"ok":true}\n'
 
 def probe(name, tenant, credential_secret_name, mode):
     util.tenant_database(tenant)
-    if mode not in ('verify', 'connect', 'revoked'):
+    if mode not in ('verify', 'connect', 'revoked') and not (name == 'postgresql' and mode == 'bootstrap'):
         raise ValueError('Unknown SQL probe mode')
     namespace = 'obco-db-' + name
     common.run_probe(image(name), ['sh', '-ec', POSTGRES_PROBE if name == 'postgresql' else MYSQL_PROBE],

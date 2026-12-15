@@ -369,3 +369,111 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "at '/podSecurityContext/runAsNonRoot'"
+
+  - it: rejects removal of the manager security context
+    set:
+      securityContext: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "missing property 'securityContext'"
+
+  - it: rejects removal of the pod security context
+    set:
+      podSecurityContext: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "missing property 'podSecurityContext'"
+
+  - it: rejects a manager without a capabilities block
+    set:
+      securityContext.capabilities: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "missing property 'capabilities'"
+
+  - it: requires dropping ALL even when specific capabilities are dropped
+    set:
+      securityContext.capabilities.drop: [NET_RAW]
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/securityContext/capabilities/drop'"
+
+  - it: rejects root at the pod level
+    set:
+      podSecurityContext.runAsUser: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/podSecurityContext/runAsUser'"
+
+  - it: rejects a manager UID overriding the pod user with root
+    set:
+      securityContext.runAsUser: 0
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/securityContext/runAsUser'"
+
+  - it: rejects disabling seccomp on the pod
+    set:
+      podSecurityContext.seccompProfile.type: Unconfined
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/podSecurityContext/seccompProfile/type'"
+
+  - it: rejects disabling seccomp for the manager
+    set:
+      securityContext.seccompProfile.type: Unconfined
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/securityContext/seccompProfile/type'"
+
+  - it: rejects a missing container seccomp profile
+    set:
+      securityContext.seccompProfile: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "missing property 'seccompProfile'"
+
+  - it: rejects a Localhost profile without a path
+    set:
+      securityContext.seccompProfile.type: Localhost
+    asserts:
+      - failedTemplate:
+          errorPattern: "missing property 'localhostProfile'"
+
+  - it: rejects an unconfined AppArmor override
+    set:
+      securityContext.appArmorProfile.type: Unconfined
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/securityContext/appArmorProfile/type'"
+
+  - it: rejects access to unmasked proc files
+    set:
+      securityContext.procMount: Unmasked
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/securityContext/procMount'"
+
+  - it: rejects an absolute path in a Localhost seccomp profile
+    set:
+      securityContext.seccompProfile.type: Localhost
+      securityContext.seccompProfile.localhostProfile: "/profile.json"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/securityContext/seccompProfile/localhostProfile'"
+
+  - it: rejects parent directory traversal in a Localhost seccomp profile
+    set:
+      podSecurityContext.seccompProfile.type: Localhost
+      podSecurityContext.seccompProfile.localhostProfile: "profiles/../other.json"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/podSecurityContext/seccompProfile/localhostProfile'"
+
+  - it: rejects whitespace in a Localhost seccomp profile
+    set:
+      securityContext.seccompProfile.type: Localhost
+      securityContext.seccompProfile.localhostProfile: "profiles/ a.json"
+    asserts:
+      - failedTemplate:
+          errorPattern: "at '/securityContext/seccompProfile/localhostProfile'"

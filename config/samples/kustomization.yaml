@@ -3,4 +3,5 @@ resources:
 - core_v1alpha1_baoconnection.yaml
 - core_v1alpha1_clusterbaoconnection.yaml
 - sys_v1alpha1_aclpolicy.yaml
+- secrets_v1alpha1_sshzeroaddressconfig.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

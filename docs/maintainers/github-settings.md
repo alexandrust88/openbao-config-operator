@@ -50,25 +50,108 @@ and update the decision rules in [GOVERNANCE.md](../../GOVERNANCE.md#decision-ma
   `.github/CODEOWNERS` and the reviewer of the `release` environment (`RELEASE_REVIEWER` names another user). The
   bypass actor of the `release-tags` and `release-branches` rulesets is the admin repository role, which on a
   personal repository only the owner holds.
-- The Renovate GitHub App installed on the repository (manual, <https://github.com/apps/renovate>), with read access
-  to Dependabot alerts so `vulnerabilityAlerts` in `renovate.json` works.
+- The Renovate GitHub App installed on the repository (manual, <https://github.com/apps/renovate>).
 - Optional, for release pull requests (manual, not configured yet): a GitHub App owned by the repository owner, with
   the repository permissions Contents and Pull requests set to read and write, installed on this repository. Store
   its client ID as the variable `RELEASE_APP_CLIENT_ID` and a private key as the secret `RELEASE_APP_PRIVATE_KEY` of
   the `release-please` environment. Without the app, `release-please.yml` logs "release-please skipped" and releases
   are tagged by hand ([release process](release-process.md#cutting-a-release)).
 
+## Free integrations for the public repository
+
+Grant each GitHub App access only to `openbao-config-operator`. The external reports are
+advisory. The existing Go coverage floor, dependency review and security checks remain required.
+
+| Service | Setup | Verify |
+| --- | --- | --- |
+| [Socket](https://socket.dev/integrations/go) | Install the free GitHub App. It scans repository dependencies without a second CLI scan. | Look for **Project Report** and **Pull Request Alerts** on a PR. |
+| [StepSecurity Community](https://github.com/step-security/harden-runner) | The first step of selected jobs audits activity on GitHub-hosted runners. | Open the insights link in **Audit runner activity** and review unexpected destinations. |
+| [Codecov](https://docs.codecov.com/docs/quick-start) | Install the GitHub App. CI sends the Go coverage report automatically for public repositories. | Check the first successful upload on `main` for the baseline, then check patch coverage on the next PR. |
+| [SonarQube Cloud](https://docs.sonarsource.com/sonarqube-cloud/getting-started/github) | Import this repository as a public project on a free plan. Enable **Administration → Analysis Method → Automatic Analysis**. | Check the project’s first analysis and the next PR targeting `main`. |
+
+Sonar reads `.sonarcloud.properties` from the default branch. The file excludes generated
+Go deep-copy methods. Automatic analysis needs no scanner token and does not import the Go
+coverage report. Codecov handles that report. Leave paid add-ons and automatic fixes disabled.
+If a service reaches a free quota, review its status before treating a missing check as a pass.
+
+### Snyk
+
+For pull request checks, connect GitHub in [Snyk](https://app.snyk.io/), import only this
+repository and enable Open Source pull request checks. Confirm the check appears on a
+dependency change. Leave automatic fix PRs off so Renovate and Dependabot own updates.
+
+The optional `snyk.yml` workflow runs separately on demand to conserve the
+[free plan](https://snyk.io/plans/) allowance. Restrict the `snyk` environment to the
+`main` branch before adding a [CLI token](https://docs.snyk.io/developer-tools/snyk-cli/authenticate-to-use-the-cli).
+From the repository checkout, enter the token at the hidden prompt. Once the workflow is on
+protected `main`, dispatch it with the second command.
+
+```sh
+gh secret set SNYK_TOKEN --env snyk
+gh workflow run snyk.yml --ref main
+```
+
+Check **Actions → snyk** for both Go modules, the Helm-rendered manager Deployment and
+the locally built operator image. High or critical findings and scanner errors fail the run.
+The workflow publishes no image and does not run on pull requests.
+
 ## Dependency updates
 
-`renovate.json` is the dependency-update configuration. Renovate groups Kubernetes libraries,
-OpenBao and Go toolchain updates, pins action/image digests, and proposes security fixes without
-automerge. Dependabot alerts supply vulnerability information; a second version-update bot is
-not required.
+| Updates | Owner | Review policy |
+| --- | --- | --- |
+| GitHub Actions references in workflows and composite actions | Renovate | Group minor, patch and digest updates after a seven-day cooldown. Review major releases separately. |
+| Go modules, npm, Python, images, charts and pinned tools | Renovate | Group related updates, including Kubernetes libraries and the Playwright package and browser image. |
+| GitHub security advisories | Dependabot | Security PRs can open independently of the version schedule. |
+| OSV findings | Renovate | Review fixes together by package manager. Go toolchain and module fixes can then pass the same scan. |
 
-After installing the Renovate App, check that its Dependency Dashboard appears in repository
-issues and that an update PR includes the expected version and checksum changes. A configuration
-file alone does not prove the App has access. Review checksum pins and generated files in each
-update; run the normal PR checks before merging.
+Renovate checks `uses:` references in workflows and local composite actions. It also tracks
+annotated image digests, tool versions and checksums, including the Codecov CLI version.
+`prHourlyLimit: 0` removes the hourly PR creation limit. `prConcurrentLimit: 10` keeps up to
+ten routine PRs open so the integration suites can finish. Merge or close one to free a slot.
+These limits are independent of GitHub API quotas. The hosted app manages its own credentials.
+
+Dependabot reads `.github/dependabot.yml` from the default branch. Each ecosystem sets
+`open-pull-requests-limit: 0` so Dependabot can open security fixes without duplicating
+Renovate version PRs. If both bots propose a fix for the same advisory, compare the affected
+manifests and merge the complete fix once. Neither bot merges changes automatically.
+
+Keep the dependency graph, Dependabot alerts and Dependabot security updates enabled in repository
+settings. Security updates do not wait for the weekly version-check schedule. Check Dependabot's
+update logs and alerts after the configuration reaches the default branch. With no eligible alert,
+no security PR is expected; that alone does not indicate a broken bot.
+
+All pull requests run the offline provider tests and local browser harness in `ci.yml`.
+For live regression, restrict the `auth0-lab` and `okta-lab` environments to the `main` branch
+and store each provider's `SAAS_CREDENTIALS_JSON` only in its environment. This deployment
+restriction protects the credentials even if a pull request changes the workflow.
+Dispatch `saas-lab.yml` on protected `main` or set the repository variable
+`SAAS_REGRESSION_ENABLED=true` to enable the weekly run.
+
+The seven-day `pinact` action-age gate also applies
+to security-update PRs; urgent action fixes may require a separately reviewed policy exception.
+
+Install the [Renovate App](https://github.com/apps/renovate) with access to this repository.
+The scheduled and manual runs of `vulnerabilities.yml` warn if the bot has no open Dependency
+Dashboard. The `lifecycle/frozen` label keeps the stale workflow from closing the dashboard.
+A dashboard can outlive an installation. Confirm a recent run in the App logs and
+check an update PR for the expected version and checksum changes. The
+`renovate-config` job in `workflows.yml` validates the repository configuration with a digest-pinned
+Renovate container, a read-only checkout and networking disabled. It extracts dependencies
+offline and checks both Go modules, a workflow action, a composite action, the Codecov CLI
+and the Renovate image pin. The offline job cannot query GitHub for new versions.
+Only the installed App opens Renovate PRs. Review checksum pins and generated files in each
+update and run the normal PR checks before merging. Renovate version updates are disabled for Helm
+archives in the Makefile and kind, kubebuilder and kubectl in `.devcontainer/post-install.sh`,
+because their managers cannot update the accompanying platform checksum pins. Update each
+version and all its platform checksums together from the upstream release, then verify downloads
+on the supported platforms. The normal PR checks do not exercise the devcontainer installation.
+The crypto lab source archives (BouncyHsm, SoftHSM, kms-pkcs11 and nethsm-pkcs11) are also
+maintained manually: update each version and archive checksum in `hack/lab/hsm/dockerfile` and
+`hack/lab/nethsm/dockerfile` together; the plugin hash is computed from the built image. The NetHSM Dockerfile base is supplied by the CI build, so its
+placeholder image is excluded from registry lookups. The cert-manager and trust-manager groups
+of the PKI lab wait until the chart and every digest-pinned image of that group are eligible; a
+partial set of pending updates does not open a PR, and `hack/lab/pki-up.sh` refuses an image tag
+that differs from its chart version.
 
 ## General
 
@@ -117,13 +200,15 @@ Required status checks (the job names, or the job `name:` where one is set):
 | `dependency-review.yml` | `dependency-review` |
 | `secret-scan.yml` | `gitleaks` |
 | `vulnerabilities.yml` | `osv-scanner` |
-| `workflows.yml` | `actionlint`, `zizmor`, `pinact`, `poutine` |
+| `workflows.yml` | `actionlint`, `zizmor`, `pinact`, `poutine`, `renovate-config` |
 | `pr-title.yml` | `Conventional commit title` |
 | `pages.yml` | `pages` (runs on every pull request and builds the site only when a docs path changed) |
 
-Not required, on purpose: `labels` and `helm.yml` (`unittest`, and `lifecycle`, which packages the chart and
-installs, upgrades from the last release, rolls back and uninstalls it on kind) run only when their paths change, and
-a required check that never starts blocks the merge. `govulncheck-nightly` does not run on pull requests.
+The required `manifests` job runs Helm unit tests, KubeLinter, Trivy and the
+[rendered chart checks](../security/ci-security.md#helm-security-checks).
+Keep `labels` and the path-filtered `helm.yml` jobs out of the required list.
+Checkov and the kind install, upgrade, rollback and uninstall tests run on chart-related
+changes. A required workflow skipped by a path filter can block unrelated merges.
 
 ### `release-branches` (branch ruleset)
 
@@ -153,8 +238,10 @@ active. Bypass list: empty, because a bypass actor skips every rule of its rules
 |------|-------|
 | Require signed commits | on: the commit a `v*` tag points at must carry a signature GitHub verifies |
 
-The signature of the tag object itself (`git tag -s` in [release-process.md](release-process.md)) is not enforced:
-neither GitHub nor the release workflow checks it, so it is a convention, not a control.
+The release workflow separately requires an SSH signature on the annotated tag object.
+Configure the approved public key in the repository variable `RELEASE_SSH_PUBLIC_KEY`
+before pushing a tag. Follow [release tag signing](release-process.md#release-tag-signing)
+even when the optional signed-commit ruleset is disabled.
 
 ## Security
 
@@ -164,9 +251,9 @@ Settings > Advanced Security (called "Code security" on older plans).
 |---------|-------|-----|
 | Private vulnerability reporting | on | the intake channel in `SECURITY.md` |
 | Dependency graph | on | needed by Dependabot alerts and `dependency-review` |
-| Dependabot alerts | on | Renovate reads them (`vulnerabilityAlerts`) |
-| Dependabot security updates | on | a fallback when Renovate is not running; Renovate usually opens the fix first |
-| Dependabot version updates | off (no `.github/dependabot.yml`) | Renovate owns version updates; both would open duplicate pull requests |
+| Dependabot alerts | on | supplies advisory-driven security updates |
+| Dependabot security updates | on | Dependabot handles GitHub advisories and Renovate checks OSV |
+| Dependabot version updates | disabled for all ecosystems | Renovate handles routine updates, including GitHub Actions |
 | Secret scanning | on | |
 | Push protection | on | blocks a push that contains a known secret format; `secret-scan.yml` covers the history |
 | Code scanning default setup | off | `codeql.yml` is the advanced setup; default setup and a CodeQL workflow cannot both run |
@@ -184,7 +271,7 @@ Settings > Actions > General.
 | Allow actions created by GitHub | on | `actions/*`, `github/codeql-action/*` |
 | Allow actions by verified creators | off | only the explicit list below |
 | Allowed actions and reusable workflows | see list | every third-party action in the workflows, including nested ones |
-| Require actions to be pinned to a full-length commit SHA | on | every `uses:` is SHA-pinned; Renovate keeps the pins current |
+| Require actions to be pinned to a full-length commit SHA | on | every `uses:` is SHA-pinned; Renovate updates the action pins |
 | Fork pull request workflows from outside collaborators | require approval for all external contributors | |
 | Workflow permissions | read repository contents and packages | each job asks for what it needs; workflows start from `permissions: {}` |
 | Allow GitHub Actions to create and approve pull requests | off | release-please uses a GitHub App token, see [release-process.md](release-process.md) |
@@ -195,12 +282,13 @@ Allowed third-party actions (update when a workflow adds one):
 
 ```text
 crazy-max/ghaction-github-labeler@*
-docker/build-push-action@*
+codecov/codecov-action@*
 docker/login-action@*
 docker/setup-buildx-action@*
 googleapis/release-please-action@*
 ossf/scorecard-action@*
 sigstore/cosign-installer@*
+step-security/harden-runner@*
 ```
 
 ## Environments

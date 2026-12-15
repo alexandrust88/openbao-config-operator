@@ -3,7 +3,6 @@ package secrets
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -90,7 +89,7 @@ func (RabbitMQConfigAdapter) Observe(ctx context.Context, c openbao.Client, obj 
 	path := obj.Spec.MountPath + "/config/lease"
 	lease, err := c.Read(ctx, path)
 	switch {
-	case errors.Is(err, openbao.ErrNotFound):
+	case openbao.IsPathNotFound(err):
 		return engine.Payload{}, obj.Status.Acquired != "", nil
 	case err != nil:
 		return nil, false, fmt.Errorf("read %s: %w", path, err)
@@ -140,7 +139,7 @@ func splitPayload(desired engine.Payload, keys []string) (picked, rest engine.Pa
 // absent path counts as differing.
 func writeIfDiffers(ctx context.Context, c openbao.Client, path string, body engine.Payload, fields engine.FieldSpec) (bool, error) {
 	current, err := c.Read(ctx, path)
-	if err != nil && !errors.Is(err, openbao.ErrNotFound) {
+	if err != nil && !openbao.IsPathNotFound(err) {
 		return false, fmt.Errorf("read %s: %w", path, err)
 	}
 	if len(engine.Diff(body, current, fields)) == 0 {

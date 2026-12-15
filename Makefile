@@ -190,7 +190,7 @@ test-e2e: setup-test-e2e ## Run the e2e tests, then delete the Kind cluster.
 
 .PHONY: test-e2e-run
 test-e2e-run: setup-test-e2e ## Run the e2e tests and keep the Kind cluster.
-	KIND="$(KIND)" KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -timeout 25m -v -ginkgo.v
+	KIND="$(KIND)" KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -timeout 40m -v -ginkgo.v
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: kind ## Tear down the Kind cluster used for e2e tests
@@ -218,11 +218,13 @@ helm-lint: helm ## Lint the Helm chart and render it with default values.
 	"$(HELM)" lint --strict $(CHART_DIR)
 	"$(HELM)" template openbao-config-operator $(CHART_DIR) --namespace openbao-config-operator > /dev/null
 
+.PHONY: helm-unittest
+helm-unittest: helm ## Run the chart tests with the Helm unittest plugin.
+	"$(HELM)" unittest -f 'tests/*_test.yaml' $(CHART_DIR)
+
 .PHONY: validate-manifests
 validate-manifests: kustomize helm kubeconform ## Validate the kustomize and Helm output against the Kubernetes schemas.
-	"$(KUSTOMIZE)" build config/default | "$(KUBECONFORM)" -strict -ignore-missing-schemas -summary
-	"$(HELM)" template openbao-config-operator $(CHART_DIR) --namespace openbao-config-operator | \
-		"$(KUBECONFORM)" -strict -ignore-missing-schemas -summary
+	KUSTOMIZE="$(KUSTOMIZE)" HELM="$(HELM)" KUBECONFORM="$(KUBECONFORM)" CHART_DIR="$(CHART_DIR)" hack/chart/validate.sh
 
 # Env: IMAGE (required, repository:tag already loaded into the kind cluster), KIND_CLUSTER (default obco-helm),
 # PREVIOUS_CHART, PREVIOUS_VERSION, NAMESPACE, ARTIFACTS_DIR; see hack/chart/lifecycle.sh.
@@ -344,10 +346,20 @@ CRANE ?= $(LOCALBIN)/crane
 ## Tool Versions (the golangci-lint version lives in .custom-gcl.yml, which builds it)
 # renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
 KUSTOMIZE_VERSION ?= v5.8.1
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/kustomize version=kustomize/v5.8.1
+KUSTOMIZE_SHA256_linux_amd64 ?= 029a7f0f4e1932c52a0476cf02a0fd855c0bb85694b82c338fc648dcb53a819d
 # renovate: datasource=go depName=sigs.k8s.io/controller-tools
 CONTROLLER_TOOLS_VERSION ?= v0.20.1
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-tools version=v0.20.1
+CONTROLLER_TOOLS_SHA256_linux_amd64 ?= 55ba0a1f7205cb529b03c09af0ee1d37e0ff30544b13569c0bf7873976af6ef3
+# renovate: datasource=github-releases depName=kubernetes-sigs/controller-runtime
+ENVTEST_TOOL_VERSION ?= v0.23.3
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-runtime version=v0.23.3
+ENVTEST_TOOL_SHA256_linux_amd64 ?= 90564d1ca65feddd5e0cc817632ba55ee82727212ed455245146b409e8a6bc16
 # renovate: datasource=go depName=sigs.k8s.io/kind
 KIND_VERSION ?= v0.33.0
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/kind version=v0.33.0
+KIND_SHA256_linux_amd64 ?= aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
 # renovate: datasource=go depName=golang.org/x/vuln
 GOVULNCHECK_VERSION ?= v1.9.0
 # renovate: datasource=github-releases depName=helm/helm
@@ -358,17 +370,25 @@ HELM_SHA256_linux_arm64 ?= 8cf8f66ecbc252ac8f7f06cca68aba88508ddfde3a6a34feb1678
 HELM_SHA256_darwin_arm64 ?= 6b4e61c8cd27d99e5a801e63ff25dd5c70b36875c2cd659d3e9ce6b76fc23198
 # renovate: datasource=go depName=github.com/yannh/kubeconform
 KUBECONFORM_VERSION ?= v0.8.0
-# renovate: datasource=go depName=github.com/mikefarah/yq/v4
+# renovate: datasource=github-release-attachments depName=yannh/kubeconform version=v0.8.0
+KUBECONFORM_SHA256_linux_amd64 ?= 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+# renovate: datasource=github-releases depName=mikefarah/yq
 YQ_VERSION ?= v4.54.3
+# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
+YQ_SHA256_linux_amd64 ?= 09a25baa0e136b8633949e03117fc82cb9e50d10910f988ef17a1305539ebce4
+# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
+YQ_SHA256_linux_arm64 ?= 980de87c439acb5172707560dd137e9fe4a1628af5aaf6f33b293f04c71d4e9d
+# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
+YQ_SHA256_darwin_arm64 ?= 153069933ca07d6a3a2212641a4393f198aea0c7bfc7418a4a9d11445792cd6d
 # renovate: datasource=github-releases depName=openbao/openbao
-BAO_VERSION ?= v2.7.2
+BAO_VERSION ?= v2.7.3
 # The *_SHA256_<os>_<arch> pins come from each release's published checksums; renovate moves them with the version.
-# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.2
-BAO_SHA256_linux_amd64 ?= 582b1f3c2fdc5afd443b2d57a225ef654de75adea609fdb66731fd582a9cbc96
-# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.2
-BAO_SHA256_linux_arm64 ?= 5b97bf816fa820e5e521abec1db19c6161fcca2f666cf4a84e335089c0e83edd
-# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.2
-BAO_SHA256_darwin_arm64 ?= 2b4fc131910f4b075b2e1c9a9de67c461489491a8f03fbdc73387294d67d9547
+# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.3
+BAO_SHA256_linux_amd64 ?= 131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd
+# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.3
+BAO_SHA256_linux_arm64 ?= b505b07af4206fdf0e81b747fcb7e9e63f2c2b05e26ead973cce62d0ed07d0e0
+# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.3
+BAO_SHA256_darwin_arm64 ?= 1189f85499b36c0134e8e6bf0bffe71dfe1b085ab5d223324a5bccc2a59d62f7
 # renovate: datasource=github-releases depName=anchore/syft
 SYFT_VERSION ?= v1.57.1
 # renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.1
@@ -411,6 +431,8 @@ OCM_SHA256_linux_arm64 ?= e16c66ec3fe6932ed578e898f8fbe97c95d43405878f550b30b1a7
 OCM_SHA256_darwin_arm64 ?= c564302e999035ac98b54b61e9467be82c9de5e03087807cab025edb4643c35d
 # renovate: datasource=go depName=github.com/google/go-containerregistry
 CRANE_VERSION ?= v0.22.1
+# renovate: datasource=github-release-attachments depName=google/go-containerregistry version=v0.22.1
+CRANE_SHA256_linux_amd64 ?= 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 # renovate: datasource=docker depName=kindest/node
 KIND_NODE_IMAGE ?= kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
 # renovate: datasource=docker depName=moby/buildkit
@@ -431,12 +453,20 @@ ENVTEST_K8S_VERSION ?= $(shell v='$(call gomodver,k8s.io/api)'; \
 .PHONY: kustomize
 kustomize: $(KUSTOMIZE) ## Download kustomize locally if necessary.
 $(KUSTOMIZE): $(LOCALBIN)
+ifeq ($(HOST_OS)_$(HOST_ARCH),linux_amd64)
+	$(call download-tool,$(KUSTOMIZE),$(KUSTOMIZE_VERSION),https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/$(KUSTOMIZE_VERSION),kustomize_$(KUSTOMIZE_VERSION)_linux_amd64.tar.gz,$(KUSTOMIZE_SHA256_linux_amd64),kustomize)
+else
 	$(call go-install-tool,$(KUSTOMIZE),sigs.k8s.io/kustomize/kustomize/v5,$(KUSTOMIZE_VERSION))
+endif
 
 .PHONY: controller-gen
 controller-gen: $(CONTROLLER_GEN) ## Download controller-gen locally if necessary.
 $(CONTROLLER_GEN): $(LOCALBIN)
+ifeq ($(HOST_OS)_$(HOST_ARCH),linux_amd64)
+	$(call download-tool,$(CONTROLLER_GEN),$(CONTROLLER_TOOLS_VERSION),https://github.com/kubernetes-sigs/controller-tools/releases/download/$(CONTROLLER_TOOLS_VERSION),controller-gen-linux-amd64,$(CONTROLLER_TOOLS_SHA256_linux_amd64),)
+else
 	$(call go-install-tool,$(CONTROLLER_GEN),sigs.k8s.io/controller-tools/cmd/controller-gen,$(CONTROLLER_TOOLS_VERSION))
+endif
 
 .PHONY: setup-envtest
 setup-envtest: envtest ## Download the binaries required for ENVTEST in the local bin directory.
@@ -449,20 +479,31 @@ setup-envtest: envtest ## Download the binaries required for ENVTEST in the loca
 .PHONY: envtest
 envtest: $(ENVTEST) ## Download setup-envtest locally if necessary.
 $(ENVTEST): $(LOCALBIN)
+ifeq ($(HOST_OS)_$(HOST_ARCH),linux_amd64)
+	$(call download-tool,$(ENVTEST),$(ENVTEST_TOOL_VERSION),https://github.com/kubernetes-sigs/controller-runtime/releases/download/$(ENVTEST_TOOL_VERSION),setup-envtest-linux-amd64,$(ENVTEST_TOOL_SHA256_linux_amd64),)
+else
 	$(call go-install-tool,$(ENVTEST),sigs.k8s.io/controller-runtime/tools/setup-envtest,$(ENVTEST_VERSION))
+endif
 
 .PHONY: golangci-lint
 golangci-lint: $(GOLANGCI_LINT) ## Build golangci-lint with the module plugins from .custom-gcl.yml if necessary.
+# Checkout timestamps change on every runner. Compare the plugin configuration by content.
 $(GOLANGCI_LINT): .custom-gcl.yml | $(LOCALBIN)
-	@set -e; tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
+	@set -e; if [ -x "$@" ] && cmp -s .custom-gcl.yml "$@.config"; then exit 0; fi; \
+	tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
 	echo "Building custom golangci-lint $(GOLANGCI_LINT_VERSION) with plugins..."; \
 	GOBIN="$$tmp" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION); \
-	"$$tmp/golangci-lint" custom --destination "$(LOCALBIN)" --name "$(notdir $(GOLANGCI_LINT))"
+	"$$tmp/golangci-lint" custom --destination "$(LOCALBIN)" --name "$(notdir $(GOLANGCI_LINT))"; \
+	cp .custom-gcl.yml "$@.config"
 
 .PHONY: kind
 kind: $(KIND) ## Download kind locally if necessary.
 $(KIND): $(LOCALBIN)
+ifeq ($(HOST_OS)_$(HOST_ARCH),linux_amd64)
+	$(call download-tool,$(KIND),$(KIND_VERSION),https://github.com/kubernetes-sigs/kind/releases/download/$(KIND_VERSION),kind-linux-amd64,$(KIND_SHA256_linux_amd64),)
+else
 	$(call go-install-tool,$(KIND),sigs.k8s.io/kind,$(KIND_VERSION))
+endif
 
 .PHONY: govulncheck-tool
 govulncheck-tool: $(GOVULNCHECK) ## Download govulncheck locally if necessary.
@@ -472,12 +513,16 @@ $(GOVULNCHECK): $(LOCALBIN)
 .PHONY: kubeconform
 kubeconform: $(KUBECONFORM) ## Download kubeconform locally if necessary.
 $(KUBECONFORM): $(LOCALBIN)
+ifeq ($(HOST_OS)_$(HOST_ARCH),linux_amd64)
+	$(call download-tool,$(KUBECONFORM),$(KUBECONFORM_VERSION),https://github.com/yannh/kubeconform/releases/download/$(KUBECONFORM_VERSION),kubeconform-linux-amd64.tar.gz,$(KUBECONFORM_SHA256_linux_amd64),kubeconform)
+else
 	$(call go-install-tool,$(KUBECONFORM),github.com/yannh/kubeconform/cmd/kubeconform,$(KUBECONFORM_VERSION))
+endif
 
 .PHONY: yq
 yq: $(YQ) ## Download yq locally if necessary.
 $(YQ): $(LOCALBIN)
-	$(call go-install-tool,$(YQ),github.com/mikefarah/yq/v4,$(YQ_VERSION))
+	$(call download-tool,$(YQ),$(YQ_VERSION),https://github.com/mikefarah/yq/releases/download/$(YQ_VERSION),yq_$(HOST_OS)_$(HOST_ARCH).tar.gz,$(YQ_SHA256_$(HOST_OS)_$(HOST_ARCH)),./yq_$(HOST_OS)_$(HOST_ARCH))
 
 .PHONY: helm
 helm: $(HELM) ## Download helm locally if necessary.
@@ -518,7 +563,11 @@ $(OCM): $(LOCALBIN)
 .PHONY: crane
 crane: $(CRANE) ## Download crane locally if necessary.
 $(CRANE): $(LOCALBIN)
+ifeq ($(HOST_OS)_$(HOST_ARCH),linux_amd64)
+	$(call download-tool,$(CRANE),$(CRANE_VERSION),https://github.com/google/go-containerregistry/releases/download/$(CRANE_VERSION),go-containerregistry_Linux_x86_64.tar.gz,$(CRANE_SHA256_linux_amd64),crane)
+else
 	$(call go-install-tool,$(CRANE),github.com/google/go-containerregistry/cmd/crane,$(CRANE_VERSION))
+endif
 
 # go-install-tool will 'go install' any package with custom target and name of binary, if it doesn't exist
 # $1 - target path with name of binary
@@ -537,14 +586,14 @@ mv "$(LOCALBIN)/$$(basename "$(1)")" "$(1)-$(3)" ;\
 ln -sf "$$(realpath "$(1)-$(3)")" "$(1)"
 endef
 
-# download-tool fetches a release tarball, verifies it against the sha256 pinned in this Makefile (a checksum file
+# download-tool fetches a release asset, verifies it against the sha256 pinned in this Makefile (a checksum file
 # of the same release can be replaced together with the tarball) and extracts one binary
 # $1 - target path with name of binary
 # $2 - version
 # $3 - base url of the release
-# $4 - tarball name
-# $5 - pinned sha256 of the tarball
-# $6 - path of the binary inside the tarball
+# $4 - asset name
+# $5 - pinned sha256 of the asset
+# $6 - path of the binary inside the tarball, empty for an uncompressed binary
 define download-tool
 @[ -f "$(1)-$(2)" ] || { \
 set -e; \
@@ -553,8 +602,9 @@ tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
 echo "Downloading $(3)/$(4)"; \
 curl -fsSLo "$$tmp/$(4)" "$(3)/$(4)"; \
 echo "$(5)  $$tmp/$(4)" | shasum -a 256 -c -; \
-tar -xzf "$$tmp/$(4)" -C "$$tmp" "$(6)"; \
-mv "$$tmp/$(6)" "$(1)-$(2)"; \
+if [ -n "$(6)" ]; then tar -xzf "$$tmp/$(4)" -C "$$tmp" "$(6)"; fi; \
+chmod 755 "$$tmp/$(if $(6),$(6),$(4))"; \
+mv "$$tmp/$(if $(6),$(6),$(4))" "$(1)-$(2)"; \
 } ;\
 ln -sf "$$(realpath "$(1)-$(2)")" "$(1)"
 endef

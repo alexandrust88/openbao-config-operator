@@ -87,3 +87,31 @@ spec:
     name: openbao
   creationPolicy: CreateOrAdopt
   mountPath: transit
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: SSHZeroAddressConfig
+metadata:
+  name: ssh-zeroaddress
+spec:
+  connectionRef:
+    kind: BaoConnection
+    name: openbao
+  mountPath: ssh
+  allowAnyAddress: true
+  roles:
+    - ssh-otp
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: SSHRole
+metadata:
+  name: ssh-otp
+spec:
+  connectionRef:
+    name: openbao
+  mountPath: ssh
+  keyType: otp
+  defaultUser: ubuntu
+  cidrList:
+    - 10.20.0.0/16
+  excludeCIDRList:
+    - 10.20.0.0/24

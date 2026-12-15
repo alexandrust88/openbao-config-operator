@@ -2,7 +2,6 @@ package secrets
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 
@@ -143,7 +142,7 @@ func writeDatabaseRole(ctx context.Context, c openbao.Client, path string, desir
 // typed values (key_bits: 2048), so its values are compared as strings.
 func readDatabaseRole(ctx context.Context, c openbao.Client, path string) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

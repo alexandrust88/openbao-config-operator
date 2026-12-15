@@ -13,13 +13,18 @@ and the [release process](../maintainers/release-process.md#openbao-versions).
 | component | declared compatibility | verified with |
 |-----------|-----------|--------------|
 | OpenBao | 2.6 and 2.7 under the release policy; minimum 2.6, with endpoint-specific limits | 2.7.2 on a running server; 2.6 by its OpenAPI description only |
-| Kubernetes | 1.31 or later (chart `kubeVersion: ">=1.31.0-0"`) | Kubernetes 1.35 |
+| Kubernetes | 1.31 or later (chart `kubeVersion: ">=1.31.0-0"`) | Kubernetes 1.35 in kind, [static manifest checks](../security/ci-security.md#helm-compatibility-checks) on 1.31–1.37 |
 | Helm | 3.8 or later, for OCI charts | Helm 4.3 |
 | Image architectures | `linux/amd64`, `linux/arm64` | both architectures in the published multi-arch index |
 
 ## OpenBao
 
-**Runtime compatibility is verified on 2.7.2.** The 2.6 OpenAPI snapshot establishes that a path or
+**Runtime compatibility is verified on 2.7.2.** CI and the examples now target
+[OpenBao 2.7.3](https://github.com/openbao/openbao/releases/tag/v2.7.3).
+New auth mounts on 2.7.3 treat entity and group aliases as case-sensitive by default.
+Match the spelling and case of aliases to the claims your identity provider sends.
+
+The 2.6 OpenAPI snapshot establishes that a path or
 field exists in that API description; it does not exercise authentication, defaults, reads,
 writes or deletion on a running 2.6 server. Treat 2.6 as a declared compatibility target with
 incomplete runtime evidence, and test the kinds you use before upgrading or deploying there.

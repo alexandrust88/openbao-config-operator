@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"strconv"
@@ -79,7 +78,7 @@ func putLeeways(p engine.Payload, l authv1alpha1.JWTLeeways, def map[string]int6
 // when they differ from their default.
 func readWithDefaults(ctx context.Context, c openbao.Client, path string, defaults engine.Payload) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

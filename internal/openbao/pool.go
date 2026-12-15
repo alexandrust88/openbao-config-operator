@@ -30,8 +30,7 @@ const sharedLoginTimeout = time.Minute
 // sessionIDs numbers sessions, so a client's Identity is never reused by a later session.
 var sessionIDs atomic.Uint64
 
-// errLoginInvalidated is returned to the callers of a login that Invalidate overtook.
-var errLoginInvalidated = errors.New("connection invalidated during login, retry")
+var errLoginInvalidated = errors.New("connection invalidated, resolve a new client")
 
 // Pool caches one authenticated client per connection. Tokens are refreshed lazily on the request path, so apart
 // from a login in flight the pool runs no goroutines, and it needs no shutdown.
@@ -156,7 +155,7 @@ func (p *Pool) cached(key, fp string) *session {
 }
 
 // Invalidate drops the cached client for key and its metric series, and revokes the token it logged in for. A
-// client already handed out logs in again on its next request.
+// client already handed out must be replaced before its next request.
 func (p *Pool) Invalidate(key string) {
 	p.mu.Lock()
 	e, ok := p.entries[key]
@@ -212,6 +211,7 @@ type session struct {
 }
 
 type tokenState struct {
+	retired    bool
 	token      string
 	loginTTL   time.Duration
 	renewable  bool
@@ -253,7 +253,14 @@ func (s *session) close() {
 // dropped or replaced connection leaves no live token behind. A static token (TokenAuth), which no login issued,
 // belongs to whoever issued it and is kept.
 func (s *session) retire() {
-	st := s.state()
+	s.mu.Lock()
+	st := s.tok
+	s.tok = tokenState{retired: true}
+	s.mu.Unlock()
+	s.revoke(st)
+}
+
+func (s *session) revoke(st tokenState) {
 	token := st.token
 	if !st.issued || token == "" {
 		s.close()
@@ -346,7 +353,9 @@ func (s *session) fresh(st tokenState) bool {
 }
 
 func (s *session) token(ctx context.Context) (string, error) {
-	if st := s.state(); s.fresh(st) {
+	if st := s.state(); st.retired {
+		return "", errLoginInvalidated
+	} else if s.fresh(st) {
 		return st.token, nil
 	}
 	if err := s.acquire(ctx); err != nil {
@@ -371,6 +380,9 @@ func (s *session) relogin(ctx context.Context, stale string) (string, bool, erro
 	}
 	defer s.release()
 	st := s.state()
+	if st.retired {
+		return "", false, errLoginInvalidated
+	}
 	if st.token != stale {
 		return st.token, st.token != "", nil
 	}
@@ -401,12 +413,18 @@ func (s *session) renew(ctx context.Context, st tokenState) bool {
 	st.renewable = secret.Auth.Renewable
 	st.refreshAt = refreshAt(s.now(), ttl, st.renewable)
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tok.retired {
+		return false
+	}
 	s.tok = st
-	s.mu.Unlock()
 	return true
 }
 
 func (s *session) login(ctx context.Context) (string, error) {
+	if s.state().retired {
+		return "", errLoginInvalidated
+	}
 	var issued bool
 	token, ttl, renewable, err := s.auth.Login(ctx, loginClient{s: s, wrote: &issued})
 	if err == nil && token == "" {
@@ -418,8 +436,7 @@ func (s *session) login(ctx context.Context) (string, error) {
 	}
 	loginsTotal.WithLabelValues(s.connection, resultSuccess).Inc()
 	now := s.now()
-	s.mu.Lock()
-	s.tok = tokenState{
+	st := tokenState{
 		token:      token,
 		loginTTL:   ttl,
 		renewable:  renewable,
@@ -427,6 +444,13 @@ func (s *session) login(ctx context.Context) (string, error) {
 		loggedInAt: now,
 		issued:     issued,
 	}
+	s.mu.Lock()
+	if s.tok.retired {
+		s.mu.Unlock()
+		s.revoke(st)
+		return "", errLoginInvalidated
+	}
+	s.tok = st
 	s.mu.Unlock()
 	return token, nil
 }

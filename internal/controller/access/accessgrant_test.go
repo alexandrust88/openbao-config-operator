@@ -16,6 +16,7 @@ import (
 	commonv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/common/v1alpha1"
 	sysv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/sys/v1alpha1"
 	"github.com/alexandrust88/openbao-config-operator/internal/engine"
+	"github.com/alexandrust88/openbao-config-operator/internal/openbao"
 )
 
 const k8sAccessor = "auth_kubernetes_f63563f6"
@@ -352,5 +353,23 @@ func TestAccessGrantDeleteOrder(t *testing.T) {
 	}
 	if len(g.Status.Children) != 0 {
 		t.Errorf("children left: %v", g.Status.Children)
+	}
+}
+
+type missingChildNamespace struct{ fakeBao }
+
+func (f missingChildNamespace) Read(ctx context.Context, path string) (map[string]any, error) {
+	if path == "sys/auth" {
+		return f.fakeBao.Read(ctx, path)
+	}
+	return nil, &openbao.ResponseError{StatusCode: 404, Errors: []string{"namespace not found"}}
+}
+
+func TestAccessGrantObserveMissingNamespace(t *testing.T) {
+	f := newFakeBao()
+	seedAuthTable(f)
+	_, found, err := AccessGrantAdapter{}.Observe(t.Context(), missingChildNamespace{f}, newGrant())
+	if found || !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		t.Fatalf("found=%v err=%v, want the namespace error", found, err)
 	}
 }

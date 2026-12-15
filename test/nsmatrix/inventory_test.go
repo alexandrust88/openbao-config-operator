@@ -28,8 +28,8 @@ func TestNamespaceCatalogue(t *testing.T) {
 			builtin++
 		}
 	}
-	if builtin != 71 || plugin != 52 {
-		t.Fatalf("namespace matrix inventory: %d builtin managed kinds, %d plugin kinds; want 71 and 52", builtin, plugin)
+	if builtin != 72 || plugin != 52 {
+		t.Fatalf("namespace matrix inventory: %d builtin managed kinds, %d plugin kinds; want 72 and 52", builtin, plugin)
 	}
 	for kind := range nsmConnectionKinds {
 		if availability[kind] != "builtin" {

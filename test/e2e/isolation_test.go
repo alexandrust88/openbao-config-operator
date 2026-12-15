@@ -136,6 +136,8 @@ var _ = Describe("tenant isolation", Ordered, func() {
 			Expect(bao("read", "-namespace="+ns, "-field=policy", "sys/policies/acl/tenant")).
 				To(ContainSubstring(`path "sys/policies/acl/app-*"`))
 			Expect(bao("read", "-namespace="+ns, "-field=audience", "auth/kubernetes/role/operator")).To(Equal("openbao"))
+			Expect(bao("read", "-namespace="+ns, "-field=kubernetes_host", "auth/kubernetes/config")).
+				To(Equal("https://kubernetes.default.svc"), "KubernetesAuthConfig spec.kubernetesHost in spec.openbaoNamespace %s", ns)
 		}
 	})
 
@@ -204,7 +206,7 @@ var _ = Describe("tenant isolation", Ordered, func() {
 		expectConnectionRefused("borrowed-sa", corev1alpha1.ReasonAuthenticationFailed)
 		Expect(conditionField(tenantBNamespace, connectionResource, "borrowed-sa", commonv1alpha1.ConditionReady,
 			"message")).To(ContainSubstring("serviceaccount " + tenantBNamespace + "/obco-a"))
-		mustRunStdin(borrowedServiceAccountPolicy, "kubectl", "create", "-f", "-")
+		mustRunStdin(borrowedServiceAccountPolicy, "create", "-f", "-")
 		expectRefused(policyResource, "via-borrowed-sa", commonv1alpha1.ReasonConnectionNotReady)
 
 		By("tenant-b's own ServiceAccount on tenant-a's OpenBao namespace and role")
@@ -236,6 +238,34 @@ var _ = Describe("tenant isolation", Ordered, func() {
 		Consistently(isolationHolds).WithTimeout(driftInterval * 5 / 2).WithPolling(5 * time.Second).Should(Succeed())
 	})
 
+	It("blocks updates through a previously authenticated connection until the namespace is admitted again", func() {
+		const label = "e2e.obco.dev/isolation"
+		policy := func() string {
+			return bao("read", "-namespace="+baoTenantB, "-field=policy", "sys/policies/acl/app-b")
+		}
+		before := policy()
+		mustRun("kubectl", "label", "namespace", tenantBNamespace, label+"-")
+		DeferCleanup(func() {
+			if CurrentSpecReport().Failed() {
+				runBestEffort("kubectl", "label", "namespace", tenantBNamespace, label+"=tenant", "--overwrite")
+			}
+		})
+		expectConnectionRefused("tenant-b", commonv1alpha1.ReasonConnectionDenied)
+
+		const patch = `{"spec":{"policy":"path \"secret/data/after-regrant\" { capabilities = [\"read\"] }"}}`
+		generation := mustRun("kubectl", "-n", tenantBNamespace, "patch", policyResource, "app",
+			"--type=merge", "-p", patch, "-o", "jsonpath={.metadata.generation}")
+		Eventually(conditionField).WithArguments(tenantBNamespace, policyResource, "app",
+			commonv1alpha1.ConditionSynced, "observedGeneration").WithTimeout(isolationRefusedTimeout).Should(Equal(generation))
+		expectRefused(policyResource, "app", commonv1alpha1.ReasonConnectionNotReady)
+		Expect(policy()).To(Equal(before))
+
+		mustRun("kubectl", "label", "namespace", tenantBNamespace, label+"=tenant")
+		Eventually(conditionField).WithArguments(tenantBNamespace, policyResource, "app",
+			commonv1alpha1.ConditionReady, "status").WithTimeout(isolationReadyTimeout).Should(Equal("True"))
+		Expect(policy()).To(ContainSubstring(`path "secret/data/after-regrant"`))
+	})
+
 	It("removes both tenants from Kubernetes and OpenBao", func() {
 		removeIsolationTenants()
 		for _, ns := range []string{baoTenantA, baoTenantB} {
@@ -259,7 +289,7 @@ func expectRefused(resource, name string, reasons ...string) {
 	ExpectWithOffset(1, ready).To(Equal("False"), "%s %s", resource, name)
 }
 
-// expectConnectionRefused waits until a tenant-b connection reports reason and checks it never authenticated.
+// expectConnectionRefused waits until a tenant-b connection reports reason and checks it is no longer authenticated.
 func expectConnectionRefused(name, reason string) {
 	EventuallyWithOffset(1, conditionField).
 		WithArguments(tenantBNamespace, connectionResource, name, commonv1alpha1.ConditionReady, "reason").
@@ -287,8 +317,8 @@ func expectNotWritten(path string) {
 	}
 }
 
-func mustRunStdin(stdin, name string, args ...string) {
-	_, err := runStdin(stdin, name, args...)
+func mustRunStdin(stdin string, args ...string) {
+	_, err := runStdin(stdin, "kubectl", args...)
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 }
 

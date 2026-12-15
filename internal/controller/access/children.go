@@ -171,10 +171,10 @@ func deleteChildren(ctx context.Context, c openbao.Client, children []accessv1al
 	return nil
 }
 
-// readIfExists reads p and reports found=false on a 404.
+// readIfExists reports an absent child only when its namespace exists.
 func readIfExists(ctx context.Context, c openbao.Client, p string) (map[string]any, bool, error) {
 	data, err := c.Read(ctx, p)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

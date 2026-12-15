@@ -73,7 +73,7 @@ var confMountTypes = func() map[string]confMount {
 		{typ: "database"}:               {"DatabaseConnection", "DatabaseRole", "DatabaseStaticRole"},
 		{typ: "pki"}:                    {"PKIIssuer", "PKIKey", "PKIRole", "PKICELRole", "PKIKeyConfig", "PKIConfig", "PKIACMEConfig", "PKIAutoTidy"},
 		{typ: "transit"}:                {"TransitKey", "TransitCacheConfig", "TransitKeyConfig"},
-		{typ: "ssh"}:                    {"SSHCA", "SSHRole"},
+		{typ: "ssh"}:                    {"SSHCA", "SSHRole", "SSHZeroAddressConfig"},
 		{typ: "kubernetes"}:             {"KubernetesSecretsConfig", "KubernetesSecretsRole"},
 		{typ: "rabbitmq"}:               {"RabbitMQConfig", "RabbitMQRole"},
 		{typ: "totp"}:                   {"TOTPKey"},
@@ -243,6 +243,9 @@ func confLoadCatalog(t *testing.T, root, crdDir string) *confCatalog {
 		}
 		if fixture := confDecodeFile(t, filepath.Join(root, "test", "conformance", "fixtures", k.Short, name)); fixture != nil {
 			k.Docs, k.Prereqs = confOverlay(k.Kind, k.Docs, fixture)
+		}
+		if k.Kind == "JWTAuthConfig" {
+			confJWTKeyFixture(t, k)
 		}
 		c.kinds = append(c.kinds, k)
 	}
@@ -420,14 +423,15 @@ type confRef struct {
 // document whose spec.name, or metadata.name when spec.name is unset, equals the value; without one, the first
 // example of that kind renamed to the value, without the output Secret the original already owns.
 var confNameReferents = map[string]map[string]string{
-	"AccessGrant":         {"rules.level": "AccessLevel"},
-	"AccessLayout":        {"roles.levels.level": "AccessLevel"},
-	"MFALoginEnforcement": {"entities.entityName": "IdentityEntity", "groups.groupName": "IdentityGroup"},
-	"OIDCAssignment":      {"entities.entityName": "IdentityEntity", "groups.groupName": "IdentityGroup"},
-	"OIDCClient":          {"key": "OIDCKey", "assignments": "OIDCAssignment"},
-	"OIDCProvider":        {"allowedClients.clientName": "OIDCClient", "scopesSupported": "OIDCScope"},
-	"OIDCRole":            {"key": "OIDCKey"},
-	"RandomSecret":        {"passwordPolicyName": "PasswordPolicy"},
+	"SSHZeroAddressConfig": {"roles": "SSHRole"},
+	"AccessGrant":          {"rules.level": "AccessLevel"},
+	"AccessLayout":         {"roles.levels.level": "AccessLevel"},
+	"MFALoginEnforcement":  {"entities.entityName": "IdentityEntity", "groups.groupName": "IdentityGroup"},
+	"OIDCAssignment":       {"entities.entityName": "IdentityEntity", "groups.groupName": "IdentityGroup"},
+	"OIDCClient":           {"key": "OIDCKey", "assignments": "OIDCAssignment"},
+	"OIDCProvider":         {"allowedClients.clientName": "OIDCClient", "scopesSupported": "OIDCScope"},
+	"OIDCRole":             {"key": "OIDCKey"},
+	"RandomSecret":         {"passwordPolicyName": "PasswordPolicy"},
 }
 
 // confSortedKeys returns the keys of the document index in order, so a cloned referent is chosen deterministically.

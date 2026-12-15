@@ -10,48 +10,44 @@ hide:
 
 # Manage OpenBao configuration with Kubernetes and GitOps
 
-OpenBao Config Operator configures an OpenBao server you already run: policies, auth methods,
-secrets engines and OpenBao namespaces, each as a typed Kubernetes custom resource. It does not
-deploy, initialise, unseal or upgrade OpenBao.
+Declare OpenBao policies, auth methods, secrets engines and tenant namespaces as Kubernetes
+custom resources. OpenBao Config Operator reconciles them against a server you already run.
+You manage the server’s deployment, initialisation, unsealing and upgrades separately.
 { .obco-hero__pitch }
-
-Status: 1.0.0, API `v1alpha1`, latest release @TAG@. For OpenBao 2.6 and 2.7 on Kubernetes 1.31 or later
-([Compatibility](reference/compatibility.md)).
 
 [Quickstart on kind](get-started/quickstart.md){ .md-button .md-button--primary }
 [Install on a cluster](get-started/install.md){ .md-button }
 
-[Kind catalogue](kinds.md) · [API reference](reference/api/index.md) · [Security](security.md)
+[Connect an existing server](get-started/connect.md) · [API reference](reference/api/index.md) · [Example manifests](reference/examples/index.md)
 
 </div>
 
 ## Choose a task
 
-| You want to… | Follow this path |
-|--------------|------------------|
-| Learn the workflow from installation to a Ready policy | [Quickstart on kind](get-started/quickstart.md) |
-| Define and update an ACL policy | [Manage OpenBao policies](guides/policies.md) |
-| Reconcile OpenBao configuration from Git | [Argo CD](guides/argocd.md), [Flux](guides/flux.md) |
-| Give each tenant, a team with its own Kubernetes namespace, an OpenBao namespace and a connection of its own | [Namespaces and tenants](guides/namespaces-and-tenants.md); to learn it on kind, [Onboard two tenants](tutorials/tenant-onboarding.md) |
-| Configure OIDC login, JWT roles and group mappings | [JWT and OIDC authentication](guides/jwt-oidc-auth.md) |
-| Adopt configuration already present in OpenBao | [Import existing OpenBao configuration safely](guides/import.md) |
+| Goal | Start here |
+|------|------------|
+| Check a release before deployment | [Verify signatures and SBOMs](security/hardening.md#verify-the-release) and [enforce admission with Kyverno or Sigstore](security/release-admission.md) |
+| Find a CRD for an OpenBao API path | [Kind catalogue](kinds.md) and [API coverage](api-coverage.md) |
+| Write a policy and grant access to a workload | [ACL policies](guides/policies.md) and [Kubernetes authentication](guides/kubernetes-auth.md) |
+| Map identity provider groups to OpenBao policies | [JWT and OIDC authentication](guides/jwt-oidc-auth.md) |
+| Isolate two teams on one server | [Tenant onboarding tutorial](tutorials/tenant-onboarding.md) and [namespace boundaries](guides/namespaces-and-tenants.md) |
+| Deploy configuration from Git | [Argo CD](guides/argocd.md) or [Flux](guides/flux.md) |
+| Diagnose a resource that is not ready | [Status and events](reference/status-and-events.md) and [troubleshooting](operate/troubleshooting.md) |
 
 ## Why this operator
 
-Keep OpenBao configuration in Git. Each object is one custom resource. Each tenant gets an OpenBao
-namespace, OpenBao's own isolated set of policies, auth methods and mounts, which is separate from
-the tenant's Kubernetes namespace. The platform team gives each tenant a connection that logs in
-with an identity from the tenant's Kubernetes namespace, so that identity's OpenBao policy is the
-limit of what the tenant can change. The operator writes only when OpenBao differs from the spec.
+A platform team can delegate policy changes without sharing an administrator token. For example,
+a team declares an [`ACLPolicy`](reference/api/sys-aclpolicy.md) in its Kubernetes namespace.
+Its `spec.connectionRef` selects a [`BaoConnection`](reference/api/core-baoconnection.md).
+The operator uses that connection’s permissions to write the policy in OpenBao. The team can
+check `status.conditions` to see whether OpenBao accepted the change.
 
-[Why this operator exists](concepts/why.md) compares it with other tools. The
-[architecture decisions](adr/README.md) list each choice in one sentence.
+[Compare approaches](concepts/why.md) or review the [architecture decisions](adr/README.md).
 
-The product version is 1.0.0 and the API is `v1alpha1`: fields can still change in a minor release under the
-[deprecation policy](reference/compatibility.md#deprecation-policy). The API groups are `<area>.obco.dev/v1alpha1`,
-under a domain the project owns.
-Check the [known limitations](reference/limitations.md) before you point the operator at production
-configuration.
+!!! note "Before using the operator in production"
+    Check [compatibility](reference/compatibility.md), [known limitations](reference/limitations.md)
+    and the [hardening guide](security/hardening.md). The API is `v1alpha1`. Fields can change
+    in a minor release under the [deprecation policy](reference/compatibility.md#deprecation-policy).
 
 ## Features
 
@@ -61,18 +57,17 @@ configuration.
 
     ---
 
-    One custom resource is one object at one OpenBao API path, such as a policy, an auth role or a
-    secrets engine. `BaoEndpoint` covers any path without a typed kind.
+    Look up a kind’s required fields, defaults and examples before writing a manifest.
+    For paths without a typed kind, review the security implications of `BaoEndpoint`.
 
-    [:octicons-arrow-right-24: Kind catalogue](kinds.md)
+    [:octicons-arrow-right-24: API reference](reference/api/index.md)
 
--   :material-account-lock:{ .lg .middle } **Each tenant logs in as itself**
+-   :material-account-lock:{ .lg .middle } **Tenant connections**
 
     ---
 
-    The platform team creates the `BaoServer` and each tenant's `BaoConnection`. The connection
-    logs in with an identity from the tenant's Kubernetes namespace, never as the operator, and that
-    identity's OpenBao policy is the limit.
+    A `BaoServer` defines the server address and TLS trust. A tenant connection selects
+    the server, authentication method and base OpenBao namespace.
 
     [:octicons-arrow-right-24: Connections](reference/connections.md)
 
@@ -80,8 +75,8 @@ configuration.
 
     ---
 
-    A steady-state reconcile reads and does not write. The load test recorded zero OpenBao writes and zero
-    Kubernetes writes in steady state at up to 5,000 objects.
+    With up to 5,000 objects in steady state, the load test recorded zero OpenBao writes
+    and zero Kubernetes writes.
 
     [:octicons-arrow-right-24: Load testing](operate/load-testing.md#steady-state)
 
@@ -89,8 +84,8 @@ configuration.
 
     ---
 
-    Access-critical kinds such as policies and auth roles are re-read every 15 minutes, everything else every
-    hour, inside a per-server request budget. Each resource can set its own interval.
+    The operator periodically compares readable fields with the spec. You can set
+    the interval per resource. Changes to write-only values in OpenBao are invisible.
 
     [:octicons-arrow-right-24: Constants and timings](reference/constants.md)
 
@@ -107,8 +102,8 @@ configuration.
 
     ---
 
-    `creationPolicy: Create` and `deletionPolicy: Orphan` by default, one owner per path, and an extra
-    annotation before deleting data such as mounts, OpenBao namespaces and KV data.
+    By default, the operator requires explicit adoption of existing objects and leaves
+    objects in OpenBao when you delete their Kubernetes resources.
 
     [:octicons-arrow-right-24: Security](security.md)
 

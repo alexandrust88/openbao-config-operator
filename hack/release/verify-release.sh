@@ -14,7 +14,8 @@
 # Usage: hack/release/verify-release.sh <vX.Y.Z>
 # Environment: REPOSITORY (owner/name), IMAGE, CHART, IMAGE_DIGEST and CHART_DIGEST (from the release notes; resolved
 # from the tags otherwise), ASSETS_DIR, YQ, HELM, SIGN_KEY_URL (the published chart signing public key).
-# Needs: cosign v3, crane, jq, yq, curl, helm v4 (reads the armored public key).
+# SOURCE_SHA pins the tag commit. ASSETS_DIR must contain only the published files.
+# Needs: python3 (with ASSETS_DIR), cosign v3, crane, jq, yq, curl, helm v4 (reads the armored public key).
 set -euo pipefail
 
 [ $# -eq 1 ] || { echo "usage: $0 <vX.Y.Z>" >&2; exit 2; }
@@ -36,6 +37,13 @@ pin=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
   --certificate-github-workflow-trigger push
   --certificate-github-workflow-repository "$repository"
   --certificate-github-workflow-ref "refs/tags/$tag")
+
+source_flags=()
+if [ -n "${SOURCE_SHA:-}" ]; then
+  [[ $SOURCE_SHA =~ ^[0-9a-f]{40}$ ]] || exit 2
+  pin+=(--certificate-github-workflow-sha "$SOURCE_SHA")
+  source_flags+=(--source-digest "$SOURCE_SHA")
+fi
 
 step() { printf '%-64s' "$1"; }
 
@@ -75,6 +83,12 @@ done
 while read -r platform digest; do
   echo "platform $platform"
   verify_subject "$image@$digest" spdxjson cyclonedx slsaprovenance1
+  if [[ -n ${SOURCE_SHA:-} && $tag != v1.0.0 ]] && command -v gh >/dev/null; then
+    step "  isolated platform provenance"
+    check gh attestation verify "oci://$image@$digest" --repo "$repository" \
+      --signer-workflow "$repository/.github/workflows/platform-provenance.yml" \
+      --source-ref "refs/tags/$tag" "${source_flags[@]}"
+  fi
 done <<<"$platforms"
 
 verify_subject "$chart@$chart_digest" spdxjson cyclonedx slsaprovenance1
@@ -122,12 +136,31 @@ esac
 if [ -n "${ASSETS_DIR:-}" ]; then
   step "release assets sha256sums.txt"
   check cosign verify-blob "${pin[@]}" --bundle "$ASSETS_DIR/sha256sums.txt.sigstore.json" "$ASSETS_DIR/sha256sums.txt"
-  step "release assets match sha256sums.txt"
-  assets_match() { (cd "$ASSETS_DIR" && shasum -a 256 -c sha256sums.txt); }
-  check assets_match
   step "release assets provenance (.intoto.jsonl)"
   check cosign verify-blob-attestation "${pin[@]}" --type slsaprovenance1 \
     --bundle "$ASSETS_DIR/openbao-config-operator.intoto.jsonl" "$ASSETS_DIR/install.yaml"
+  step "all payloads match both signed checksums and provenance"
+  check python3 "$(dirname "$0")/verified_assets.py" "$ASSETS_DIR"
+  step "install.yaml pins the verified image"
+  installer_pin() {
+    "$yq" -N 'select(.kind == "Deployment") | .spec.template.spec.containers[].image' "$ASSETS_DIR/install.yaml"
+  }
+  check test "$(installer_pin)" = "$image@$image_digest"
+  if [[ -n ${SOURCE_SHA:-} && $tag != v1.0.0 ]]; then
+    vulnerability_evidence() {
+      local arch=$1 digest=$2 sbom
+      sbom=$(shasum -a 256 "$ASSETS_DIR/sbom-$arch.spdx.json" | awk '{print $1}') || return 1
+      cosign verify-attestation "${pin[@]}" --type "https://github.com/$repository/attestations/vulnerability/v1" "$image@$digest" |
+        jq -es --slurpfile evidence "$ASSETS_DIR/vulnerability-$arch.json" --arg digest "$digest" --arg sbom "$sbom" '
+          any(.[]; .payload | @base64d | fromjson | .predicate |
+            . == $evidence[0] and .imageDigest == $digest and .sbomSHA256 == $sbom and
+            .result == "pass" and .threshold == "high")'
+    }
+    while read -r platform digest; do
+      step "  signed vulnerability scan matches $platform image and SBOM"
+      check vulnerability_evidence "${platform#linux/}" "$digest"
+    done <<<"$platforms"
+  fi
   examples=examples-$version.tar.gz
   step "release assets include $examples"
   case $tag in
@@ -153,14 +186,14 @@ if command -v gh >/dev/null; then
   for ref in "$image@$image_digest" "$chart@$chart_digest"; do
     step "github attestation $ref"
     check gh attestation verify "oci://$ref" --repo "$repository" --signer-workflow "$workflow" \
-      --source-ref "refs/tags/$tag"
+      --source-ref "refs/tags/$tag" "${source_flags[@]}"
   done
 fi
 
 if command -v "${OCM:-ocm}" >/dev/null; then
   echo "ocm component"
   REPOSITORY=$repository IMAGE=$image CHART=$chart IMAGE_DIGEST=$image_digest CHART_DIGEST=$chart_digest \
-    ALLOW_ABSENT=1 "$(dirname "$0")/../ocm/verify.sh" "$tag"
+    ALLOW_ABSENT=${ALLOW_ABSENT:-1} "$(dirname "$0")/../ocm/verify.sh" "$tag"
 fi
 
 echo "release $tag verified: image $image@$image_digest, chart $chart@$chart_digest"

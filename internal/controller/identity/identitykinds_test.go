@@ -105,6 +105,7 @@ func idtReader(t *testing.T, objs ...client.Object) client.Client {
 func idtReady[T commonv1alpha1.Managed](obj T, id string) T {
 	status := obj.GetResourceStatus()
 	status.ID = id
+	status.Namespace = litTenant
 	status.Conditions = []metav1.Condition{{Type: commonv1alpha1.ConditionReady, Status: metav1.ConditionTrue,
 		Reason: commonv1alpha1.ReasonAvailable, LastTransitionTime: metav1.Now()}}
 	return obj
@@ -448,6 +449,17 @@ func newMembership(status identityv1alpha1.IdentityGroupMembershipStatus) *ident
 	}
 }
 
+func stringList(value any) []string {
+	raw, _ := value.([]any)
+	out := make([]string, 0, len(raw))
+	for _, v := range raw {
+		if s, ok := v.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func membershipFixture(t *testing.T) (IdentityGroupMembershipAdapter, *idtBao) {
 	t.Helper()
 	bao := newIdtBao()
@@ -737,5 +749,62 @@ func TestApplyClaims(t *testing.T) {
 	got := applyClaims([]string{"a", "b", "c"}, map[string]bool{"b": false, "d": true, "a": true, "z": false})
 	if want := []string{"a", "c", "d"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestGroupMembershipRejectsMalformedMemberLists(t *testing.T) {
+	ctx := context.Background()
+	for name, value := range map[string]any{
+		"scalar":     litOtherEntity,
+		"mixed list": []any{litOtherEntity, 7},
+		"empty ID":   []any{""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, bao := membershipFixture(t)
+			m := newMembership(identityv1alpha1.IdentityGroupMembershipStatus{})
+			desired, err := a.Desired(ctx, nil, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bao.data["identity/group/id/"+idtGroupID][litMemberEntityIDs] = value
+			if _, _, err := a.Observe(ctx, bao, m); err == nil {
+				t.Error("malformed group treated as drift")
+			}
+			if _, err := a.Write(ctx, bao, m, desired, false); err == nil || len(bao.writes) != 0 {
+				t.Fatalf("malformed group must block member replacement: writes=%v err=%v", bao.writes, err)
+			}
+		})
+	}
+}
+
+type missingIdentityNamespace struct {
+	openbao.Client
+	listed bool
+}
+
+func (missingIdentityNamespace) Namespace() string { return litTenant }
+
+func (missingIdentityNamespace) Read(context.Context, string) (map[string]any, error) {
+	return nil, &openbao.ResponseError{StatusCode: 404, Errors: []string{"namespace not found"}}
+}
+
+func (b missingIdentityNamespace) List(context.Context, string) ([]string, error) {
+	if b.listed {
+		return []string{"method-id"}, nil
+	}
+	return nil, &openbao.ResponseError{StatusCode: 404, Errors: []string{"namespace not found"}}
+}
+
+func TestIdentityReadMissingNamespace(t *testing.T) {
+	ctx := t.Context()
+	bao := missingIdentityNamespace{}
+	if _, found, err := readAlias(ctx, bao, entityAliasCollection, "alias-id"); found || !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		t.Errorf("alias read: found=%v err=%v", found, err)
+	}
+	for _, listed := range []bool{false, true} {
+		bao.listed = listed
+		if _, found, err := findMFAMethod(ctx, bao, "identity/mfa/method", "test"); found || !errors.Is(err, openbao.ErrNamespaceNotFound) {
+			t.Errorf("MFA lookup: listed=%v found=%v err=%v", listed, found, err)
+		}
 	}
 }

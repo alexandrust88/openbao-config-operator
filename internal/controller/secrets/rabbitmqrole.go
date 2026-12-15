@@ -3,7 +3,6 @@ package secrets
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -85,7 +84,7 @@ func (RabbitMQRoleAdapter) Fields() engine.FieldSpec { return engine.FieldSpec{}
 func (a RabbitMQRoleAdapter) Observe(ctx context.Context, c openbao.Client, r *secretsv1alpha1.RabbitMQRole) (engine.Payload, bool, error) {
 	path := a.Path(r)
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

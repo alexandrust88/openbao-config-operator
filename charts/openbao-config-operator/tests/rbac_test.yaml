@@ -298,12 +298,19 @@ tests:
           path: metadata.namespace
           value: openbao-system
         documentIndex: 0
-      - contains:
+      - equal:
           path: rules
-          content:
-            apiGroups: [coordination.k8s.io]
-            resources: [leases]
-            verbs: [get, list, watch, create, update, patch, delete]
+          value:
+            - apiGroups: [coordination.k8s.io]
+              resources: [leases]
+              verbs: [create]
+            - apiGroups: [coordination.k8s.io]
+              resources: [leases]
+              resourceNames: [openbao-config-operator.openbaoconfig.io]
+              verbs: [get, update]
+            - apiGroups: [""]
+              resources: [events]
+              verbs: [create, patch]
         documentIndex: 0
 
   - it: allows the metrics auth filter to review tokens
@@ -405,12 +412,12 @@ tests:
           path: metadata.labels["rbac.authorization.k8s.io/aggregate-to-view"]
         documentIndex: 1
 
-  - it: mounts the ServiceAccount token for TokenRequest and kubernetes auth
+  - it: disables automatic token mounts for other pods using the chart ServiceAccount
     template: templates/serviceaccount.yaml
     asserts:
       - equal:
           path: automountServiceAccountToken
-          value: true
+          value: false
       - equal:
           path: metadata.name
           value: obc-openbao-config-operator

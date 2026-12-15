@@ -665,3 +665,27 @@ func TestExternalAuthMountCheck(t *testing.T) {
 		t.Fatalf("a 500 must be a real error: %v", err)
 	}
 }
+
+func TestAuthReadMissingNamespace(t *testing.T) {
+	ctx := t.Context()
+	missing := &openbao.ResponseError{StatusCode: 404, Errors: []string{"namespace not found"}}
+	const path = "auth/example/config"
+	bao := &cloudClient{readErr: map[string]error{path: missing}}
+	if _, found, err := readWithDefaults(ctx, bao, path, nil); found || !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		t.Errorf("builtin read: found=%v err=%v", found, err)
+	}
+	for _, failed := range []string{path, pluginSysAuth} {
+		bao.readErr = map[string]error{failed: missing}
+		if _, found, err := observeExternalAuth(ctx, bao, path, "example", "oci"); found || !errors.Is(err, openbao.ErrNamespaceNotFound) {
+			t.Errorf("external auth read %s: found=%v err=%v", failed, found, err)
+		}
+	}
+	const role = "auth/example/role/test"
+	bao.readErr = map[string]error{role: missing}
+	if _, err := lookupSecretID(ctx, bao, role, "accessor"); !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		t.Errorf("secret ID lookup: %v", err)
+	}
+	if err := destroySecretID(ctx, bao, role, "accessor"); err != nil {
+		t.Errorf("secret ID cleanup: %v", err)
+	}
+}

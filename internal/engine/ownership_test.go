@@ -11,6 +11,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -145,15 +146,40 @@ func TestConcurrentCreatesHaveOneWriter(t *testing.T) {
 // refusingWriter answers the first create with a 400.
 type refusingWriter struct {
 	testAdapter
-	refusals *int
+	refusals      *int
+	beforeRefusal func()
 }
 
 func (a refusingWriter) Write(ctx context.Context, c openbao.Client, obj *testResource, desired Payload, _ bool) (Payload, error) {
 	if *a.refusals > 0 {
 		*a.refusals--
-		return nil, &openbao.ResponseError{StatusCode: 400, Errors: []string{"invalid"}}
+		if a.beforeRefusal != nil {
+			a.beforeRefusal()
+		}
+		return nil, fmt.Errorf("create: %w", &openbao.ResponseError{StatusCode: 400, Errors: []string{"invalid"}})
 	}
 	return c.Write(ctx, a.Path(obj), desired)
+}
+
+func TestRejectedCreateDoesNotClaimConcurrentObject(t *testing.T) {
+	refusals := 1
+	var h *harness
+	h = newHarness(t, refusingWriter{refusals: &refusals, beforeRefusal: func() {
+		h.store.putPolicy(Payload{keyPolicy: foreignTxt})
+	}}, deletable(newResource(testName)))
+	if _, err := h.reconcile(); err == nil {
+		t.Fatal("want the create error")
+	}
+	if got := h.get(); got.Status.Path != "" || got.Status.Acquired != "" {
+		t.Fatalf("rejected create retained a claim: %+v", got.Status)
+	}
+	h.mustReconcile()
+	assertCondition(t, h.get(), commonv1alpha1.ConditionSynced, "False", commonv1alpha1.ReasonConflict)
+	h.deleteResource()
+	h.mustReconcile()
+	if got, ok := h.store.get(policyPath); !ok || got[keyPolicy] != foreignTxt {
+		t.Fatal("modified the competing writer's object")
+	}
 }
 
 func TestFailedCreateDoesNotAuthoriseAdoption(t *testing.T) {
@@ -815,5 +841,59 @@ func TestReusedLiveListSeesObserveSwitchedToManage(t *testing.T) {
 	assertCondition(t, got, commonv1alpha1.ConditionSynced, "False", commonv1alpha1.ReasonConflict)
 	if *lists != 1 {
 		t.Fatalf("live LISTs = %d, want 1", *lists)
+	}
+}
+
+type cleanupMarkerAdapter struct {
+	v2MarkerAdapter
+	observeErr error
+}
+
+func (a cleanupMarkerAdapter) Observe(context.Context, openbao.Client, *testResource) (Payload, bool, error) {
+	return nil, false, a.observeErr
+}
+
+func TestDeleteMarkedObjectAfterParentRemoval(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		blocked bool
+	}{
+		{"namespace gone", &openbao.ResponseError{StatusCode: 404, Errors: []string{"namespace not found"}}, false},
+		{"mount gone", &openbao.ResponseError{StatusCode: 404, Errors: []string{"no handler for route auth/removed/config"}}, false},
+		{"permission denied", &openbao.ResponseError{StatusCode: 403, Errors: []string{"permission denied"}}, true},
+		{"server unavailable", &openbao.ResponseError{StatusCode: 503, Errors: []string{"service unavailable"}}, true},
+		{"deadline", context.DeadlineExceeded, true},
+		{"other observer not found", openbao.ErrNotFound, true},
+		{"unsupported plugin", ErrUnsupported, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			obj := deletable(v2Owned(v2At(testName, time.Now(), v2Marker), policyPath))
+			obj.Finalizers = []string{DefaultFinalizer}
+			adapter := cleanupMarkerAdapter{observeErr: fmt.Errorf("observe marker: %w", tc.err)}
+			h := newHarnessWith(t, adapter, Options{ClusterID: v2Cluster}, obj)
+			h.deleteResource()
+			_, err := h.reconcile()
+			if tc.blocked {
+				if !errors.Is(err, tc.err) {
+					t.Fatalf("cleanup error = %v, want %v", err, tc.err)
+				}
+				got := h.get()
+				if !slices.Contains(got.Finalizers, DefaultFinalizer) {
+					t.Fatal("failed marker lookup released the finalizer")
+				}
+				assertCondition(t, got, commonv1alpha1.ConditionSynced, "False", commonv1alpha1.ReasonCleanupBlocked)
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := h.k8s.Get(context.Background(), client.ObjectKeyFromObject(obj), &testResource{}); !apierrors.IsNotFound(err) {
+					t.Fatalf("resource retained after its parent was removed: %v", err)
+				}
+			}
+			if h.store.deleteCount() != 0 || h.writes() != 0 {
+				t.Fatal("cleanup attempted a remote mutation after a failed marker lookup")
+			}
+		})
 	}
 }

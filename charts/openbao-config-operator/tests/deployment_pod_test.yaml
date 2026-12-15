@@ -261,3 +261,28 @@ tests:
     asserts:
       - isKind:
           of: Deployment
+
+  - it: lets OpenShift assign the user and group while enforcing non-root
+    set:
+      podSecurityContext.runAsUser: null
+      podSecurityContext.runAsGroup: null
+    asserts:
+      - isNull:
+          path: spec.template.spec.securityContext.runAsUser
+      - isNull:
+          path: spec.template.spec.securityContext.runAsGroup
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsNonRoot
+          value: true
+
+  - it: accepts a node-local manager seccomp profile
+    set:
+      securityContext.seccompProfile:
+        type: Localhost
+        localhostProfile: profiles/manager.json
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.seccompProfile
+          value:
+            type: Localhost
+            localhostProfile: profiles/manager.json

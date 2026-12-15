@@ -305,6 +305,8 @@ nameReference:
         kind: TransitKey
   - kind: SSHRole
     fieldSpecs:
+      - path: spec/roles
+        kind: SSHZeroAddressConfig
       - path: spec/name
         kind: SSHRole
   - kind: KubernetesSecretsRole

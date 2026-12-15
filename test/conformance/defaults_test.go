@@ -284,6 +284,12 @@ func confMinimal(ctx context.Context, k8s client.Client, k *confKind, ns string)
 					spec[f] = runtime.DeepCopyJSONValue(v)
 				}
 			}
+			// Logger selects an existing server logger; a Kubernetes object name is not a valid substitute.
+			if k.Kind == "Logger" {
+				if name, ok := docSpec[confKeyName]; ok {
+					spec[confKeyName] = runtime.DeepCopyJSONValue(name)
+				}
+			}
 			for _, f := range extra {
 				spec[f] = runtime.DeepCopyJSONValue(docSpec[f])
 				extras[f] = true

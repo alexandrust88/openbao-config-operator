@@ -376,7 +376,7 @@ func (r *Reconciler[T]) connect(ctx context.Context, p *pass[T]) (ctrl.Result, b
 func (r *Reconciler[T]) prepare(ctx context.Context, p *pass[T]) (ctrl.Result, bool, error) {
 	obj := p.obj
 	if err := r.syncFinalizer(ctx, obj); err != nil {
-		return ctrl.Result{}, true, err
+		return ctrl.Result{}, true, client.IgnoreNotFound(err)
 	}
 	p.before = obj.DeepCopyObject().(client.Object)
 	resolver := r.resolver
@@ -494,7 +494,7 @@ func (r *Reconciler[T]) converge(ctx, opCtx context.Context, p *pass[T], observe
 	}
 	result, err := r.sync(opCtx, p, observed, found, differing)
 	if err != nil && !found && obj.GetResourceStatus().Acquired == "" {
-		r.releaseClaim(opCtx, p, result.sent)
+		r.releaseClaim(opCtx, p, result.mayHaveWritten)
 	}
 	var budgetErr *budgetError
 	switch {
@@ -575,10 +575,14 @@ func (r *Reconciler[T]) reconcileObserve(ctx context.Context, p *pass[T], observ
 		}
 	}
 	status.ObservedGeneration = obj.GetGeneration()
-	// Observing never touches ownership; serverID of a resource without a path only names the server its observed
-	// status (status.id) came from, which references check.
+	// Keep the observed ID scoped without acquiring the path. Explicit "/" distinguishes
+	// root from older Observe statuses that recorded no namespace.
 	if status.Path == "" && status.Acquired == "" {
 		status.ServerID = p.serverID
+		status.Namespace = p.namespace
+		if status.Namespace == "" {
+			status.Namespace = "/"
+		}
 	}
 	differing := Diff(p.desired, observed, p.fields)
 	if len(differing) == 0 {
@@ -733,8 +737,8 @@ func (r *Reconciler[T]) markCreated(ctx context.Context, p *pass[T]) {
 
 // releaseClaim drops the claim of a create that wrote nothing, unless the object exists after all, so that only
 // this resource's own create can later be taken for owned, never an object somebody else creates at the path.
-func (r *Reconciler[T]) releaseClaim(ctx context.Context, p *pass[T], sent bool) {
-	if sent {
+func (r *Reconciler[T]) releaseClaim(ctx context.Context, p *pass[T], mayHaveWritten bool) {
+	if mayHaveWritten {
 		if _, found, err := r.observe(ctx, p.bao, p.obj, p.path); err != nil || found {
 			return
 		}
@@ -755,9 +759,8 @@ func (r *Reconciler[T]) idInPath(obj T) bool {
 }
 
 type syncResult struct {
-	// sent reports that the write was sent, whatever its outcome.
-	sent  bool
-	wrote bool
+	mayHaveWritten bool
+	wrote          bool
 	// unconfirmed is set when the read after the write did not return what was written.
 	unconfirmed error
 }
@@ -798,7 +801,7 @@ func (r *Reconciler[T]) sync(ctx context.Context, p *pass[T], observed Payload, 
 				return result, err
 			}
 		}
-		result.sent = true
+		result.mayHaveWritten = true
 		response, err := r.write(ctx, bao, obj, path, writePayload(desired, fields, !found, nonceChanged), !found)
 		switch {
 		case errors.Is(err, ErrNothingWritten):
@@ -809,6 +812,11 @@ func (r *Reconciler[T]) sync(ctx context.Context, p *pass[T], observed Payload, 
 				return result, err
 			}
 		case err != nil:
+			// A rejected create cannot claim a concurrent writer's object. A lost response still needs read-back.
+			if re, ok := errors.AsType[*openbao.ResponseError](err); ok && re.StatusCode >= http.StatusBadRequest &&
+				re.StatusCode < http.StatusInternalServerError && re.StatusCode != http.StatusRequestTimeout {
+				result.mayHaveWritten = false
+			}
 			return result, redactWriteOnly(err, desired, fields)
 		default:
 			result.wrote = true
@@ -909,7 +917,7 @@ func (r *Reconciler[T]) reconcileDelete(ctx context.Context, obj T, before clien
 			r.recorder.Eventf(obj, nil, corev1.EventTypeWarning, commonv1alpha1.ReasonOrphaned, "Delete",
 				"left %s in OpenBao: the Namespace is terminating and the annotation %s is absent",
 				status.Path, commonv1alpha1.AnnotationAllowDestructiveDelete)
-			if err := r.patchFinalizer(ctx, obj, controllerutil.RemoveFinalizer); err != nil {
+			if err := r.patchFinalizer(ctx, obj, controllerutil.RemoveFinalizer); client.IgnoreNotFound(err) != nil {
 				return ctrl.Result{}, err
 			}
 			r.forget(client.ObjectKeyFromObject(obj))
@@ -950,7 +958,7 @@ func (r *Reconciler[T]) reconcileDelete(ctx context.Context, obj T, before clien
 			}
 		}
 	}
-	if err := r.patchFinalizer(ctx, obj, controllerutil.RemoveFinalizer); err != nil {
+	if err := r.patchFinalizer(ctx, obj, controllerutil.RemoveFinalizer); client.IgnoreNotFound(err) != nil {
 		return ctrl.Result{}, err
 	}
 	r.forget(client.ObjectKeyFromObject(obj))
@@ -1056,10 +1064,19 @@ func (r *Reconciler[T]) deleteRemote(ctx context.Context, obj T) error {
 	if relative := strings.Join(recorded[len(baseSegments):], "/"); relative != "" {
 		bao = base.WithNamespace(relative)
 	}
-	path := strings.TrimPrefix(strings.TrimPrefix(status.Path, recordedNamespace), "/")
+	absolute := openbao.CanonicalPath(status.Path)
+	if err := openbao.ValidatePath(absolute); err != nil {
+		return fmt.Errorf("status.path: %w", err)
+	}
+	path, ok := strings.CutPrefix(absolute, joinPath(recordedNamespace, ""))
+	if !ok || path == "" {
+		return fmt.Errorf("status.path %q does not identify an object in status.openbaoNamespace %q", status.Path, recordedNamespace)
+	}
 	if _, ok := any(r.adapter).(Marker[T]); ok && !r.sharedPath() {
 		observed, found, err := r.observe(ctx, bao, obj, path)
 		switch {
+		case errors.Is(err, openbao.ErrNamespaceNotFound) || noRoute(err):
+			return nil
 		case err != nil:
 			return err
 		case !found:
@@ -1104,7 +1121,7 @@ func (r *Reconciler[T]) patchFinalizer(ctx context.Context, obj T, mutate func(c
 		return nil
 	}
 	patch := client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})
-	if err := r.client.Patch(ctx, obj, patch, client.FieldOwner(r.opts.FieldOwner)); client.IgnoreNotFound(err) != nil {
+	if err := r.client.Patch(ctx, obj, patch, client.FieldOwner(r.opts.FieldOwner)); err != nil {
 		return fmt.Errorf("patch finalizer: %w", err)
 	}
 	return nil
@@ -1305,7 +1322,7 @@ func (r *Reconciler[T]) observe(ctx context.Context, bao openbao.Client, obj T, 
 		return observer.Observe(ctx, bao, obj)
 	}
 	observed, err := bao.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {
@@ -1329,7 +1346,7 @@ func (r *Reconciler[T]) write(ctx context.Context, bao openbao.Client, obj T, pa
 	return response, err
 }
 
-// noRoute reports a 404 "no handler for route" on a write: the mount the path is under, or the mounts of a new
+// noRoute reports a 404 "no handler for route": the mount the path is under, or the mounts of a new
 // namespace, do not exist yet.
 func noRoute(err error) bool {
 	re, ok := errors.AsType[*openbao.ResponseError](err)

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# The official image includes guacgql, guacone and wget. Only container loopback is needed.
+set -euo pipefail
+
+sbom=${1:?expected the verified v1.0.0 amd64 SPDX asset}
+[[ ${GUAC_IMAGE:?} =~ @sha256:[a-f0-9]{64}$ ]]
+echo "c99d5278b992419627afa66dd9d8c673c47131a226ee9a489c5fe885f4c76c3f  $sbom" | shasum -a 256 -c
+chmod a+r "$sbom"
+container=$(docker run --detach --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --user 65532:65532 --env HOME=/tmp --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+  --mount "type=bind,src=$sbom,dst=/guac/operator.spdx.json,readonly" \
+  "$GUAC_IMAGE" /opt/guac/guacgql --gql-backend keyvalue --kv-store memmap --gql-listen-port 8080)
+trap 'docker rm --force "$container" >/dev/null' EXIT
+
+endpoint=http://127.0.0.1:8080
+for attempt in {1..15}; do
+  if docker exec "$container" wget -qO- "$endpoint/healthz" >/dev/null; then
+    break
+  fi
+  if [[ $attempt == 15 ]]; then
+    docker logs "$container" >&2
+    exit 1
+  fi
+  sleep 1
+done
+
+dependencies() {
+  local request
+  request=$(jq -cn --arg query '{
+    IsDependency(isDependencySpec: {package: {type:"golang", namespace:"github.com/alexandrust88", name:"openbao-config-operator"}}) {
+      dependencyPackage { namespaces { names { versions { purl } } } }
+    }
+  }' '{query:$query}')
+  docker exec "$container" wget -qO- --header='Content-Type: application/json' --post-data="$request" "$endpoint/query" |
+    jq -ce 'select(.errors == null) | [.data.IsDependency[].dependencyPackage.namespaces[].names[].versions[].purl] | unique'
+}
+
+test "$(dependencies)" = '[]'
+docker exec "$container" /opt/guac/guacone collect files --gql-addr "$endpoint/query" /guac/operator.spdx.json
+dependencies | jq -er '
+  if index("pkg:golang/github.com/openbao/openbao/api/v2@v2.7.1") and index("pkg:golang/sigs.k8s.io/controller-runtime@v0.23.3")
+  then "Verified OpenBao API and controller-runtime among \(length) operator dependencies"
+  else error("missing operator dependency edges after ingestion") end'

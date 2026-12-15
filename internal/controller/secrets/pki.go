@@ -42,7 +42,7 @@ func pkiOptDurationString(p engine.Payload, key string, d *metav1.Duration) {
 // pkiIsMissing reports whether a read of an issuer or key reference failed because the reference does not
 // resolve: OpenBao answers that with a 500 "unable to find PKI <what> for reference" instead of a 404.
 func pkiIsMissing(err error, what string) bool {
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return true
 	}
 	var response *openbao.ResponseError
@@ -72,7 +72,7 @@ func pkiReadRef(ctx context.Context, c openbao.Client, mount, kind, ref string) 
 
 // pkiDeleteRef deletes <mount>/<kind>/<ref>; a reference that no longer resolves counts as deleted.
 func pkiDeleteRef(ctx context.Context, c openbao.Client, mount, kind, ref string) error {
-	if err := c.Delete(ctx, mount+"/"+kind+"/"+ref); err != nil && !pkiIsMissing(err, kind) {
+	if err := c.Delete(ctx, mount+"/"+kind+"/"+ref); err != nil && !errors.Is(err, openbao.ErrNamespaceNotFound) && !pkiIsMissing(err, kind) {
 		return fmt.Errorf("delete %s/%s/%s: %w", mount, kind, ref, err)
 	}
 	return nil
@@ -84,7 +84,7 @@ func pkiReadyIssuer(ctx context.Context, r engine.Resolver, namespace, name stri
 	if err := r.Object(ctx, client.ObjectKey{Namespace: namespace, Name: name}, issuer); err != nil {
 		return nil, fmt.Errorf("PKIIssuer %s/%s: %w", namespace, name, err)
 	}
-	if issuer.Status.ID == "" || !pkiReady(issuer.Status.Conditions) {
+	if issuer.Status.ID == "" || !pkiReady(issuer) {
 		return nil, fmt.Errorf("PKIIssuer %s/%s is not Ready: %w", namespace, name, engine.ErrReferenceNotReady)
 	}
 	return issuer, nil
@@ -108,8 +108,10 @@ func pkiIssuerRef(ctx context.Context, r engine.Resolver, obj client.Object, spe
 	return issuer.Status.ID, nil
 }
 
-func pkiReady(conditions []metav1.Condition) bool {
-	return meta.IsStatusConditionTrue(conditions, commonv1alpha1.ConditionReady)
+func pkiReady(obj engine.Object) bool {
+	ready := meta.FindStatusCondition(obj.GetResourceStatus().Conditions, commonv1alpha1.ConditionReady)
+	return obj.GetDeletionTimestamp().IsZero() && ready != nil && ready.Status == metav1.ConditionTrue &&
+		ready.ObservedGeneration == obj.GetGeneration()
 }
 
 func pkiString(v any) string {

@@ -83,6 +83,18 @@ Choose a dedicated audience that your Kubernetes API server does not accept. The
 the automounted token. If you
 change `injectedIdentity.projectedToken.path`, set the connection's `tokenPath` to the same file.
 
+## Pod security
+
+The manager runs as UID and GID 65532 with a read-only root filesystem, privilege escalation
+disabled and all capabilities dropped. Keep `RuntimeDefault` seccomp or configure a
+`Localhost` profile installed on every eligible node. The chart accepts custom non-root UIDs.
+On OpenShift, let the platform assign IDs with
+`--set podSecurityContext.runAsUser=null,podSecurityContext.runAsGroup=null`.
+
+The chart disables automatic token mounting on its ServiceAccount. The manager Pod opts in
+explicitly for Kubernetes API access. Reserve the account for the manager and disable
+sidecar injection in its namespace.
+
 ## Values
 
 The most used values are listed here. The [Helm values reference](https://docs.obco.dev/reference/helm-values/)

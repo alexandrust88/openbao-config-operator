@@ -191,7 +191,7 @@ func kvKeyNames(values map[string]any) map[string]any {
 func readKV(ctx context.Context, c openbao.Client, mount, path string, version int32) (map[string]any, int64, bool, error) {
 	apiPath := kvDataPath(mount, path, version)
 	resp, err := c.Read(ctx, apiPath)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		nf, ok := errors.AsType[*openbao.NotFoundDataError](err)
 		if !ok || kvVersion(version) == 1 {
 			return nil, 0, false, nil

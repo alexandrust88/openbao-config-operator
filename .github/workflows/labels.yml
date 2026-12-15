@@ -20,8 +20,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  preview:
+    name: Preview labels
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read # compare the proposed labels with current labels
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: crazy-max/ghaction-github-labeler@548a7c3603594ec17c819e1239f281a3b801ab4d # v6.0.0
+        with:
+          yaml-file: .github/labels.yml
+          skip-delete: true
+          dry-run: true
+
   sync:
     name: Sync labels
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -35,4 +54,4 @@ jobs:
         with:
           yaml-file: .github/labels.yml
           skip-delete: true
-          dry-run: ${{ github.event_name == 'pull_request' }}
+          dry-run: false

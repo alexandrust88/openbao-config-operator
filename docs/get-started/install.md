@@ -72,6 +72,15 @@ to the command. The values that matter most are in
 [Install options](../operate/install-options.md); [Helm values](../reference/helm-values.md) lists
 all of them.
 
+The Helm chart requires non-root execution, a read-only root filesystem, all capabilities
+dropped and seccomp enabled. To use node-local seccomp, set
+`securityContext.seccompProfile.type=Localhost` and provide
+`securityContext.seccompProfile.localhostProfile` on every eligible node.
+On OpenShift, append `--set podSecurityContext.runAsUser=null,podSecurityContext.runAsGroup=null`
+to let the platform assign IDs. Reserve the ServiceAccount for the manager.
+The manager Pod explicitly requests its Kubernetes API token. The development chart
+disables automatic token mounts on the ServiceAccount itself. Chart 1.0.0 enabled them.
+
 === "Helm (OCI)"
 
     ```bash

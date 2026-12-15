@@ -17,9 +17,10 @@ connection to that server competes without coordination.
 Two tiers, both operator flags: access-critical kinds (policies, auth mounts, roles and configs,
 audit, groups and memberships) every 15 minutes, everything else every hour, each with ±20% jitter.
 `spec.driftInterval` overrides per object and `spec.driftDetection: Disabled` turns it off.
-`OpenBaoServer.spec.rateLimit` is one token bucket shared by every connection to that server;
-drift reads wait and spec-change reconciles go first. `openbao_drift_lag_seconds` shows the lag.
-Drift reads may go to standbys. The read after the operator's own write is not pinned to a node; point the server address at the active node (see the troubleshooting page) when standbys serve reads.
+`BaoServer.spec.rateLimit` is one token bucket shared by every connection to that server;
+drift reads wait and spec-change reconciles go first. The released metric is
+`obco_drift_lag_seconds` ([ADR 0025](0025-move-the-api-to-obco-dev.md)).
+Drift reads may go to standbys. The read after the operator's own write is not pinned to a node; point the server address at the active node (see [troubleshooting](../operate/troubleshooting.md)) when standbys serve reads.
 
 ## Consequences
 

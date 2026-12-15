@@ -823,3 +823,36 @@ func TestPKIIsMissing(t *testing.T) {
 		t.Error("400 or 404 handled wrongly")
 	}
 }
+
+func TestPKIReferencesRequireCurrentLiveObjects(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		observed  int64
+		deleting  bool
+		wantReady bool
+	}{
+		{name: "current", observed: 2, wantReady: true},
+		{name: "stale", observed: 1},
+		{name: "terminating", observed: 2, deleting: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			issuer := pkiReadyIssuerObject("pki", "issuer-id")
+			issuer.Generation = 2
+			issuer.Status.Conditions[0].ObservedGeneration = tc.observed
+			if tc.deleting {
+				now := metav1.Now()
+				issuer.DeletionTimestamp = &now
+			}
+			key := &secretsv1alpha1.PKIKey{ObjectMeta: issuer.ObjectMeta}
+			key.Name, key.Status.ID, key.Status.Conditions = "key", "key-id", issuer.Status.Conditions
+			resolver := pkiFakeResolver{objects: map[string]client.Object{"root": issuer, "key": key}}
+			_, issuerErr := pkiReadyIssuer(t.Context(), resolver, "team", "root")
+			_, keyErr := pkiReadyKey(t.Context(), resolver, "team", "key")
+			for kind, err := range map[string]error{"issuer": issuerErr, "key": keyErr} {
+				if (tc.wantReady && err != nil) || (!tc.wantReady && !errors.Is(err, engine.ErrReferenceNotReady)) {
+					t.Errorf("%s reference readiness = %t, want %t (err=%v)", kind, err == nil, tc.wantReady, err)
+				}
+			}
+		})
+	}
+}

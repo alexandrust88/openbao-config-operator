@@ -33,6 +33,9 @@ else
     --certificate-github-workflow-trigger push
     --certificate-github-workflow-repository "$repository"
     --certificate-github-workflow-ref "refs/tags/$tag")
+  if [ -n "${SOURCE_SHA:-}" ]; then
+    pin+=(--certificate-github-workflow-sha "$SOURCE_SHA")
+  fi
 fi
 
 step() { printf '%-64s ' "$1"; }

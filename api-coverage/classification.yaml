@@ -134,9 +134,9 @@
 "/sys/control-group/authorize": {action: "control group request or authorisation"}
 "/sys/control-group/request": {action: "control group request or authorisation"}
 "/sys/decode-token": {action: "decodes an encoded token"}
-"/sys/external-keys/configs/{config}": {endpoint-only: "needs a KMS plugin; bao server -dev does not load one"}
-"/sys/external-keys/configs/{config}/keys/{key}": {endpoint-only: "needs a KMS plugin; bao server -dev does not load one"}
-"/sys/external-keys/configs/{config}/keys/{key}/grants/{mount}": {endpoint-only: "needs a KMS plugin; bao server -dev does not load one"}
+"/sys/external-keys/configs/{config}": {endpoint-only: "provider configuration, key mapping and grants are managed through BaoEndpoint; the built-in transit provider is tested separately"}
+"/sys/external-keys/configs/{config}/keys/{key}": {endpoint-only: "provider configuration, key mapping and grants are managed through BaoEndpoint; the built-in transit provider is tested separately"}
+"/sys/external-keys/configs/{config}/keys/{key}/grants/{mount}": {endpoint-only: "provider configuration, key mapping and grants are managed through BaoEndpoint; the built-in transit provider is tested separately"}
 "/sys/generate-root": {action: "root token generation"}
 "/sys/generate-root-token/attempt": {action: "root token generation"}
 "/sys/generate-root-token/update": {action: "root token generation"}
@@ -344,7 +344,7 @@
 "/{secret_mount_path}/undelete/{path}": {action: "deletes, destroys or restores secret versions"}
 "/{ssh_mount_path}/config/ca": {typed: "SSHCA"}
 "/{ssh_mount_path}/config/issuers": {typed: "SSHCA"}
-"/{ssh_mount_path}/config/zeroaddress": {endpoint-only: "allowlist of roles that may use any source address; set it with BaoEndpoint"}
+"/{ssh_mount_path}/config/zeroaddress": {typed: "SSHZeroAddressConfig"}
 "/{ssh_mount_path}/creds/{role}": {action: "issues or signs credentials"}
 "/{ssh_mount_path}/issue/{role}": {action: "issues or signs credentials"}
 "/{ssh_mount_path}/issuer/{issuer_ref}": {endpoint-only: "renames or deletes an issuer; SSHCA owns the default CA through config/ca"}

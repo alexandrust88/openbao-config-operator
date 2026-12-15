@@ -151,8 +151,8 @@ func (a IdentityGroupMembershipAdapter) Observe(ctx context.Context, c openbao.C
 	if err != nil {
 		return nil, false, err
 	}
-	entities := presence(slices.Concat(want.entities, claimedEntities), stringList(group[membershipEntitiesKey]))
-	groups := presence(slices.Concat(want.groups, claimedGroups), stringList(group[membershipGroupsKey]))
+	entities := presence(slices.Concat(want.entities, claimedEntities), group[membershipEntitiesKey])
+	groups := presence(slices.Concat(want.groups, claimedGroups), group[membershipGroupsKey])
 	found := m.Status.Acquired != "" || (allPresent(want.entities, entities) && allPresent(want.groups, groups))
 	return engine.Payload{
 		membershipGroupKey:    want.groupID,
@@ -306,18 +306,7 @@ func present(ids map[string]bool) []string {
 	return out
 }
 
-func stringList(value any) []string {
-	raw, _ := value.([]any)
-	out := make([]string, 0, len(raw))
-	for _, v := range raw {
-		if s, ok := v.(string); ok {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-func readGroup(ctx context.Context, c openbao.Client, groupID string) (map[string]any, error) {
+func readGroup(ctx context.Context, c openbao.Client, groupID string) (map[string][]string, error) {
 	path := "identity/group/id/" + groupID
 	group, err := c.Read(ctx, path)
 	if err != nil {
@@ -326,7 +315,27 @@ func readGroup(ctx context.Context, c openbao.Client, groupID string) (map[strin
 	if t, _ := group["type"].(string); t == string(identityv1alpha1.GroupTypeExternal) {
 		return nil, fmt.Errorf("group %s is external; external groups get their members from group aliases, not from IdentityGroupMembership", groupID)
 	}
-	return group, nil
+	// OpenBao replaces entire lists. Dropping malformed IDs here would revoke unrelated grants on the next write.
+	members := make(map[string][]string, 2)
+	for _, key := range []string{membershipEntitiesKey, membershipGroupsKey} {
+		if group[key] == nil {
+			continue
+		}
+		raw, ok := group[key].([]any)
+		if !ok {
+			return nil, fmt.Errorf("read %s: expected an array in %s", path, key)
+		}
+		ids := make([]string, len(raw))
+		for i, value := range raw {
+			id, ok := value.(string)
+			if !ok || id == "" {
+				return nil, fmt.Errorf("read %s: invalid ID in %s at index %d", path, key, i)
+			}
+			ids[i] = id
+		}
+		members[key] = ids
+	}
+	return members, nil
 }
 
 // groupLocks serialises the read-modify-write of one group's member lists, which OpenBao replaces whole
@@ -351,7 +360,7 @@ func editMembers(ctx context.Context, c openbao.Client, groupID string, entities
 	}
 	update := engine.Payload{}
 	for key, edits := range map[string]map[string]bool{membershipEntitiesKey: entities, membershipGroupsKey: groups} {
-		current := stringList(group[key])
+		current := group[key]
 		next := applyClaims(current, edits)
 		if slices.Equal(current, next) {
 			continue

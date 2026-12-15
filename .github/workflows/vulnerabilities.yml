@@ -46,11 +46,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
-          go-version-file: go.mod
-          cache: false
+          modules-only: "true"
       - run: make govulncheck
+
+  renovate-dashboard:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: read # look up the hosted Renovate dependency dashboard
+    steps:
+      - name: Check for the hosted Renovate dashboard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dashboards=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=renovate%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == "Dependency Dashboard") | .number')
+          if [[ -z "$dashboards" ]]; then
+            echo "::warning::No open Renovate dashboard. Check repository access at https://github.com/apps/renovate and review the App logs."
+          fi
 
   report-failure:
     needs:

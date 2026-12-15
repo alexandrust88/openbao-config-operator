@@ -2,7 +2,6 @@ package secrets
 
 import (
 	"context"
-	"errors"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -62,7 +61,7 @@ func (TransitCacheConfigAdapter) Singleton() bool { return true }
 // size 0 is an unlimited cache, and treating the error as absent makes every reconcile write again.
 func (TransitCacheConfigAdapter) Observe(ctx context.Context, c openbao.Client, cfg *secretsv1alpha1.TransitCacheConfig) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, TransitCacheConfigAdapter{}.Path(cfg))
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

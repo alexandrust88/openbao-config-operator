@@ -26,6 +26,7 @@ on:
     paths:
       - '.github/workflows/lab.yml'
       - '.github/actions/setup-go/**'
+      - '.github/actions/browser-deps/**'
       - 'hack/lab/**'
       - 'examples/apps/transit/**'
       - 'examples/recipes/**'
@@ -49,7 +50,7 @@ permissions: {}
 
 concurrency:
   group: lab-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lab:
@@ -70,10 +71,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: manager
+          tool-set: kind-helm
       - name: Install lab tools
         run: |
           make kind helm
           echo "$PWD/bin" >> "$GITHUB_PATH"
+      - if: matrix.profile == 'identity' || matrix.profile == 'authentik' || matrix.profile == 'zitadel'
+        uses: ./.github/actions/browser-deps # zizmor: ignore[self-repository]
       - name: Deploy and exercise the selected profile
         run: |
           set -o pipefail
@@ -81,14 +87,12 @@ jobs:
             hack/lab/up.sh raft
             case "$PROFILE" in
               identity)
-                npm ci --ignore-scripts --prefix hack/lab/browser
                 hack/lab/identity-up.sh
                 hack/lab/identity-test.sh
                 hack/lab/identity-browser.sh
                 hack/lab/keycloak-test.sh
                 ;;
               authentik|zitadel)
-                npm ci --ignore-scripts --prefix hack/lab/browser
                 hack/lab/provider-test.sh "$PROFILE"
                 ;;
               db-*)

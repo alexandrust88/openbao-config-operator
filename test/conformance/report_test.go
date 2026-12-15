@@ -50,8 +50,9 @@ func confWriteReport(t *testing.T, path string, e *confEnv, results []*confResul
 		e.defaultsDuration.Round(time.Millisecond), e.parallelism)
 	b.WriteString("no-write: examples applied together (root namespace, deletionPolicy Delete), Ready, then " +
 		"3.5 drift intervals: obco_writes_total{kind} must not move. default: per kind its own manager, " +
-		"namespace and OpenBao namespace; minimal spec (required fields, creationPolicy CreateOrAdopt) then each " +
-		"optional top-level field set (1 write), removed (1 write) and one more pass (0 writes). " +
+		"namespace and OpenBao namespace; minimal spec (required fields, creationPolicy CreateOrAdopt) then eligible " +
+		"optional top-level fields set (1 write), removed (1 write) and one more pass (0 writes). " +
+		"Notes distinguish exclusions, rejected mutations and zero-write values; counts are not independent remote field assertions. " +
 		"AccessLevel instead checks current-generation Ready after each template edit and zero writes over two drift intervals; it has no periodic requeue. n/a = could " +
 		"not be measured and declared in exceptions.yaml (see notes); an undeclared n/a is a FAIL; event keys in " +
 		"[] name differing fields.\n\n")

@@ -3,7 +3,6 @@ package identity
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -143,7 +142,7 @@ func (MFAMethodAdapter) Observe(ctx context.Context, c openbao.Client, m *identi
 	}
 	path := mfaCollection(m) + "/" + m.Status.ID
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -411,14 +412,44 @@ func confRandomPort(t *testing.T) int {
 	return 0
 }
 
+type confPortAllocator struct {
+	sync.Mutex
+	allocated map[int]bool
+}
+
+var confPorts = confPortAllocator{allocated: make(map[int]bool)}
+
+func (a *confPortAllocator) reserve(next func() (int, error)) (int, error) {
+	a.Lock()
+	defer a.Unlock()
+	// A closed ephemeral listener can immediately be reused, before a manager binds it.
+	for range 100 {
+		port, err := next()
+		if err != nil {
+			return 0, err
+		}
+		if !a.allocated[port] {
+			a.allocated[port] = true
+			return port, nil
+		}
+	}
+	return 0, errors.New("no unused manager port available")
+}
+
 func confFreePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	port, err := confPorts.reserve(func() (int, error) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = l.Close() }()
+		return l.Addr().(*net.TCPAddr).Port, nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().(*net.TCPAddr).Port
+	return port
 }
 
 func confHTTPOK(url string) error {

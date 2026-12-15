@@ -96,7 +96,7 @@ func (TransitKeyAdapter) Destructive() bool { return true }
 func (a TransitKeyAdapter) Observe(ctx context.Context, c openbao.Client, k *secretsv1alpha1.TransitKey) (engine.Payload, bool, error) {
 	path := a.Path(k)
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

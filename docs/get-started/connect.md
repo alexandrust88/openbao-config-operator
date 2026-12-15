@@ -5,16 +5,13 @@ description: Declare a BaoServer, choose a scoped connection identity and verify
 
 # Connect to OpenBao
 
-This guide points OpenBao Config Operator at an OpenBao server you run: you declare the server,
-give the operator an OpenBao identity, create a connection and check that it logs in. It builds the
-connection every guide uses: the `BaoConnection` named `openbao` in the Kubernetes namespace
-`openbao-config`, working in the root OpenBao namespace. Every field is described in the
-[connections reference](../reference/connections.md).
+Create a [`BaoConnection`](../reference/connections.md) named `openbao` in the Kubernetes
+namespace `openbao-config`. The examples use the root OpenBao namespace. Each OpenBao
+namespace isolates its own policies, auth methods and mounts. A tenant can have both a
+Kubernetes namespace and an OpenBao namespace.
 
-An OpenBao namespace is an isolated part of one OpenBao server, with its own policies, auth methods
-and mounts; it is not a Kubernetes namespace. A tenant is a team that gets a Kubernetes namespace and
-an OpenBao namespace of its own. In the [quickstart](quickstart.md), `openbao-config` is the name of
-a ServiceAccount; on this page and in the guides it is the name of a Kubernetes namespace.
+The [quickstart](quickstart.md) uses `openbao-config` as a ServiceAccount name. This guide
+uses it as a Kubernetes namespace and names the login ServiceAccount `openbao-configurer`.
 
 ## Before you begin
 
@@ -113,9 +110,9 @@ column of `kubectl get baoserver` shows the OpenBao version.
 
 ## 2. Give the operator an identity in OpenBao
 
-The connection logs in as the ServiceAccount `openbao-configurer` of the Kubernetes namespace
-`openbao-config`. Create it now; the AppRole and token logins below store their Secrets in the same
-Kubernetes namespace:
+For Kubernetes or JWT login, create a dedicated ServiceAccount in `openbao-config`. The
+manager requests a short-lived token for this account through the Kubernetes TokenRequest
+API. No Pod needs to run as this account. Skip this command for AppRole or token login.
 
 ```bash
 kubectl -n openbao-config create serviceaccount openbao-configurer
@@ -367,9 +364,11 @@ read from a file in the operator pod, such as an agent sidecar's sink (`auth.tok
 
 ### Log in as the operator
 
-A `ClusterBaoConnection` with `kubernetes` or `jwt` auth and no `serviceAccountRef` presents
-the operator's own ServiceAccount token. The chart mounts a projected token for the audience
-`openbao-config-operator` at `/var/run/secrets/openbao/token`, which is the default `tokenPath`.
+A `ClusterBaoConnection` with `kubernetes` or `jwt` auth and no `serviceAccountRef` uses the
+manager's identity. By default, the chart projects a separate token for the audience
+`openbao-config-operator` at `/var/run/secrets/openbao/token`. Use this path for OpenBao login.
+The operator refuses the token mounted for Kubernetes API access.
+
 Write the policy `openbao-config-operator` from
 [OpenBao policy for the operator](../operate/openbao-policy.md), then create the OpenBao role for
 the chart's ServiceAccount and Kubernetes namespace, with that audience:

@@ -2,23 +2,6 @@ name: SaaS OIDC regression
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/saas-lab.yml'
-      - '.github/actions/setup-go/**'
-      - 'hack/lab/**'
-      - 'api/**'
-      - 'internal/**'
-      - 'cmd/**'
-      - 'config/**'
-      - 'hack/e2e/**'
-      - 'test/e2e/testdata/**'
-      - 'Makefile'
-      - '.dockerignore'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Dockerfile'
-      - 'charts/**'
   schedule:
     - cron: '23 4 * * 1'
 
@@ -31,9 +14,9 @@ concurrency:
 jobs:
   regression:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (vars.SAAS_REGRESSION_ENABLED == 'true' &&
-       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository))
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'schedule' && vars.SAAS_REGRESSION_ENABLED == 'true'))
     name: OIDC regression / ${{ matrix.provider }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -57,7 +40,7 @@ jobs:
         run: |
           make kind helm
           echo "$PWD/bin" >> "$GITHUB_PATH"
-          npm ci --ignore-scripts --prefix hack/lab/browser
+      - uses: ./.github/actions/browser-deps # zizmor: ignore[self-repository]
       - name: Load provisioning credential
         env:
           SAAS_CREDENTIALS_JSON: ${{ secrets.SAAS_CREDENTIALS_JSON }}

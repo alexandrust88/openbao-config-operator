@@ -17,7 +17,7 @@ what does not work yet is in the [known limitations](reference/limitations.md).
 
 - In scope: the common configuration objects (sys, auth, secrets engines, identity, OIDC), one
   raw `BaoEndpoint` kind for every other path, and multiple tenants on one server.
-- OpenBao only, minimum 2.6, current 2.7.2 ([ADR 0009](adr/0009-openbao-only-target.md)). No flavour
+- OpenBao only, minimum 2.6, CI target 2.7.3 ([ADR 0009](adr/0009-openbao-only-target.md)). No flavour
   detection; features OpenBao does not have get no kind.
 - Out of scope: server lifecycle (OpenBao Helm chart, KubeBao operator, self-init), syncing secret
   values into Kubernetes Secrets (External Secrets Operator, [ADR 0007](adr/0007-no-secret-sync.md)),
@@ -152,7 +152,7 @@ The API packages import nothing from `internal/`, so other projects can import t
 | access level | `AccessLevel` | `internal/controller/access/accesslevel.go`; writes nothing to OpenBao | `accesslevel.access.obco.dev` |
 | engine | every other kind, one controller per kind; external-plugin kinds only with `--enable-plugin-kinds` | `engine.Reconciler` with the kind's adapter | `<kind>.<group>` in lower case, for example `aclpolicy.sys.obco.dev` |
 
-A default install runs 74 controllers, one per built-in kind. Every controller runs only on the leader. Engine
+A default install runs 75 controllers, one per built-in kind. Every controller runs only on the leader. Engine
 controllers run `--max-concurrent-reconciles` workers each, or `--max-concurrent-reconciles-high-volume` for the
 kinds that usually have many objects.
 

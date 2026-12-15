@@ -10,7 +10,11 @@ metadata:
 rules:
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
-    verbs: [get, list, watch, create, update, patch, delete]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [openbao-config-operator.openbaoconfig.io]
+    verbs: [get, update]
   - apiGroups: [""]
     resources: [events]
     verbs: [create, patch]

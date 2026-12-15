@@ -341,7 +341,7 @@ func TestNotFoundKeepsServerErrors(t *testing.T) {
 	c, _ := newTestClient(t, appRoleConfig(f.srv.URL))
 
 	_, err := c.Read(t.Context(), "warned")
-	if !errors.Is(err, ErrNotFound) || errors.Is(err, ErrNamespaceNotFound) {
+	if !IsPathNotFound(err) {
 		t.Fatalf("404 with warnings: err = %v, want ErrNotFound", err)
 	}
 	if nf, ok := errors.AsType[*NotFoundDataError](err); !ok || nf.Data["a"] != json.Number("1") {
@@ -350,7 +350,7 @@ func TestNotFoundKeepsServerErrors(t *testing.T) {
 	_, readErr := c.Read(t.Context(), "kv/x")
 	_, listErr := c.List(t.Context(), "kv/")
 	for _, err := range []error{readErr, listErr} {
-		if !errors.Is(err, ErrNotFound) || !errors.Is(err, ErrNamespaceNotFound) ||
+		if IsPathNotFound(err) || !errors.Is(err, ErrNotFound) || !errors.Is(err, ErrNamespaceNotFound) ||
 			!strings.Contains(err.Error(), "namespace not found") {
 			t.Fatalf("missing namespace: err = %v, want ErrNamespaceNotFound with the server message", err)
 		}

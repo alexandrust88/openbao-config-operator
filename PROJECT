@@ -1016,4 +1016,12 @@ resources:
   kind: BaoWorkflow
   path: github.com/alexandrust88/openbao-config-operator/api/sys/v1alpha1
   version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  domain: obco.dev
+  group: secrets
+  kind: SSHZeroAddressConfig
+  path: github.com/alexandrust88/openbao-config-operator/api/secrets/v1alpha1
+  version: v1alpha1
 version: "3"

@@ -2,7 +2,6 @@ package secrets
 
 import (
 	"context"
-	"errors"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -57,7 +56,7 @@ func (TerraformCloudSecretsRoleAdapter) Fields() engine.FieldSpec {
 // a role that has only an organization is reported with the organization credential type.
 func (a TerraformCloudSecretsRoleAdapter) Observe(ctx context.Context, c openbao.Client, r *secretsv1alpha1.TerraformCloudSecretsRole) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, a.Path(r))
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

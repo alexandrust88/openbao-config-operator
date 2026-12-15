@@ -119,11 +119,17 @@ set `rbac.aggregate.edit=false` and bind the role explicitly. To keep a single k
 
 ### R-RBAC-04: Isolate the operator namespace
 
+The manager creates its leader election Lease in the operator namespace. Kubernetes cannot
+restrict `create` by resource name. The development chart limits Lease `get` and `update`
+to `openbao-config-operator.openbaoconfig.io` and removes Lease deletion. The v1.0.0 chart
+grants broader Lease permissions in the release namespace.
+The manager reads and watches ConfigMaps for CA bundle changes.
+
 - Run nothing else in the operator namespace.
 - Allow `get` on Secrets there (the hash key), `pods/exec`, `pods/attach`, `pods/portforward`
   and Lease writes only to cluster admins.
 - Do not grant workload `create` (pods, deployments, jobs, cronjobs) or `impersonate` on ServiceAccounts
-  there to anyone else: a pod that names the manager ServiceAccount gets its token and its cluster-wide rights.
+  there to anyone else: a pod can name the manager ServiceAccount and explicitly request its API token, even with automatic token mounting disabled on the account.
 - Keep `pprof.enabled=false`; when needed, it binds to 127.0.0.1 only
   (`templates/deployment.yaml:63-65`).
 
@@ -207,7 +213,7 @@ would violate the profile.
 
 ### R-POD-02: Keep the security context
 
-Do not override these values (`values.yaml:184-212`):
+The chart defaults to the following settings.
 
 | setting | value |
 |---------|-------|
@@ -217,8 +223,13 @@ Do not override these values (`values.yaml:184-212`):
 | `allowPrivilegeEscalation`, `privileged` | `false` |
 | `capabilities.drop` | `[ALL]` |
 
-The image is distroless (no shell). Do not mount extra volumes into the directory of the projected
-token; the chart refuses the automount directory (`templates/deployment.yaml:4-7`).
+Keep a non-root identity. If OpenShift assigns the IDs, set `podSecurityContext.runAsUser`
+and `podSecurityContext.runAsGroup` to `null`. For a custom seccomp profile, use
+`Localhost` and set `localhostProfile` to a profile installed on every eligible node.
+The container profile takes precedence over the Pod profile.
+
+Keep the projected OpenBao token in its own directory. Do not mount another volume there
+or use the Kubernetes API token directory for OpenBao login.
 
 ### R-POD-03: Resources and availability
 
@@ -232,8 +243,9 @@ token; the chart refuses the automount directory (`templates/deployment.yaml:4-7
 
 ### R-POD-04: No sidecar injection
 
-The pod needs its ServiceAccount token for the API server, so `automountServiceAccountToken` stays
-`true` (`templates/deployment.yaml:43`). Any injected container would share it. Disable mesh and
+The manager Pod explicitly sets `automountServiceAccountToken: true` for Kubernetes API access.
+The development chart sets the ServiceAccount default to `false`, while v1.0.0 sets it to
+`true`. The Pod setting wins in both cases. Injected containers can share that token. Disable mesh and
 agent injection for the operator namespace, for example `istio-injection=disabled` on the
 namespace, or per pod through `podAnnotations` (`sidecar.istio.io/inject: "false"`,
 `linkerd.io/inject: disabled`); the chart does not set them, because a mesh-only OpenBao or an
@@ -251,41 +263,13 @@ kubectl get pod -n openbao-config-operator -o jsonpath='{.items[*].spec.containe
    ([verify the release](#verify-the-release)).
 2. Install by digest: the released chart pins the image index digest in `image.digest`;
    keep it set when you mirror the image.
-3. Enforce the signature at admission, so a replaced image never starts. With Kyverno 1.18 or
-   later (API `policies.kyverno.io/v1`):
+3. [Test admission with Kyverno or Sigstore Policy Controller](release-admission.md).
+   The examples pin the exact release workflow identity and check signed provenance
+   and an SPDX SBOM. Adapt the namespace and trusted release tag before rollout.
 
-```yaml
-apiVersion: policies.kyverno.io/v1
-kind: ImageValidatingPolicy
-metadata:
-  name: verify-openbao-config-operator
-spec:
-  validationActions: [Deny]
-  matchConstraints:
-    resourceRules:
-      - apiGroups: [""]
-        apiVersions: ["v1"]
-        operations: ["CREATE", "UPDATE"]
-        resources: ["pods"]
-  matchImageReferences:
-    - glob: "ghcr.io/alexandrust88/openbao-config-operator*"
-  attestors:
-    - name: release
-      cosign:
-        keyless:
-          identities:
-            - issuer: "https://token.actions.githubusercontent.com"
-              subjectRegExp: "^https://github.com/alexandrust88/openbao-config-operator/.github/workflows/release.yml@refs/tags/v"
-        ctlog:
-          url: https://rekor.sigstore.dev
-  validations:
-    - message: "the image is not signed by the openbao-config-operator release workflow"
-      expression: >-
-        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
-```
-
-When you mirror the image into a private registry, add the mirror to `matchImageReferences`; the
-signature travels with the digest.
+For a private mirror, copy the signatures and attestations as well as the image.
+Verify them against the digest at the destination before allowing the mirror in the
+admission policy.
 
 #### Verify the release
 
@@ -296,6 +280,16 @@ GitHub release, image tag or chart version, and stops when it cannot tell whethe
 pushes the image and the chart by digest and tags them only after the signatures and attestations
 are in place (the image also after a high and critical vulnerability gate).
 
+For releases after v1.0.0, the release workflow verifies an SSH-signed tag and runs two
+independent builds on fresh GitHub-hosted runners. The build jobs have read-only repository
+access. A separate job compares their OCI index digests before pushing the image. Both builds
+use the same source, Dockerfile and pinned builder, so the comparison catches nondeterminism
+but cannot detect an identical compromise in both builds.
+
+The [SLSA Build track](https://slsa.dev/spec/v1.2/build-track-basics) distinguishes provenance
+from build isolation. The repository has no independent assessment of the builder and does
+not claim complete dependency capture under the [draft specification](https://slsa.dev/spec/draft/).
+
 Provenance comes in two forms: GitHub artifact attestations (SLSA Build L2) and a cosign
 `slsaprovenance1` statement from the release job (no SLSA level). Nothing reaches SLSA Build L3.
 The cosign statement lists the source commit and the Dockerfile base images as
@@ -305,11 +299,29 @@ release tag, not only the base images.
 | Subject | Signed | Attestations |
 | --- | --- | --- |
 | image index | cosign | SPDX and CycloneDX SBOM per platform, provenance (cosign `slsaprovenance1` and GitHub), OpenVEX when the release publishes statements |
-| each platform image (amd64, arm64) | cosign | SPDX and CycloneDX SBOM, provenance (cosign `slsaprovenance1`) |
+| each platform image (amd64, arm64) | cosign | SPDX and CycloneDX SBOM, provenance and, after v1.0.0, GitHub platform provenance and a signed Grype scan summary |
 | chart (OCI) | cosign (Sigstore bundle and legacy `sha256-<digest>.sig`) and GPG (Helm provenance, `.tgz.prov` layer) | SPDX and CycloneDX SBOM (the chart and the image it pins), provenance (cosign `slsaprovenance1` and GitHub) |
 | chart release asset (`.tgz`) | GPG (`.tgz.prov` next to it) | covered by `sha256sums.txt` |
 | release assets | `sha256sums.txt.sigstore.json` | GitHub provenance for every file in `sha256sums.txt`, also attached as `openbao-config-operator.intoto.jsonl` |
 | OCM component descriptor ([below](#verify-and-transfer-the-ocm-component)) | cosign | provenance (cosign `slsaprovenance1`) |
+
+The release assets after v1.0.0 include Syft JSON for each image, source SPDX and
+CycloneDX inventories of the operator Go module, and `build-inputs.json`. This file records
+the source revision, pinned builder and base images, build input hashes and matching rebuild
+digest. The source inventories exclude the separate live test module. The build inputs
+describe selected dependencies rather than a complete inventory of the runner.
+
+Each `vulnerability-<architecture>.json` records the scanned digest, SPDX hash, scanner
+version, database date, policy hash, finding counts and ignored vulnerability IDs.
+A passing release scan describes the database available at build time. The
+[verification workflow](../../.github/workflows/verify-release.yml) checks published
+artifacts after release and rescans the latest patch of the two newest stable minor lines
+daily. Trivy and Grype check both platform inventories. SBOMQS reports quality scores without
+a minimum grade. The OpenVEX check parses the repository document with vexctl. An empty
+document supplies no exemptions.
+
+See [admission tests](release-admission.md) for Kyverno and Sigstore Policy Controller
+and [SBOM imports](../maintainers/sbom-export.md) for disposable Dependency-Track and GUAC tests and optional export.
 
 From a clone of the repository, `hack/release/verify-release.sh @TAG@` runs the checks below and
 ends with `release @TAG@ verified`. It needs cosign v3, crane, jq, yq, curl and Helm 4. Set

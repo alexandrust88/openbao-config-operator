@@ -1,10 +1,12 @@
 ---
-description: "Design decision for OpenBao Config Operator: openBaoServer owns the address and audiences. Rationale, constraints and consequences."
+description: "Design decision for OpenBao Config Operator: BaoServer owns the address and audiences. Rationale, constraints and consequences."
 ---
 
 # 0010. OpenBaoServer owns the address and audiences
 
 Status: accepted; implemented. Date: 2026-11-14.
+
+The released API calls this kind [`BaoServer`](../reference/connections.md). See the [rename map](0025-move-the-api-to-obco-dev.md).
 
 ## Context
 

@@ -38,3 +38,17 @@ class DiagnosticsTests(unittest.TestCase):
         for value in ('private', True, -1, {}, None):
             self.assertIsNone(diag.generation(value))
         self.assertEqual(diag.generation(3), 3)
+
+    def test_container_diagnostics_include_exit_codes_but_not_messages(self):
+        status = {'initContainerStatuses': [{'name': 'init', 'restartCount': 0,
+                  'state': {'waiting': {'reason': 'ImagePullBackOff', 'message': 'private'}}}],
+                  'containerStatuses': [{'name': 'probe', 'restartCount': 1,
+                  'state': {'terminated': {'exitCode': 127, 'reason': 'Error', 'message': 'private', 'containerID': 'private'}}},
+                  {'name': 'other', 'state': {'terminated': {'exitCode': 'private', 'reason': 'private'}}}]}
+        records = diag.containers(status)
+        self.assertEqual(records[0]['reason'], 'ImagePullBackOff')
+        self.assertEqual(records[1]['exitCode'], 127)
+        self.assertEqual(records[1]['restartCount'], 1)
+        self.assertIsNone(records[2]['exitCode'])
+        self.assertEqual(records[2]['reason'], 'omitted')
+        self.assertNotIn('private', json.dumps(records))

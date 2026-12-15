@@ -46,7 +46,7 @@ const (
 	nsmFail         = "FAIL"
 )
 
-// nsmRootOnly are the kinds whose endpoints OpenBao 2.7.2 serves only in the root namespace; the probe phase
+// nsmRootOnly are the kinds whose endpoints OpenBao serves only in the root namespace; the probe phase
 // re-measures this on every run and fails when the server and this list disagree.
 var nsmRootOnly = map[string]bool{
 	"Audit": true, "AuditRequestHeader": true, "RateLimitQuota": true, "QuotaConfig": true, "Plugin": true,
@@ -741,7 +741,7 @@ func nsmWriteReport(t *testing.T, out string, modes []*nsmMode, rows []*nsmRow, 
 		}
 		fmt.Fprintf(&b, "| %s |%s - | %s |\n", kind, strings.Repeat(" - |", len(modes)), note)
 	}
-	b.WriteString("\n## root-only probe (root token, OpenBao 2.7.2)\n\n| kind | namespace | request | status | " +
+	b.WriteString("\n## root-only probe (root token)\n\n| kind | namespace | request | status | " +
 		"error | root-only |\n|---|---|---|---|---|---|\n")
 	for _, p := range probes {
 		msg := strings.ReplaceAll(strings.ReplaceAll(p.message, "\n", " "), "|", "/")

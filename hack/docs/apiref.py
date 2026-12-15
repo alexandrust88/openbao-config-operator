@@ -6,6 +6,7 @@ shows its curated example (examples/<group>/<kind>.yaml), or else its generated 
 with a pymdown snippet so the page always shows the file CI tests.
 """
 
+import hashlib
 import html
 import json
 import re
@@ -30,13 +31,15 @@ SKIPPED_ROOT_FIELDS = {"apiVersion", "kind", "metadata"}
 REPO_LINK = "../../../"
 
 
-def load_crds(crd_dir):
-    crds = []
+def load_crd_files(crd_dir):
     for path in sorted(Path(crd_dir).glob("*.yaml")):
         for doc in yaml.safe_load_all(path.read_text()):
             if doc and doc.get("kind") == "CustomResourceDefinition":
-                crds.append(doc)
-    return crds
+                yield path, doc
+
+
+def load_crds(crd_dir):
+    return [crd for _, crd in load_crd_files(crd_dir)]
 
 
 def short_group(group):
@@ -188,14 +191,12 @@ def cel_rules(schema, prefix=""):
     """CEL rules of one schema node, as escaped HTML fragments."""
     out = []
     for rule in schema.get("x-kubernetes-validations", []):
-        text = "CEL: " + code(rule["rule"])
         message = rule.get("message") or rule.get("messageExpression")
-        if message:
-            text += " (" + esc(message) + ")"
+        text = (esc(message) + "<br>" if message else "") + "CEL: " + code(rule["rule"])
         if rule.get("fieldPath"):
             text += " on " + code(rule["fieldPath"])
-        out.append(text)
-    return [(prefix + r)[:1].upper() + (prefix + r)[1:] for r in out]
+        out.append(prefix.capitalize() + text)
+    return out
 
 
 def is_scalar_container(schema):
@@ -250,7 +251,22 @@ def walk_properties(schema, path, rows):
         walk(schema["properties"][name], f"{path}.{name}" if path else name, name in needed, rows)
 
 
-def field_table(schema):
+def field_id(path, version):
+    name = path.replace("[]", "-item").replace(".<key>", "-value").replace(".", "-")
+    return html.escape(f"field-{version}{name}", quote=True)
+
+
+def required_inputs(schema, path="spec"):
+    """Follow required objects only. Array items and optional objects have their own requirements."""
+    for name in sorted(schema.get("required", [])):
+        child = schema["properties"][name]
+        if "default" in child:
+            continue
+        key = f"{path}.{name}"
+        yield from list(required_inputs(child, key)) or [key]
+
+
+def field_table(schema, version=""):
     rows = []
     needed = set(schema.get("required", []))
     for name in sorted(schema.get("properties", {})):
@@ -263,7 +279,9 @@ def field_table(schema):
         "<tbody>",
     ]
     for row in rows:
-        path = f"<code>{break_after(esc(row['path']), '.')}</code>"
+        anchor = field_id(row["path"], version)
+        label = break_after(code(row["path"]), ".")
+        path = f'<a id="{anchor}" href="#{anchor}">{label}</a>'
         kind = f"<code>{break_after(esc(row['type']), 'map[string]')}</code>"
         meta = (["Required"] if row["required"] else []) + (["Default: " + code(row["default"])] if row["default"] else [])
         meta += row["validation"]
@@ -277,7 +295,7 @@ def field_table(schema):
     return "\n".join(lines)
 
 
-def kind_section(crd, root=ROOT, level=2):
+def kind_section(crd, root=ROOT, level=2, schema_source=None):
     spec = crd["spec"]
     names = spec["names"]
     facts = [
@@ -285,6 +303,12 @@ def kind_section(crd, root=ROOT, level=2):
         f"**Scope:** {spec['scope']}",
         f"**Resource:** `{names['plural']}.{spec['group']}`",
     ]
+    if schema_source is not None:
+        digest = hashlib.sha256(schema_source.read_bytes()).hexdigest()
+        facts += [
+            f"**Schema:** [Download CRD YAML](../schemas/{schema_source.name}) (this documentation build)",
+            f"**Schema SHA-256:** `{digest}`",
+        ]
     if names.get("shortNames"):
         facts.append("**Short names:** " + ", ".join(f"`{n}`" for n in names["shortNames"]))
     if names.get("categories"):
@@ -306,16 +330,32 @@ def kind_section(crd, root=ROOT, level=2):
         description = describe(description)
         if description:
             out += [f"<div>{description}</div>", ""]
+        prefix = version["name"] + "-" if len(spec["versions"]) > 1 else ""
+        if "spec" in schema.get("required", []):
+            inputs = required_inputs(schema["properties"]["spec"])
+            links = [f'<a href="#{field_id(path, prefix)}">{code(path)}</a>' for path in inputs]
+            if links:
+                out += ['<p><strong>Required inputs</strong> ' + " · ".join(links) + '</p>', "",
+                        "Validation rules can require additional fields depending on the options you choose.", ""]
         if version.get("storage"):
             out += example
             notes = root / "hack/docs/resource-notes" / f"{names['kind'].lower()}.md"
             if notes.is_file():
                 out += [f"{heading} Behaviour and permissions", "", notes.read_text().strip(), ""]
-        out += [f"{heading} Fields", "", "Defaults below are CRD schema defaults. A field without a listed default does not imply zero, false or an empty value; see the field description for omission behaviour. Required fields inside an optional object apply only when that object is set.", ""]
+        out += [f"{heading} Fields", "", "Select a field name to link to its definition. Defaults come from the CRD schema. "
+                "An omitted field without a schema default may still have a server default. "
+                "Required fields inside an optional object apply only when that object is set.", ""]
         object_rules = rules(schema) + cel_rules(schema)
         if object_rules:
             out += ['<div class="api-rules"><strong>Object validation:</strong><ul>' + "".join(f"<li>{r}</li>" for r in object_rules) + "</ul></div>", ""]
-        out += [field_table(schema), ""]
+        for field in schema.get("properties", {}):
+            if field in SKIPPED_ROOT_FIELDS:
+                continue
+            section = dict(schema, properties={field: schema["properties"][field]})
+            out += [f"{heading}# {field.capitalize()}", ""]
+            if field == "status":
+                out += ["Read-only information reported by reconciliation. See [status and events](../status-and-events.md) for condition freshness, reason codes and recovery.", ""]
+            out += [field_table(section, prefix), ""]
     return "\n".join(out)
 
 
@@ -325,11 +365,14 @@ def kind_filename(crd):
 
 
 def render(crd_dir, root=ROOT):
-    """Return the index, compact compatibility group indexes and one page per kind."""
+    """Return reference pages and the exact CRD files used to generate them."""
     groups = {}
-    for crd in load_crds(crd_dir):
-        groups.setdefault(crd["spec"]["group"], []).append(crd)
+    sources = {}
     pages = {}
+    for source, crd in load_crd_files(crd_dir):
+        groups.setdefault(crd["spec"]["group"], []).append(crd)
+        sources[crd["metadata"]["name"]] = source
+        pages[f"reference/schemas/{source.name}"] = source.read_bytes().decode("utf-8")
     index = [
         "---",
         "description: OpenBao Kubernetes CRD reference with field types, defaults, validation rules and example manifests generated from the schemas.",
@@ -364,7 +407,7 @@ def render(crd_dir, root=ROOT):
             page += [f"## {kind}", "", esc(summary), "",
                      f"[{kind} fields and YAML example]({filename}) · [Example gallery](../examples/{name}.md#{kind.lower()})", ""]
             description = f"{kind} Kubernetes CRD fields, defaults, validation and YAML examples for OpenBao. {summary}"
-            heading, body = kind_section(crd, root, level=1).split("\n\n", 1)
+            heading, body = kind_section(crd, root, level=1, schema_source=sources[crd["metadata"]["name"]]).split("\n\n", 1)
             pages[f"reference/api/{filename}"] = "\n".join([
                 "---", "title: " + json.dumps(f"{kind} CRD reference"),
                 "description: " + json.dumps(description), "---", "", heading, "",
@@ -387,7 +430,7 @@ def main(argv):
         target = out_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
-    print(f"apiref: wrote {len(pages)} pages to {out_dir}")
+    print(f"apiref: wrote {len(pages)} files to {out_dir}")
 
 
 if __name__ == "__main__":

@@ -46,6 +46,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          tool-set: bao-envtest
       - name: Check inputs
         run: |
           [[ "$SHAPE" =~ ^[0-9]+x[0-9]+x[0-9]+(x[0-9]+x[0-9]+)?$ ]] || { echo "invalid shape: $SHAPE" >&2; exit 1; }

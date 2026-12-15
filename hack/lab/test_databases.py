@@ -212,6 +212,76 @@ class DatabaseTests(unittest.TestCase):
                 self.assertEqual(Path(directory, 'termination').read_text(),
                                  'SQL_FAILURE code=2026 tls=' + category + '\n')
 
+    def test_postgres_diagnostic_classifies_without_exposing_error(self):
+        cases = (
+            ('could not translate host name synthetic-private-value', 'unknown', 'dns'),
+            ('password authentication failed for synthetic-private-value', 'unknown', 'auth'),
+            ('SSL certificate verification failed synthetic-private-value', 'unknown', 'tls'),
+            ('Connection refused synthetic-private-value', 'unknown', 'connection'),
+            ('ERROR:  42P01: synthetic-private-value', '42P01', 'query'),
+            ('synthetic-private-value', 'unknown', 'assertion'),
+        )
+        script = sql_common.POSTGRES_PROBE.split('export PGPASSWORD=', 1)[0] + 'exit 1\n'
+        script = script.replace('/tmp/error', './error').replace('/dev/termination-log', './termination')
+        for message, code, category in cases:
+            with self.subTest(category=category), tempfile.TemporaryDirectory() as directory:
+                Path(directory, 'error').write_text(message)
+                result = subprocess.run(['sh', '-c', script], cwd=directory, capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout + result.stderr, '')
+                self.assertEqual(Path(directory, 'termination').read_text(),
+                                 'POSTGRES_FAILURE code=' + code + ' category=' + category + '\n')
+
+    def test_postgres_bootstrap_waits_only_for_connectivity(self):
+        cases = [('transient', 0, 2, 2), ('unavailable', 1, 10, 0),
+                 ('invalid', 3, 1, 0), ('bad-query', 1, 1, 1)]
+        for scenario, code, readiness_calls, query_calls in cases:
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                script = r'''pg_isready() {
+  printf 'ready\n' >> ready-calls
+  case "$SCENARIO" in
+    transient) [ "$(wc -l < ready-calls)" -gt 1 ] || return 2 ;;
+    unavailable) return 2 ;;
+    invalid) return 3 ;;
+  esac
+}
+sleep() { :; }
+psql() {
+  printf 'query\n' >> query-calls
+  if [ "$SCENARIO" = bad-query ]; then printf 'ERROR: 42501: denied\n' >&2; return 1; fi
+  if [ "$(wc -l < query-calls)" -eq 1 ]; then printf 'root-fixture\n'; else printf 't\n'; fi
+}
+export DB_PASSWORD=synthetic DB_USERNAME=openbao TENANT=root MODE=bootstrap
+''' + 'export SCENARIO=' + scenario + '\n' + sql_common.POSTGRES_PROBE
+                script = script.replace('/tmp/error', './error').replace('/tmp/result', './result').replace('/dev/termination-log', './termination')
+                result = subprocess.run(['sh', '-c', script], cwd=directory, capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, code, result.stderr)
+                if scenario == 'unavailable':
+                    self.assertEqual(Path(directory, 'termination').read_text(), 'POSTGRES_FAILURE code=unknown category=connection\n')
+                    self.assertEqual(Path(directory, 'error').read_text(), 'PostgreSQL startup readiness timed out\n')
+                self.assertEqual(len(Path(directory, 'ready-calls').read_text().splitlines()), readiness_calls)
+                calls = Path(directory, 'query-calls')
+                self.assertEqual(len(calls.read_text().splitlines()) if calls.exists() else 0, query_calls)
+
+    def test_probe_postgres_diagnostics_are_bounded_and_cleanup_runs(self):
+        statuses = [
+            {'state': {'terminated': {'exitCode': 2, 'message': 'POSTGRES_FAILURE code=42P01 category=query'}}},
+            {'state': {'waiting': {'reason': 'ImagePullBackOff', 'message': 'synthetic-private-value'}}},
+            {'state': {'terminated': {'message': 'POSTGRES_FAILURE code=42P01 category=query synthetic-private-value'}}},
+        ]
+        def kube(*args):
+            if 'wait' in args:
+                raise RuntimeError('Synthetic failed probe')
+            if 'pods' in args:
+                return json.dumps({'items': [{'status': {'containerStatuses': statuses}}]})
+            return ''
+        output = io.StringIO()
+        with patch.object(common.lab, 'kube', side_effect=kube) as kubectl, patch.object(common.lab, 'apply'), contextlib.redirect_stdout(output):
+            with self.assertRaisesRegex(RuntimeError, 'Synthetic failed probe'):
+                common.run_probe('fixture:unit', ['true'], 'fixture', 'fixture-secret')
+        self.assertEqual(output.getvalue(), 'POSTGRES_FAILURE code=42P01 category=query\nDATABASE_PROBE_EXIT code=2\nDATABASE_PROBE_WAIT reason=ImagePullBackOff\n')
+        self.assertIn('delete', kubectl.call_args.args)
+
     def test_bao_ca_mount_refuses_unowned_statefulset(self):
         with patch.object(common.lab, 'kube', return_value='{"metadata":{"labels":{}}}'), patch.object(common.lab, 'apply') as apply:
             with self.assertRaisesRegex(RuntimeError, 'unowned'):

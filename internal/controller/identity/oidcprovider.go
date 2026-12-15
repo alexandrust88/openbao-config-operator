@@ -2,7 +2,6 @@ package identity
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -71,7 +70,7 @@ func (OIDCProviderAdapter) Fields() engine.FieldSpec {
 // compared; every write still sends "" to clear a configured issuer.
 func (a OIDCProviderAdapter) Observe(ctx context.Context, c openbao.Client, p *identityv1alpha1.OIDCProvider) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, a.Path(p))
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {

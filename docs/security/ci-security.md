@@ -15,11 +15,11 @@ environments) are in [GitHub settings](../maintainers/github-settings.md).
 | `pull_request` | anyone with a fork; runs for outside contributors wait for a maintainer's approval | read-only token, no secrets |
 | `push` to `main` or `release-*`, `schedule`, `workflow_dispatch` | maintainers (merged pull requests) | per job, see below |
 | `push` of a `v*` tag | only the owner (tag ruleset, admin role bypass) | the publish jobs, which start only after a maintainer approves the `release` environment |
-| `workflow_run` (`pages.yml` only) | a successful tag-push run of `release` | runs the default branch, reads no artifact of the triggering run |
+| `workflow_run` (`pages.yml`, `verify-release.yml`, `release-admission.yml`) | a successful tag-push run of `release` | runs the default branch, reads no artifact of the triggering run |
 
 Rules every workflow follows:
 
-- `permissions: {}` at the top; each job asks for the scopes it needs. Only the jobs that publish, sign or attest get
+- `permissions: {}` at the top; each job asks for the scopes it needs. Only the jobs that publish artifacts or main-branch coverage, sign or attest get
   `packages: write`, `id-token: write` or `attestations: write`, and none of them runs on a pull request.
 - No `pull_request_target`, `issue_comment` or `issues` trigger, and no job checks out pull request code with a
   privileged token.
@@ -32,29 +32,160 @@ Rules every workflow follows:
   helm-unittest, pinact and poutine in the workflow `env:`), or is built with `go install` at an exact version (the
   Go checksum database verifies it). The envtest control-plane binaries are fetched by `setup-envtest`, which checks
   them against its release index, and cosign by the SHA-pinned `sigstore/cosign-installer` action.
-- Cosign signing is keyless (OIDC to Sigstore), so the repository holds no cosign key. The workflows read three
-  secrets, each from an environment: the release-please GitHub App key (`RELEASE_APP_PRIVATE_KEY`, `release-please`
+- Cosign signing is keyless (OIDC to Sigstore), so the repository holds no cosign key. Release automation reads three environment
+  secrets, including the release-please GitHub App key (`RELEASE_APP_PRIVATE_KEY`, `release-please`
   environment), and the GPG chart signing key and its passphrase (`HELM_SIGNING_KEY`, `HELM_SIGNING_PASSPHRASE`,
   `release` environment), which only the step that packages the chart reads
   ([chart signing key](../maintainers/release-process.md#chart-signing-key)).
+- The optional [SBOM export](../maintainers/sbom-export.md) reads credentials only for the selected destination on protected `main`.
 - GitHub-hosted runners only. No AI agent runs in CI.
+
+## Checks on published releases
+
+| Workflow | When it runs | What it checks |
+| --- | --- | --- |
+| `verify-release` | After publication, daily, manually and on changes to verification code | [Release evidence](hardening.md), Conforma signature policy, OpenVEX statements, SBOMQS scores and current Trivy and Grype findings on both platforms |
+| `release-admission` | After publication, weekly, manually and on related pull requests | [Kyverno and Sigstore Policy Controller](release-admission.md) in separate kind clusters |
+| `dependency-track` and `guac` | Weekly, manually and on related pull requests | [SBOM ingestion and readback](../maintainers/sbom-export.md) on isolated servers |
+
+Post-publication failures require investigation. They cannot roll back a release.
+Pull requests cannot select an export destination or access the export environment.
+
+## Runner auditing and coverage uploads
+
+The shared Go setup caches modules by operating system, architecture, Go version and
+the root module files. Jobs run `go mod download` and `go mod verify` and reject
+changes to `go.mod` or `go.sum` before saving the cache. Compiler output is separate
+for race tests, integration tests and manager builds. CodeQL restores modules only
+so that it observes compilation. The executable cache requires an exact match on
+the tool set, Go version and build recipes.
+Release image builds and provenance signers do not use that cache. Label previews have
+read-only access on pull requests. Only a protected main-branch run can update labels.
+Release Please uses a scoped GitHub App token and receives no separate repository token
+permissions.
+
+StepSecurity Harden-Runner runs first in the public repository’s lint, Go test, integration shard,
+kind e2e, crypto lab and Renovate validation jobs. Audit mode sends runner activity metadata,
+including network destinations, to StepSecurity. It does not block connections. Do not put
+credentials in command arguments. Release signing and live SaaS jobs do not run the agent.
+
+The test job publishes `cover.out` as a GitHub artifact. Two separate jobs download the report
+from that run. The PR job uses a public, owner-prefixed branch name and has read-only permissions.
+Only the job for pushes to `main` can request a [Codecov OIDC token](https://github.com/codecov/codecov-action#using-oidc).
+The reusable CI caller permits OIDC, but the coverage upload jobs skip release tags and manual
+release runs. Neither upload job executes the tests. The action verifies the pinned CLI by
+signature, disables report discovery and uploads only the specified report. The 80% changed-line
+target is informational. It measures Go statements separately from CRD field and live API coverage.
 
 ## Security jobs
 
 | Job (workflow) | Checks | Blocks the merge |
 |----------------|--------|------------------|
-| `actionlint` (`workflows.yml`) | workflow syntax, expressions and shellcheck on `run:`; shellcheck on `hack/release/*.sh`, `hack/github/*.sh`, `hack/docs/*.sh`, `hack/ci/*.sh`, `hack/e2e/postgres.sh` and `test/livekit/kind.sh` | yes |
+| `actionlint` (`workflows.yml`) | workflow syntax, expressions and shellcheck on `run:`; shellcheck on `hack/chart/*.sh`, `hack/e2e/release-admission.sh`, `hack/release/*.sh`, `hack/github/*.sh`, `hack/docs/*.sh`, `hack/ci/*.sh`, `hack/e2e/postgres.sh` and `test/livekit/kind.sh` | yes |
 | `zizmor` (`workflows.yml`) | template injection, token permissions, dangerous triggers, cache poisoning, unpinned actions; uploads the full audit to code scanning | yes, on medium or higher |
 | `pinact` (`workflows.yml`) | every `uses:` is a full SHA, its version comment resolves to that SHA upstream (no impostor commits from forks), and the release is at least 7 days old | yes |
 | `poutine` (`workflows.yml`) | untrusted checkout plus execution, injection, known-vulnerable actions, self-hosted runners on pull requests | yes |
 | `analyze (go)`, `analyze (actions)` (`codeql.yml`) | CodeQL for the Go code and for the workflows | yes, high alerts |
-| `gitleaks` (`secret-scan.yml`) | secrets in the new commits; the weekly run rescans the history | yes |
+| `gitleaks` (`secret-scan.yml`) | PR commits under the base branch policy, branch pushes, release history and a daily history scan | yes |
 | `osv-scanner` (`vulnerabilities.yml`), `govulncheck` (`ci.yml`) | known vulnerabilities in dependencies | yes |
 | `dependency-review` (`dependency-review.yml`) | new dependencies with high-severity advisories or a denied licence | yes |
 | `scorecard` (`scorecard.yml`) | OpenSSF Scorecard of the repository settings and workflows | no, reported to code scanning |
 
 Accepted findings are suppressed one by one with a reason: `.github/zizmor.yml` or a `# zizmor: ignore[...]` comment on
 the line, and `.github/poutine.yml`. Both files are owned by the maintainers (`.github/CODEOWNERS`).
+
+## Helm security checks
+
+The required `manifests` job runs Helm lint, chart unit tests and kubeconform.
+It renders the default cluster-wide manager and a plugin-enabled manager limited to
+`team-a`. KubeLinter and Trivy inspect both profiles. The checks reject host access,
+privilege escalation, writable root filesystems, missing network policy, wildcard RBAC
+and changes to the expected Secret permissions.
+
+| Finding | How CI handles it |
+| --- | --- |
+| KubeLinter requests pod anti-affinity | CI checks hostname topology spread with a selector matching the manager pods. This is a soft scheduling preference. |
+| Trivy reports cluster-wide Secret access (`KSV-0041`) | Only the default manager role can receive the exception. CI checks the resource, verbs and scope separately. The scoped profile must have no cluster-wide Secret grant. |
+| Checkov flags the manager API token, image pull policy, digest and CPU limit | The controller needs an API token. The source chart defaults to `IfNotPresent`, leaves CPU uncapped and acquires its digest during release packaging. Only those four checks on the manager Deployment are accepted. |
+
+Trivy blocks other high and critical findings. Checkov runs on chart-related changes
+in [the Helm workflow](../../.github/workflows/helm.yml). The kind lifecycle job first
+checks that [restricted Pod Security](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
+rejects a root Pod. It then installs, upgrades and rolls back the operator under the same
+policy. The e2e suite inspects both admitted manager replicas and asks the Kubernetes API
+server which actions the manager ServiceAccount can perform. These checks cover the
+chart defaults. Review additional privileges granted by other bindings in your own cluster.
+
+To repeat the static checks with Helm, helm-unittest, yq v4, jq, KubeLinter, Trivy and
+Checkov installed, run the following from the repository root.
+
+```sh
+make helm-lint helm-unittest yq
+HELM=bin/helm YQ=bin/yq hack/chart/security.sh
+hack/chart/checkov.sh
+```
+
+## Helm compatibility checks
+
+The required `manifests` job renders the chart for each Kubernetes minor from 1.31
+through 1.37. It checks the default install, a two-namespace install with plugins and
+monitoring enabled, and the Kustomize installer. [Kubeconform](https://github.com/yannh/kubeconform)
+uses pinned Kubernetes and monitoring schemas in strict mode. A missing schema fails
+the job. The only exception is `apiextensions.k8s.io/v1/CustomResourceDefinition`.
+The Helm lifecycle job sends every rendered CRD, including plugin types, to the kind
+API server with strict validation and server-side dry run.
+
+[Pluto](https://pluto.docs.fairwinds.com/advanced/) checks the 1.37 renders for known
+deprecated and removed APIs. CI first tests the scanner against the old
+`policy/v1beta1` PodDisruptionBudget at two Kubernetes versions. A clean result covers
+the APIs in Pluto's catalog. Check the target cluster before upgrading.
+
+The [Helm workflow](../../.github/workflows/helm.yml) runs on relevant changes,
+on Mondays and on manual dispatch. The compatibility job checks three things.
+
+- The stable and prerelease packages have the expected versions and image metadata.
+  The stable archive contains the values schema and its Artifact Hub catalogue and
+  examples match the rendered kinds.
+- Existing CRDs retain their served versions, fields and allowed values. Pull requests
+  compare against the base commit and pushes against the previous commit. Weekly and
+  manual runs compare against the latest immutable release. The check flags changed
+  CEL constraints for review even if two expressions are equivalent.
+- [Promtool](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/)
+  parses the rendered alert rules. Checking that each alert fires still needs metrics.
+
+To reproduce the static checks with Pluto on your path, run
+
+```sh
+make helm yq
+PLUTO=pluto make validate-manifests
+hack/chart/package-check.sh
+python3 hack/chart/crd-compat.py --self-test
+```
+
+## Respond to a secret alert
+
+GitHub push protection can reject supported credentials before a push lands. Actions runs
+after the push. The required `gitleaks` check blocks PR merges. The separate `gitleaks-audit`
+check scans branch pushes and gates release publishing, including commits reachable from
+the tag. A scanner failure also blocks the release. A failed daily `secret-history.yml`
+run opens or updates the scheduled failure issue.
+
+Enable [failed workflow notifications](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications)
+and review **Security → Secret scanning** for GitHub's own alerts. Gitleaks reports a
+failed check with a generic annotation. It never uploads the matches.
+
+1. For **Possible credential leak**, treat a pushed credential as exposed. Revoke or rotate
+   it at the provider immediately and review its use. Removing the line in a later commit
+   leaves it in history.
+2. To locate the match privately, fetch the affected branch and run
+   `gitleaks git . --redact --verbose --ignore-gitleaks-allow --gitleaks-ignore-path=/dev/null --log-opts="--full-history -m HEAD"`
+   with the CI version and trusted base configuration. Keep the output out of public issues.
+3. For **Secret scan incomplete**, fix the scanner or checkout failure and rerun the job.
+   A missing result gives no assurance that the commits are clean.
+
+PR scans use the base branch's `.gitleaks.toml` and ignore inline exclusions and
+`.gitleaksignore`. Review any necessary exception separately and scope it to a specific
+test fixture, rule and value.
 
 ## Adding an action or a tool
 

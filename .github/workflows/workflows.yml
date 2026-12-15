@@ -17,6 +17,40 @@ env:
   ZIZMOR_IMAGE: ghcr.io/zizmorcore/zizmor:1.32.0@sha256:3014cc8f68f663935f69b3c3e0e41f5ce102b268d97db13db0f62208747f860d
 
 jobs:
+  renovate-config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Audit runner activity
+        if: github.event.repository.private == false
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate Renovate configuration and dependency extraction
+        env:
+          # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate
+          RENOVATE_IMAGE: ghcr.io/renovatebot/renovate:44.236.4@sha256:c00542ee2c0ca5623fd9e98b3878ae175ddc7b6a695c7bd04aceba8a9b44d0e4
+        run: |
+          set -o pipefail
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
+            --entrypoint renovate-config-validator "$RENOVATE_IMAGE" --strict --no-global renovate.json
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
+            -e LOG_FORMAT=json -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            --entrypoint renovate "$RENOVATE_IMAGE" --platform=local --dry-run=extract --require-config=required |
+            jq -es 'any(.[]; .msg == "Extracted dependencies" and
+              any(.packageFiles["github-actions"][]; .packageFile == ".github/actions/setup-go/action.yml" and
+                any(.deps[]; .depName == "actions/setup-go" and .currentDigest != null)) and
+              any(.packageFiles["github-actions"][]; .packageFile == ".github/workflows/ci.yml" and
+                any(.deps[]; .depName == "step-security/harden-runner" and .currentDigest != null)) and
+              any(.packageFiles.regex[].deps[]; .depName == "codecov/codecov-cli") and
+              (.packageFiles.gomod | length >= 2) and
+              any(.packageFiles.regex[].deps[]; .depName == "ghcr.io/renovatebot/renovate"))'
+
   actionlint:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -26,14 +60,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
-          go-version-file: go.mod
-          cache: false
+          tools-only: "true"
       - run: make actionlint
       - run: bin/actionlint
       - name: shellcheck
-        run: shellcheck hack/release/*.sh hack/github/*.sh hack/docs/*.sh hack/ci/*.sh hack/e2e/postgres.sh test/livekit/kind.sh
+        run: shellcheck hack/chart/*.sh hack/release/*.sh hack/e2e/release-admission.sh hack/github/*.sh hack/docs/*.sh hack/ci/*.sh hack/e2e/postgres.sh test/livekit/kind.sh
+
+      - name: Test release controls
+        run: |
+          hack/release/verify-tag-test.sh
+          python3 -m unittest discover -s hack/release -p 'test_*.py'
+          make yq
+          YQ=bin/yq hack/release/test-scan.sh
 
   zizmor:
     runs-on: ubuntu-24.04

@@ -191,8 +191,8 @@ podSecurityContext:
     # -- Seccomp profile of the pod.
     type: RuntimeDefault
 
-# -- Manager container security context. allowPrivilegeEscalation, readOnlyRootFilesystem and runAsNonRoot are
-# required; added capabilities are refused.
+# -- The manager must run as non-root with a read-only root filesystem and no privilege escalation.
+# Drop ALL capabilities and keep RuntimeDefault or supply a Localhost seccomp profile.
 securityContext:
   # -- Block privilege escalation.
   allowPrivilegeEscalation: false
@@ -203,7 +203,7 @@ securityContext:
   # -- Run as a non-root user.
   runAsNonRoot: true
   capabilities:
-    # -- Capabilities to drop.
+    # -- Must include ALL. Adding capabilities is forbidden.
     drop:
       - ALL
   seccompProfile:

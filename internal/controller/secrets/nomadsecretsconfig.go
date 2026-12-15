@@ -2,7 +2,6 @@ package secrets
 
 import (
 	"context"
-	"errors"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -74,7 +73,7 @@ func (NomadSecretsConfigAdapter) Fields() engine.FieldSpec {
 // Observe implements engine.Observer: the access read, with the lease keys of the lease read merged in.
 func (NomadSecretsConfigAdapter) Observe(ctx context.Context, c openbao.Client, cfg *secretsv1alpha1.NomadSecretsConfig) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, nomadConfigPath(cfg)+"/access")
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {
@@ -84,7 +83,7 @@ func (NomadSecretsConfigAdapter) Observe(ctx context.Context, c openbao.Client, 
 		observed = engine.Payload{}
 	}
 	lease, err := c.Read(ctx, nomadConfigPath(cfg)+"/lease")
-	if err != nil && !errors.Is(err, openbao.ErrNotFound) {
+	if err != nil && !openbao.IsPathNotFound(err) {
 		return nil, false, err
 	}
 	for _, key := range nomadLeaseKeys {

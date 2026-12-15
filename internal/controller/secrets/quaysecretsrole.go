@@ -3,7 +3,6 @@ package secrets
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -90,7 +89,7 @@ func quayJSON(value any) (string, error) {
 // quayObserve reads a Quay role and re-encodes teams and repositories in the canonical form Desired writes.
 func quayObserve(ctx context.Context, c openbao.Client, path string) (engine.Payload, bool, error) {
 	observed, err := c.Read(ctx, path)
-	if errors.Is(err, openbao.ErrNotFound) {
+	if openbao.IsPathNotFound(err) {
 		return nil, false, nil
 	}
 	if err != nil {
