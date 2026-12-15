@@ -1,6 +1,7 @@
 package dependencies
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path"
@@ -19,6 +20,7 @@ func TestDependabotManifestCoverage(t *testing.T) {
 	}
 	var config struct {
 		Updates []struct {
+			Limit       *int     `json:"open-pull-requests-limit"`
 			Ecosystem   string   `json:"package-ecosystem"`
 			Directory   string   `json:"directory"`
 			Directories []string `json:"directories"`
@@ -29,6 +31,9 @@ func TestDependabotManifestCoverage(t *testing.T) {
 	}
 	covered := map[string]bool{}
 	for _, update := range config.Updates {
+		if update.Limit == nil || (*update.Limit > 0) != (update.Ecosystem == "github-actions") {
+			t.Errorf("%s: only GitHub Actions should receive Dependabot version PRs", update.Ecosystem)
+		}
 		dirs := update.Directories
 		if update.Directory != "" {
 			dirs = append(dirs, update.Directory)
@@ -76,5 +81,25 @@ func TestDependabotManifestCoverage(t *testing.T) {
 		if !covered[ecosystem+":"+dir] {
 			t.Errorf("%s has no Dependabot %s entry for %s", file, ecosystem, dir)
 		}
+	}
+}
+
+func TestRenovateOwnership(t *testing.T) {
+	raw, err := os.ReadFile("../../renovate.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Actions   struct{ Enabled *bool } `json:"github-actions"`
+		Automerge bool
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Actions.Enabled == nil || *config.Actions.Enabled {
+		t.Error("Dependabot owns GitHub Actions updates, disable the Renovate github-actions manager")
+	}
+	if config.Automerge {
+		t.Error("dependency updates require review")
 	}
 }

@@ -192,7 +192,7 @@ func namesLeaf(source *ast.File, leaf string) bool {
 				value, err := strconv.Unquote(n.Value)
 				if err == nil {
 					for _, part := range strings.FieldsFunc(value, func(r rune) bool {
-						return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_')
+						return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_'
 					}) {
 						found = found || strings.EqualFold(part, leaf)
 					}
@@ -276,7 +276,7 @@ func validate(root string, fields []field, rows []evidence) error {
 			if row.Reference != "" || row.Assertion != "" {
 				return fmt.Errorf("unknown field must not claim evidence: %+v", row.Field)
 			}
-		case "fixture", "readiness", "readback-test", "behavior-test", "admission-test":
+		case "fixture", "adapter-test", "readiness", "readback-test", "behavior-test", "admission-test":
 			if strings.TrimSpace(row.Assertion) == "" {
 				return fmt.Errorf("missing assertion for %+v", row.Field)
 			}

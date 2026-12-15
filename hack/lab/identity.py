@@ -282,7 +282,7 @@ class Bao:
                                                   urllib.request.HTTPSHandler(context=ssl.create_default_context(cadata=ca)))
         self.base = "https://127.0.0.1:" + str(port) + "/v1/"
 
-    def request(self, tenant, method, path, data=None, token=None):
+    def request(self, tenant, method, path, data=None, token=None, *, timeout=30):
         headers = {"Content-Type": "application/json"}
         if tenant != "root":
             headers["X-Vault-Namespace"] = "lab-" + tenant
@@ -291,7 +291,7 @@ class Bao:
         request = urllib.request.Request(self.base + path, method=method, headers=headers,
                                          data=json.dumps(data).encode() if data is not None else None)
         try:
-            with self.opener.open(request, timeout=30) as response:
+            with self.opener.open(request, timeout=timeout) as response:
                 payload = response.read()
                 return response.status, json.loads(payload) if payload else {}
         except urllib.error.HTTPError as err:

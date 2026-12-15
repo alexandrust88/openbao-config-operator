@@ -26,13 +26,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate Renovate repository configuration
+      - name: Validate Renovate configuration and dependency extraction
         env:
           # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate
           RENOVATE_IMAGE: ghcr.io/renovatebot/renovate:44.236.4@sha256:c00542ee2c0ca5623fd9e98b3878ae175ddc7b6a695c7bd04aceba8a9b44d0e4
         run: |
+          set -o pipefail
           docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
             --entrypoint renovate-config-validator "$RENOVATE_IMAGE" --strict --no-global renovate.json
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
+            -e LOG_FORMAT=json -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            --entrypoint renovate "$RENOVATE_IMAGE" --platform=local --dry-run=extract --require-config=required |
+            jq -es 'any(.[]; .msg == "Extracted dependencies" and
+              (.packageFiles | has("github-actions") | not) and
+              (.packageFiles.gomod | length >= 2) and
+              any(.packageFiles.regex[].deps[]; .depName == "ghcr.io/renovatebot/renovate"))'
 
   actionlint:
     runs-on: ubuntu-24.04

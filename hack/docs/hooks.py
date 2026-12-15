@@ -8,7 +8,10 @@ import os
 import posixpath
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+from xml.etree import ElementTree
 
 from mkdocs.structure.files import File
 from mkdocs.utils import get_relative_url
@@ -218,8 +221,47 @@ def on_post_template(output, template_name, config):
     return replace_tokens(output)
 
 
+class SearchHead(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.canonicals = []
+        self.noindex = False
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "link" and values.get("rel") == "canonical":
+            self.canonicals.append(values.get("href"))
+        if tag == "meta" and values.get("name", "").lower() in {"robots", "googlebot"}:
+            directives = re.split(r"[,\s]+", values.get("content", "").lower())
+            self.noindex |= bool({"noindex", "none"}.intersection(directives))
+
+
+def check_page(path, canonical, *, redirect=False):
+    head = SearchHead()
+    head.feed(path.read_text(encoding="utf-8").partition("</head>")[0])
+    if head.canonicals != [canonical] or head.noindex != redirect:
+        raise ValueError(f"{path}: expected canonical {canonical} and noindex={redirect}")
+
+
+def check_sitemap(site, base, pages):
+    url = urlsplit(base)
+    if url.scheme not in {"https", "http"} or not url.netloc:
+        raise ValueError("site_url must be absolute")
+    locations = ElementTree.parse(site / "sitemap.xml").findall(
+        ".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc"
+    )
+    expected = {urljoin(base, page.url) for page in pages}
+    actual = {loc.text for loc in locations}
+    if not expected or actual != expected or len(locations) != len(expected):
+        raise ValueError(f"sitemap.xml: duplicate or missing URLs, differences: {actual ^ expected}")
+    for page in pages:
+        check_page(Path(page.abs_dest_path), urljoin(base, page.url))
+    (site / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n")
+
+
 def on_post_build(config):
     files = state["files"]
+    base = config["site_url"].rstrip("/") + "/"
     for old, new in REDIRECTS.items():
         existing = files.get_file_from_path(old)
         if existing is not None and existing.inclusion.is_included():
@@ -238,7 +280,9 @@ def on_post_build(config):
         dest.write_text(
             REDIRECT_PAGE.format(
                 title=html.escape(new),
-                canonical=html.escape(config["site_url"].rstrip("/") + "/" + target.url),
+                canonical=html.escape(urljoin(base, target.url)),
                 target=html.escape(rel),
             )
         )
+        check_page(dest, urljoin(base, target.url), redirect=True)
+    check_sitemap(Path(config["site_dir"]), base, files.documentation_pages())

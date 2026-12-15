@@ -4,7 +4,6 @@
     "config:recommended",
     ":dependencyDashboard",
     ":semanticCommits",
-    "helpers:pinGitHubActionDigests",
     "docker:pinDigests"
   ],
   "ignorePaths": [
@@ -64,18 +63,6 @@
       "matchPackageNames": [
         "openbao/openbao",
         "ghcr.io/openbao/openbao"
-      ]
-    },
-    {
-      "description": "One PR for non-major GitHub Actions updates and digest refreshes",
-      "groupName": "github actions",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest"
       ]
     },
     {
@@ -308,9 +295,13 @@
     ]
   },
   "dependencyDashboard": {
+    "labels": ["kind/dependencies", "lifecycle/frozen"],
     "osvVulnerabilitySummary": "unresolved"
   },
   "ignoreDeps": [
     "example.com/obco-hsm"
-  ]
+  ],
+  "github-actions": {
+    "enabled": false
+  }
 }

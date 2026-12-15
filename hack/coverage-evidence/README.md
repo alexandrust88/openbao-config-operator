@@ -33,6 +33,7 @@ update environment variable in CI: CI must detect inventory drift, not repair it
 | --- | --- | --- |
 | `unknown` | The leaf exists in the schema | Any assertion or implementation mapping |
 | `fixture` | A reviewed fixture contains the field | Transmission, reconciliation or behaviour |
+| `adapter-test` | A Go unit test asserts the adapter payload | OpenBao acceptance or live behaviour |
 | `readiness` | A named check observes the containing object Ready | Independent correctness of this leaf |
 | `readback-test` | A named test independently reads and asserts the remote value | A successful run, all values, or functional effect |
 | `behavior-test` | A named test asserts the field's functional effect | A successful run or exhaustive combinations |

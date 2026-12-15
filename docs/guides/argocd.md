@@ -373,7 +373,7 @@ Argo CD creates the three child Applications and syncs them in wave order:
 
 | wave | Application | deploys | from |
 |------|-------------|---------|------|
-| 0 | `gitops-openbao` | OpenBao 2.7.2, three Raft replicas, from the OpenBao Helm chart | [gitops-openbao.yaml](../../gitops/argocd/applications/gitops-openbao.yaml), values in [gitops/openbao](../../gitops/openbao/values.yaml) |
+| 0 | `gitops-openbao` | OpenBao 2.7.3, three Raft replicas, from the OpenBao Helm chart | [gitops-openbao.yaml](../../gitops/argocd/applications/gitops-openbao.yaml), values in [gitops/openbao](../../gitops/openbao/values.yaml) |
 | 10 | `gitops-operator` | the operator, from its published Helm chart | [gitops-operator.yaml](../../gitops/argocd/applications/gitops-operator.yaml) |
 | 20 | `gitops-config` | the `BaoServer`, the connection and the OpenBao configuration | [gitops/config](../../gitops/config/kustomization.yaml) |
 

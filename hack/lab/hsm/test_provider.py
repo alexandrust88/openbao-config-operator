@@ -14,6 +14,16 @@ import exercise
 
 
 class HSMConfigTests(unittest.TestCase):
+    def test_provider_outage_requires_pkcs11_failure(self):
+        def check(status, message):
+            exercise.check_response(status, {'errors': [message]}, 'POST', 'transit/sign/signing',
+                                    (400, 500, 503), 'CKR_')
+
+        check(500, 'PKCS11 CKR_DEVICE_ERROR')
+        for status, message in [(200, ''), (503, 'no leader'), (500, 'context deadline exceeded')]:
+            with self.subTest(status=status), self.assertRaises(exercise.HarnessError):
+                check(status, message)
+
     def test_plugin_environment_is_explicit_and_hcl_escaped(self):
         result = provider.plugin_config('test', '/usr/lib/provider.so', ['CONFIG=a"b\\c'], 'a' * 64)
         self.assertIn('CONFIG=a\\"b\\\\c', result)
@@ -113,7 +123,8 @@ class HSMConfigTests(unittest.TestCase):
                 if any(obj['kind'] == 'PKIRole' for obj in objects):
                     raise CapturedRole()
 
-            def request(tenant, method, path, body, token):
+            def request(tenant, method, path, body, token, *, timeout):
+                self.assertEqual(timeout, 30)
                 if '/keys/aes' in path:
                     return 200, {'data': {'type': 'external-key', 'keys': {'1': 'test-root:aes'}}}
                 if '/key/provider-key' in path:

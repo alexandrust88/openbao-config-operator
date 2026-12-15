@@ -182,11 +182,12 @@ the tag. Steps 2 and 5 differ by path.
    `v*` tag ([tag ruleset](github-settings.md#release-tags-tag-ruleset)). `git tag -s` signs the tag instead, which
    is a convention: nothing checks the tag signature (see
    [github-settings.md](github-settings.md#release-tags-signed-tag-ruleset-optional)).
-7. **Watch the release workflow and approve its jobs.** It runs CI and e2e, checks the version, refuses to
+7. **Watch the release workflow and approve its jobs.** It runs CI and e2e on the tagged commit, checks the version,
+   verifies ancestry on protected `main` or the matching protected `release-X.Y` branch, refuses to
    overwrite an existing release (and stops when it cannot tell), builds the multi-arch image, scans it, signs the
    image, chart and checksums with keyless cosign, signs the chart with the GPG chart signing key, attests the
    SBOMs and the provenance ([forms and SLSA levels](../security/hardening.md#verify-the-release)), and creates
-   the GitHub release with the generated notes. The `image`, `chart`, `ocm` and `assets` jobs each wait for an
+   the GitHub release with the generated notes. The `image`, `chart`, `ocm`, `assets` and `release` jobs each wait for an
    approval in the `release` environment; before the first
    approval, check that the run's commit is the one from step 6. The tag push also runs `release-please` once more,
    which marks the release pull request `autorelease: tagged` so the next release pull request can open; on the
@@ -236,13 +237,13 @@ version. Never move or reuse a tag: published artefacts are immutable, and users
 
 A tag push runs `release.yml` as it is in the tagged commit, and the `environment: release` lines that make the jobs
 wait for approval are part of that file. A maintainer, or anyone holding a maintainer's push credentials, can tag a
-commit that is not on `main` and whose `release.yml` drops the environment; that run signs with the same identity
+commit that is not on `main` and whose `release.yml` drops the ancestry check and environment; that run signs with the same identity
 as a reviewed release (`release.yml@refs/tags/vX.Y.Z`), because keyless signing needs no environment secret. The
 tag ruleset limits who can push `v*` tags; it does not check that the tagged commit was reviewed.
 
 Until that changes, the approver checks before approving: the run's commit is on `main` (or on the `release-X.Y`
 branch for a backport) and is the release pull request's merge commit, and the run shows the jobs waiting for the
-`release` environment. In solo mode the same maintainer tags and approves, so this check is the only control.
+`release` environment. In solo mode the same maintainer tags and approves, so this review is not independent.
 
 Backlog: release through `workflow_dispatch` on `main`. A dispatched workflow on `main` (reviewed under the `main`
 ruleset) would check the version, create the tag itself and publish, and verifiers would pin the signer identity to

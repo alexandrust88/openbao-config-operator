@@ -48,6 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -70,6 +71,27 @@ jobs:
             echo "chart_repo=ghcr.io/${OWNER,,}/charts"
             echo "chart=ghcr.io/${OWNER,,}/charts/openbao-config-operator"
           } >> "$GITHUB_OUTPUT"
+      - name: Require a protected release source
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        shell: bash
+        run: |
+          version=${TAG#v}
+          stable=${version%%-*}
+          for branch in main "release-${stable%.*}"; do
+            ref="refs/remotes/origin/$branch"
+            git show-ref --verify --quiet "$ref" || continue
+            git merge-base --is-ancestor HEAD "$ref" || continue
+            tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$branch" --jq 'select(.protected == true) | .commit.sha')
+            if [[ "$tip" == "$(git rev-parse "$ref")" ]]; then
+              echo "Verified $GITHUB_SHA on protected $branch"
+              exit 0
+            fi
+          done
+          echo "::error::Release commit must be on protected main or its protected backport branch"
+          exit 1
       - run: make helm yq
       # Helm validates the chart version itself; this fails before anything is pushed.
       - name: Package the chart with this version
@@ -550,6 +572,7 @@ jobs:
   # pages.yml rebuilds the docs site and the Helm repository index after this workflow succeeds on a tag push.
   release:
     needs: [version, assets]
+    environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -52,6 +52,23 @@ jobs:
           cache: false
       - run: make govulncheck
 
+  renovate-dashboard:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: read
+    steps:
+      - name: Check for the hosted Renovate dashboard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dashboards=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&creator=renovate%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == "Dependency Dashboard") | .number')
+          if [[ -z "$dashboards" ]]; then
+            echo "::warning::No open Renovate dashboard. Check repository access at https://github.com/apps/renovate and review the App logs."
+          fi
+
   report-failure:
     needs:
       - osv-scanner

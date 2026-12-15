@@ -17,7 +17,7 @@ what does not work yet is in the [known limitations](reference/limitations.md).
 
 - In scope: the common configuration objects (sys, auth, secrets engines, identity, OIDC), one
   raw `BaoEndpoint` kind for every other path, and multiple tenants on one server.
-- OpenBao only, minimum 2.6, current 2.7.2 ([ADR 0009](adr/0009-openbao-only-target.md)). No flavour
+- OpenBao only, minimum 2.6, CI target 2.7.3 ([ADR 0009](adr/0009-openbao-only-target.md)). No flavour
   detection; features OpenBao does not have get no kind.
 - Out of scope: server lifecycle (OpenBao Helm chart, KubeBao operator, self-init), syncing secret
   values into Kubernetes Secrets (External Secrets Operator, [ADR 0007](adr/0007-no-secret-sync.md)),

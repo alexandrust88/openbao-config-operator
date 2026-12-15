@@ -99,9 +99,9 @@ def run(profile, config, provider_public, restart, provider_check, mappings=None
     child = lab.cr('BaoNamespace', 'lab-alpha', {'name': 'lab-alpha'})
     lab.apply([child]); lab.wait_ready([child])
 
-    def call(tenant, method, path, body=None, expected=(200, 204), error_contains=None):
+    def call(tenant, method, path, body=None, expected=(200, 204), error_contains=None, *, timeout=30):
         with lab.forward('openbao', 'openbao-active', 8200) as port:
-            status, result = lab.Bao(port).request(tenant, method, path, body, token)
+            status, result = lab.Bao(port).request(tenant, method, path, body, token, timeout=timeout)
         return check_response(status, result, method, path, expected, error_contains)
 
     def crypto(tenant):
@@ -177,14 +177,20 @@ def run(profile, config, provider_public, restart, provider_check, mappings=None
         orphan = managed(profile, tenant, 'TransitKey', 'orphan', {'mountPath': mount, 'name': 'orphan', 'type': 'external-key', 'externalKeyRef': config_name + ':signing'}, 'Orphan')
         lab.apply([orphan]); lab.wait_ready([orphan]); delete(orphan)
         call(tenant, 'GET', mount + '/keys/orphan')
-        STAGE = tenant + ' provider outage, failover and restart'
         if outage:
+            STAGE = tenant + ' provider outage'
             def unavailable():
-                call(tenant, 'POST', mount + '/sign/signing', {'input': base64.b64encode(b'outage probe').decode(), **(signing_options or {})}, expected=(400, 500, 503), error_contains='CKR_')
+                # Allow the native PKCS#11 transport to fail before the HTTP client gives up.
+                call(tenant, 'POST', mount + '/sign/signing',
+                     {'input': base64.b64encode(b'outage probe').decode(), **(signing_options or {})},
+                     expected=(400, 500, 503), error_contains='CKR_', timeout=150)
             outage(unavailable)
+            STAGE = tenant + ' crypto after provider recovery'
             crypto(tenant)
         if failover:
+            STAGE = tenant + ' raft failover and crypto'
             failover(lambda: crypto(tenant))
+        STAGE = tenant + ' restart and crypto'
         restart()
         crypto(tenant)
         STAGE = tenant + ' consumer deletion and provider survival'

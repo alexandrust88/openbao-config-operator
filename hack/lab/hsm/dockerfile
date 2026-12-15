@@ -1,4 +1,4 @@
-FROM ghcr.io/openbao/openbao:2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f AS bao
+FROM ghcr.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9 AS bao
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS build
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gcc g++ make unzip libc6-dev autoconf automake libtool pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /build

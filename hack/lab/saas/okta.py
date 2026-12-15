@@ -26,9 +26,18 @@ class LabError(Exception):
 
 
 class APIError(LabError):
-    def __init__(self, method, code):
+    def __init__(self, method, code, path="", body=b""):
         self.code = code
-        super().__init__(f"Okta API {method} failed with HTTP {code}; inspect the Okta System Log")
+        # Paths can contain user identifiers and filters. Only report known endpoint names.
+        names = {"apps", "authorizationServers", "claims", "groups", "policies", "rules", "users", "deactivate"}
+        endpoint = "/".join(part for part in path.partition("?")[0].split("/") if part in names)
+        try:
+            payload = json.loads(body)
+        except (ValueError, RecursionError):
+            payload = {}
+        value = payload.get("errorCode") if isinstance(payload, dict) else None
+        detail = f" ({value})" if isinstance(value, str) and re.fullmatch(r"E[0-9]{7}", value) else ""
+        super().__init__(f"Okta API {method} {endpoint} failed with HTTP {code}{detail}; inspect the Okta System Log")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -93,9 +102,13 @@ class API:
                 body = response.read()
                 return json.loads(body) if body else {}
         except urllib.error.HTTPError as error:
-            error.close()
+            with error:
+                try:
+                    body = error.read(8192)
+                except OSError:
+                    body = b""
             # Never retry mutations: a timeout can leave an object created remotely.
-            raise APIError(method, error.code) from None
+            raise APIError(method, error.code, path, body) from None
         except (urllib.error.URLError, TimeoutError, ValueError):
             raise LabError("Okta request failed; inspect private state and the Okta System Log before retrying") from None
 

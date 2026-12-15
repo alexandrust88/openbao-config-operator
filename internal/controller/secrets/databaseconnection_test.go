@@ -390,6 +390,41 @@ func TestDatabaseConnectionRotateRootFields(t *testing.T) {
 	}
 }
 
+func TestDatabaseConnectionPinnedPluginPrivateKey(t *testing.T) {
+	a := DatabaseConnectionAdapter{}
+	conn := newDatabaseConnection()
+	conn.Spec.PostgreSQL = nil
+	conn.Spec.PasswordSecretRef = nil
+	conn.Spec.PluginName = "custom-database-plugin"
+	conn.Spec.PluginVersion = "v1.2.0"
+	conn.Spec.PluginConfig = map[string]string{"username": "app"}
+	conn.Spec.PrivateKeySecretRef = &commonv1alpha1.SecretKeySelector{Name: "db-key", Key: "pem"}
+	conn.Spec.RotateRootOnCreate = true
+	refs := credResolver{"db-key": {"other": "wrong-key"}, "other": {"pem": "wrong-secret"}}
+	if _, err := a.Desired(t.Context(), refs, conn); !errors.Is(err, engine.ErrReferenceNotReady) {
+		t.Fatalf("missing private key: %v, want ErrReferenceNotReady", err)
+	}
+	refs["db-key"]["pem"] = "test-key-material"
+	desired, err := a.Desired(t.Context(), refs, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if desired["private_key"] != refs["db-key"]["pem"] {
+		t.Fatal("private_key did not come from the selected Secret key")
+	}
+	fields, err := a.FieldsFor(t.Context(), refs, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := engine.StripCreateOnly(desired, fields)
+	if _, ok := update["private_key"]; ok {
+		t.Error("update after root rotation would resend the old private key")
+	}
+	if update["plugin_version"] != conn.Spec.PluginVersion {
+		t.Error("update dropped the pinned plugin version")
+	}
+}
+
 func TestDatabaseConnectionWrite(t *testing.T) {
 	a := DatabaseConnectionAdapter{}
 	tests := []struct {

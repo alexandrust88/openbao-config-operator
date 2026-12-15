@@ -272,6 +272,25 @@ upsert_environment release "$release_env" "v* tag"
 upsert_environment release-please "$branch_policy" "main branch" "release-[0-9]* branch"
 upsert_environment github-pages "$branch_policy" "main branch"
 
+# Preserve existing reviewers. Never fall back to an unrestricted environment for provider credentials.
+if [ "$limited" = false ]; then
+  for env in auth0-lab okta-lab; do
+    existing=$(api --paginate "repos/$repo/environments?per_page=100" --jq ".environments[] | select(.name == \"$env\") | .name")
+    if [ -z "$existing" ]; then
+      put_json PUT "repos/$repo/environments/$env" <<<"$branch_policy"
+    fi
+    if [ "$(api "repos/$repo/environments/$env" --jq '.deployment_branch_policy.custom_branch_policies')" != true ]; then
+      echo "$env needs a custom deployment policy restricted to main" >&2
+      exit 1
+    fi
+    add_deployment_policy "$env" main branch
+    if [ "$(api "repos/$repo/environments/$env/deployment-branch-policies" --jq '.total_count')" != 1 ]; then
+      echo "$env allows additional deployment refs. Review its branch policies." >&2
+      exit 1
+    fi
+  done
+fi
+
 echo "pages source"
 if [ "$limited" = true ]; then
   warn "pages source"

@@ -280,6 +280,15 @@ class OktaTests(unittest.TestCase):
         with self.assertRaises(okta.LabError):
             okta.NoRedirect().redirect_request(None, None, 302, "", {}, "https://other.test/")
 
+    def test_diagnostics_allow_only_endpoint_and_provider_code(self):
+        path = "/api/v1/authorizationServers/private-id/claims?filter=private-query"
+        for code in ("E0000001", "E0000001\nprivate", None):
+            body = json.dumps({"errorCode": code, "errorSummary": "private-response"}).encode()
+            message = str(okta.APIError("POST", 400, path, body))
+            self.assertIn("POST authorizationServers/claims failed with HTTP 400", message)
+            self.assertEqual("E0000001" in message, code == "E0000001")
+            self.assertNotIn("private", message)
+
     def test_http_error_does_not_expose_response_or_token(self):
         api = okta.API("test.okta.com", "super-secret-token")
         with patch.object(api.opener, "open", side_effect=urllib.error.HTTPError(

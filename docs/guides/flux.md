@@ -186,7 +186,7 @@ Three Flux Kustomizations deploy the layers. Each one waits for its resources (`
 
 | Kustomization | path | deploys | runs as |
 |---------------|------|---------|---------|
-| `openbao` | [gitops/flux/openbao](../../gitops/flux/openbao/kustomization.yaml) | OpenBao 2.7.2, three Raft replicas, from the OpenBao Helm chart | `platform-reconciler` |
+| `openbao` | [gitops/flux/openbao](../../gitops/flux/openbao/kustomization.yaml) | OpenBao 2.7.3, three Raft replicas, from the OpenBao Helm chart | `platform-reconciler` |
 | `operator` | [gitops/flux/operator](../../gitops/flux/operator/kustomization.yaml) | the operator, from its published OCI chart | `platform-reconciler` |
 | `config` | [gitops/config](../../gitops/config/kustomization.yaml) | the `BaoServer`, the connection and the OpenBao configuration | `config-reconciler` |
 

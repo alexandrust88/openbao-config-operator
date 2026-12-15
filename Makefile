@@ -361,14 +361,14 @@ KUBECONFORM_VERSION ?= v0.8.0
 # renovate: datasource=go depName=github.com/mikefarah/yq/v4
 YQ_VERSION ?= v4.54.3
 # renovate: datasource=github-releases depName=openbao/openbao
-BAO_VERSION ?= v2.7.2
+BAO_VERSION ?= v2.7.3
 # The *_SHA256_<os>_<arch> pins come from each release's published checksums; renovate moves them with the version.
-# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.2
-BAO_SHA256_linux_amd64 ?= 582b1f3c2fdc5afd443b2d57a225ef654de75adea609fdb66731fd582a9cbc96
-# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.2
-BAO_SHA256_linux_arm64 ?= 5b97bf816fa820e5e521abec1db19c6161fcca2f666cf4a84e335089c0e83edd
-# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.2
-BAO_SHA256_darwin_arm64 ?= 2b4fc131910f4b075b2e1c9a9de67c461489491a8f03fbdc73387294d67d9547
+# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.3
+BAO_SHA256_linux_amd64 ?= 131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd
+# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.3
+BAO_SHA256_linux_arm64 ?= b505b07af4206fdf0e81b747fcb7e9e63f2c2b05e26ead973cce62d0ed07d0e0
+# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.3
+BAO_SHA256_darwin_arm64 ?= 1189f85499b36c0134e8e6bf0bffe71dfe1b085ab5d223324a5bccc2a59d62f7
 # renovate: datasource=github-releases depName=anchore/syft
 SYFT_VERSION ?= v1.57.1
 # renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.1
