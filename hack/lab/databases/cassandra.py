@@ -12,7 +12,7 @@ from . import provider_utils as util
 NAME = 'cassandra'
 NAMESPACE = 'obco-db-cassandra'
 # renovate: datasource=docker depName=cassandra
-IMAGE = 'cassandra:5.0.9@sha256:acd754f07c73f3a166bb477354b56ce9a05690c3e5e2aaacc1aab2afddba6436'
+IMAGE = 'cassandra:5.0.9@sha256:2f273c245a9252da83fae68a926036c4ed7988c69a847c7b6e73e8f802eada31'
 PROBE = r'''
 import configparser,os,pathlib,subprocess,tempfile,time
 host='cassandra.obco-db-cassandra.svc'
