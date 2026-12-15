@@ -110,7 +110,22 @@ check_admission() {
   exit 1
 }
 
-kubectl apply -f "$policy"
+# Helm can finish before the API server can reach the policy webhook.
+install_policy() {
+  local result deadline=$((SECONDS + 120))
+  until result=$(kubectl apply --request-timeout=30s -f "$policy" 2>&1); do
+    echo "$result" >&2
+    if [[ $controller != sigstore || $result != *'failed calling webhook "'*'.clusterimagepolicy.sigstore.dev"'* ||
+          ! $result =~ connection.refused|no.endpoints.available|context.deadline.exceeded|i/o.timeout ]] ||
+        (( SECONDS >= deadline )); then
+      return 1
+    fi
+    sleep 3
+  done
+  echo "$result"
+}
+
+install_policy
 check_admission "$other" "$unmatched"
 if [[ $controller == kyverno ]]; then
   check_admission "$image:$tag" "$unmatched"
