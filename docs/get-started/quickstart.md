@@ -30,8 +30,8 @@ You need:
 - `git`.
 
 This tutorial runs from a clone of the repository at the release you install. Every manifest it
-applies is in `examples/quickstart/`, and every command on this page is a section of the script
-`hack/docs/quickstart.sh`:
+applies is in `examples/quickstart/`. The steps below use commands from `hack/docs/quickstart.sh`.
+First, check out the matching release.
 
 ```bash
 git clone --branch @TAG@ https://github.com/alexandrust88/openbao-config-operator.git

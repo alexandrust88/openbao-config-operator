@@ -67,7 +67,6 @@ jobs:
           CONF_PARALLELISM: "8"
           CONF_DRIFT_INTERVAL: "2s"
           CONF_OUT: ${{ runner.temp }}/conformance/matrix.md
-          CONF_LOG_DIR: ${{ runner.temp }}/conformance/logs
           REASON: ${{ steps.select.outputs.reason }}
         run: |
           set -o pipefail
@@ -89,7 +88,9 @@ jobs:
         if: always()
         with:
           name: conformance
-          path: ${{ runner.temp }}/conformance
+          path: |
+            ${{ runner.temp }}/conformance/selection.txt
+            ${{ runner.temp }}/conformance/matrix.md
           if-no-files-found: error
           retention-days: 14
 

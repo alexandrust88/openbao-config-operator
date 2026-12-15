@@ -9,7 +9,7 @@ Install Argo CD with a health check for the OpenBao Config Operator's resources,
 root Application. Argo CD deploys OpenBao, the operator and the OpenBao configuration from Git, in
 order, waits until each is healthy, and keeps OpenBao matching Git. Every manifest on this page is
 a file from the public [gitops/](../../gitops/README.md) example, which the project's GitOps tests
-deploy on every change.
+deploy on relevant pull requests and weekly.
 
 The example runs OpenBao with a static unseal key and connects the operator with an administrator
 token, to keep the lab short. Use a cluster you can delete;

@@ -17,10 +17,10 @@ entry leaves this page when its source is closed.
 
 | limitation | effect | source |
 |------------|--------|--------|
-| Behaviour is verified on a single-node OpenBao without TLS and with a root token | storage, HA, TLS and least-privilege behaviour of your production server is not covered for every kind; test the kinds you use under your connection's policy | [TD-001](../project/tech-debt.md#td-001-live-coverage-uses-openbao-dev-mode) |
-| Runtime verification targets OpenBao 2.7.2; 2.6 is covered by its OpenAPI snapshot | a behaviour difference on 2.6 is not caught automatically | [BL-014](../project/backlog.md#bl-014-detect-openbao-api-changes-automatically), [compatibility](compatibility.md) |
+| Per-kind integration tests use single-node OpenBao without TLS and with a root token | storage, HA, TLS and least-privilege behaviour of your production server is not covered for every kind; test the kinds you use under your connection's policy | [TD-001](../project/tech-debt.md#td-001-live-coverage-uses-openbao-dev-mode) |
+| CI targets OpenBao 2.7.3. Coverage for 2.6 relies on its OpenAPI snapshot | a behaviour difference on 2.6 is not caught automatically | [BL-014](../project/backlog.md#bl-014-detect-openbao-api-changes-automatically), [compatibility](compatibility.md) |
 | Field-level API coverage is not checked | a request field added or renamed upstream on a typed path is noticed only by hand; use `BaoEndpoint` for it meanwhile | [TD-003](../project/tech-debt.md#td-003-no-openapi-field-coverage-check) |
-| External-plugin kinds are not run against a server | they are verified from recorded payloads only, and paths marked `(u)` in the [kind catalogue](../kinds.md) come from documentation, not OpenBao source; they are disabled by default | [TD-004](../project/tech-debt.md#td-004-unconfirmed-paths-and-external-plugin-kinds) |
+| Only the three LDAP auth kinds have a dedicated live plugin lab | other plugin-gated kinds rely on payload tests. Paths marked `(u)` in the [kind catalogue](../kinds.md) come from documentation | [TD-004](../project/tech-debt.md#td-004-unconfirmed-paths-and-external-plugin-kinds) |
 | A release can contain a kind whose declared defaults regressed | after an upgrade, check that settled resources stay `Ready` with no `Updated` events | [upgrade](../operate/upgrade.md) |
 
 ## Drift detection and comparison
@@ -64,7 +64,7 @@ entry leaves this page when its source is closed.
 | No kind for features OpenBao does not have (Sentinel, KMIP, Transform, managed keys, replication) or for one-off actions (a login, a PKI sign, creating a token) | out of scope | [architecture](../architecture.md#coverage-policy) |
 | `DatabaseConnection.pluginConfig.connection_url` is not checked for a literal password | `connectionURL` refuses one; the same value in `pluginConfig` is accepted. | [BL-017](../project/backlog.md#bl-017-refuse-a-literal-password-in-databaseconnection-pluginconfigconnection_url) |
 | Namespace sealing on `BaoNamespace` is planned | not available | [architecture](../architecture.md#openbao-native-features) |
-| Plugin support end to end ([roadmap phase 5](../maintainers/roadmap.md#phases)) is planned | registering a plugin and mounting it through `pluginRef` is not verified end to end against a server with the plugin installed; test plugin mounts on your server before relying on them | [architecture](../architecture.md#plugin-support) |
+| The [LDAP lab](../project/verification.md#user-and-workload-integration-lab) tests plugin registration and mounting through `pluginRef` with a specific plugin build | verify the binary, checksum and mount on each server in your deployment | [architecture](../architecture.md#plugin-support) |
 
 ## Security and install
 

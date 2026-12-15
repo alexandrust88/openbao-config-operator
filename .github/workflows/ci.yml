@@ -135,7 +135,7 @@ jobs:
           override_pr: ${{ github.event.pull_request.number }}
 
   codecov-main:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && github.event.repository.private == false
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -263,12 +263,11 @@ jobs:
       - run: make bao
       - name: Run the live kit
         env:
-          LIVEKIT_LOG_DIR: ${{ runner.temp }}/livekit/logs
           LIVEKIT_OUT: ${{ runner.temp }}/livekit/e2e.md
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/livekit"
-          make test-livekit 2>&1 | tee "$RUNNER_TEMP/livekit/tests.log"
+          make test-livekit
           test -s "$LIVEKIT_OUT"
           test -s "$LIVEKIT_OUT.coverage.json"
       - name: End-to-end summary
@@ -278,7 +277,9 @@ jobs:
         if: always()
         with:
           name: livekit-results
-          path: ${{ runner.temp }}/livekit
+          path: |
+            ${{ runner.temp }}/livekit/e2e.md
+            ${{ runner.temp }}/livekit/e2e.md.coverage.json
           retention-days: 14
           if-no-files-found: error
 

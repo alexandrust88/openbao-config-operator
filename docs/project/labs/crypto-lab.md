@@ -59,8 +59,11 @@ certificate for HTTPS and a pinned certificate fingerprint for the PKCS#11 clien
 
 ## Run the workflow
 
-Push the reviewed changes to your branch and open a pull request. Changes to the operator,
-chart, lab harness or e2e fixtures automatically start the three pull-request profiles.
+The crypto workflow runs `bouncyhsm` and `softhsm` on pull requests that change the
+workflow, the HSM or NetHSM harness, `hack/lab/gitops/diagnostics.py`,
+`test/e2e/external_keys_test.go`, or Go files matching `externalkey*.go` under `api/`
+or `internal/controller/`. For a chart-only change, dispatch a manual run. Changes to
+PKI code and fixtures trigger the separate [integration lab](../verification.md#user-and-workload-integration-lab).
 
 For a manual run, open **Actions → crypto lab → Run workflow**, select your branch and profile.
 GitHub requires the workflow file to exist on the default branch before manual dispatch is available.
@@ -81,7 +84,7 @@ gh run download RUN_ID --dir crypto-results
 ```
 
 Each profile has its own result in the run summary. The workflow limits concurrent profiles to
-three runners and cancels superseded pull-request runs. It does not cancel unrelated workflows.
+two runners and cancels superseded pull-request runs. It does not cancel unrelated workflows.
 
 ## Interpret the result
 

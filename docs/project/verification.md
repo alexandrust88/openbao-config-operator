@@ -17,8 +17,8 @@ For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/cryp
 | Push to a feature branch | Gitleaks audits the pushed commits, even without an open pull request. |
 | Pull request | Secret and dependency scanning, CodeQL, title validation and the checks selected below. The Pages and conformance jobs report whether they found work. |
 | Merge to `main` | Full core CI, kind e2e, conformance, CodeQL, OSV, secret scanning and release preparation. Workflow checks, chart compatibility and Pages builds depend on changed files. |
-| Nightly | Unit tests, namespaces, live kit, browser harness, kind e2e, integration with the race detector, full conformance, all 13 integration lab profiles, vulnerability checks and published release rescanning. |
-| Weekly | HSM and PKI profiles, GitOps, fuzzing, load, Helm lifecycle and workflow audits, secret history, admission and SBOM ingestion. Hosted OIDC runs only when enabled on protected `main`. |
+| Nightly | Unit tests, namespaces, live kit, browser harness, kind e2e, integration with the race detector, full conformance, all 13 integration lab profiles, vulnerability checks, a full Git history scan for secrets and published release rescanning. |
+| Weekly | HSM and PKI profiles, GitOps, fuzzing, load, Helm lifecycle and workflow audits, admission and SBOM ingestion. Hosted OIDC runs only when enabled on protected `main`. |
 | Signed release tag | Tag verification, core tests, integration, kind e2e, generated files, API and docs examples, chart checks, OSV, Govulncheck and Gitleaks before publication. The release omits the separate namespace, live-kit and browser suites. |
 | Published release | Independent signature, provenance and SBOM checks, chart installation on kind, admission tests and Pages publication. Daily rescans do not create a cluster. |
 
@@ -60,9 +60,9 @@ python3 -B -m unittest discover -s hack/github
 | `make fmt-check` | Go sources are gofmt-formatted | Does not assess behaviour |
 | `make vet` | `go vet` finds no suspicious constructs | Not a substitute for tests |
 | `make lint-config lint` | The golangci-lint configuration is valid and the sources pass it, including the module plugins from `.custom-gcl.yml` | Linter findings are not runtime evidence |
-| `make test-unit` | Unit tests that need no control plane pass: engine compare and reconcile logic, adapter `Desired` and `FieldSpec` rules, client behaviour | No Kubernetes API server, no CRD schema, no OpenBao |
-| `make test` | Unit and envtest tests pass, including CEL and OpenAPI validation of the generated CRDs against a real API server | No OpenBao; no controllers running in a cluster |
-| `make test-integration` | Each builtin kind against a real `bao server -dev` and envtest: create, steady state without a write, drift repair, delete per policy | Dev mode only: in-memory storage, root token, one node, no TLS. Skips when `bao` or the envtest binaries are absent, so check the output for `SKIP` |
+| `make test-unit` | Unit tests that need no control plane pass: engine compare and reconcile logic, adapter `Desired` and `FieldSpec` rules, client behaviour | No Kubernetes API server or CRD validation. OpenBao client tests can start a local `bao server -dev` |
+| `make test` | Unit and envtest tests pass, including CEL and OpenAPI validation of the generated CRDs against a real API server | No controllers running in a cluster. Client and connection tests use a local `bao server -dev` when available |
+| `make test-integration` | Each builtin kind against a real `bao server -dev` and envtest: create, steady state without a write, drift repair, delete per policy | Dev mode only: in-memory storage, root token, one node, no TLS. Missing `bao` or envtest binaries cause a local skip or a CI failure |
 | `make manifests generate chart-sync samples` | CRDs, RBAC, deepcopy code, the chart copies and `examples-generated/` can be regenerated | Does not prove the generated output was committed |
 | `make verify-generated` | Regenerating changes nothing tracked under `api`, `config`, `charts` and `examples-generated`, and leaves no untracked generated file | Requires a Git checkout; regenerates every package, so run it only when you own the whole tree |
 | `make govulncheck` | No known vulnerability is reachable from the code | Only covers vulnerabilities in the Go vulnerability database |
@@ -237,8 +237,13 @@ checks generated-credential rotation, projection ownership/recovery and retained
 `make lab-transit` runs application encryption, rewrap and cross-key migration with Kubernetes
 workload identities in root and a child namespace, plus all 15 software-backed key algorithms,
 version floors, denied access and destructive-delete guards. It does not cover external-key
-providers or wait for scheduled automatic rotation. LDAP has
-`hack/lab/plugins/up.sh` and `test.sh`. Details: [Run the application labs](labs/application-labs.md).
+providers or wait for scheduled automatic rotation.
+
+The `ldap` profile registers the LDAP plugin with `Plugin`, mounts it through
+`AuthMount.spec.pluginRef` and applies `LDAPAuthConfig`, `LDAPAuthGroup` and `LDAPAuthUser`.
+It checks login and policy boundaries against an LLDAP directory over TLS. To run it after
+`make lab-up`, use `hack/lab/plugins/up.sh` followed by `hack/lab/plugins/test.sh`.
+This profile does not exercise the other plugin-gated kinds. Details: [Run the application labs](labs/application-labs.md).
 
 The `integration lab` workflow selects affected profiles on pull requests. It runs all profiles
 nightly, including PKI and LDAP, with up to three disposable kind clusters at a time.
@@ -328,8 +333,8 @@ Generate with controller-gen scoped to your group, as described in [AGENTS.md](.
   rewrite would reset.
 - Delete behaviour: assert that `Delete` removes the object and that `Orphan` leaves it in OpenBao
   after the custom resource is gone.
-- External-plugin kinds cannot run against `bao server -dev`; they get a golden payload test, and
-  the gap is recorded in the [tech-debt register](tech-debt.md).
+- Give each external-plugin kind a golden payload test. Record live coverage separately,
+  including the plugin and backend used. Track remaining gaps in the [tech-debt register](tech-debt.md).
 - Live tests use a local `bao server -dev` or the disposable kind cluster. Never point them at a
   shared or production OpenBao or Kubernetes cluster.
 - Bumping the pinned OpenBao release (`BAO_VERSION` in the Makefile and the image in
@@ -339,8 +344,9 @@ Generate with controller-gen scoped to your group, as described in [AGENTS.md](.
 ### Run one integration-lab profile
 
 The `integration lab` workflow accepts a `profile` for manual runs. Select `db-mysql`, for
-example, to diagnose that fixture without scheduling the whole matrix. Pull requests that touch
-the lab paths still run the default matrix (every profile except PKI and LDAP).
+example, to diagnose that fixture without scheduling the whole matrix. For pull requests, `hack/ci/lab-profiles.py`
+selects profiles from changed paths. For example, a change to `hack/lab/databases/mysql.py`
+selects `db-mysql`, while a change to `hack/lab/up.sh` selects all 13 profiles.
 
 ```bash
 gh workflow run lab.yml --ref "$(git branch --show-current)" -f profile=db-mysql

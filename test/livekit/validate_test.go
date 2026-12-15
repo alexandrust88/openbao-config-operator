@@ -27,7 +27,7 @@ func TestServerSideValidation(t *testing.T) {
 	kit := kitDir(root)
 	kustomize := kustomizeBin(t, root)
 	assets := testenv.RequireAssets(t, root)
-	c := startCluster(t, assets, filepath.Join(root, "config", "crd", "bases"), t.TempDir())
+	c := startCluster(t, assets, filepath.Join(root, "config", "crd", "bases"))
 	ctx := context.Background()
 
 	dirs := map[string]string{}

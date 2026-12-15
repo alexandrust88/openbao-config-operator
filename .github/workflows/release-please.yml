@@ -17,7 +17,9 @@ concurrency:
 jobs:
   release-pr:
     name: Release pull request
-    if: github.ref_type == 'branch'
+    if: >-
+      github.ref_type == 'branch' && github.ref_protected &&
+      (github.ref_name == 'main' || startsWith(github.ref_name, 'release-'))
     runs-on: ubuntu-24.04
     # Holds RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY; restricted to main and release-[0-9]* branches.
     environment: release-please

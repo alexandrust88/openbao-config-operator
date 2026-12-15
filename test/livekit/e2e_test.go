@@ -96,7 +96,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	managerBin := buildManager(t, root)
-	c := startCluster(t, assets, filepath.Join(root, "config", "crd", "bases"), logDir)
+	c := startCluster(t, assets, filepath.Join(root, "config", "crd", "bases"))
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	if err := c.k8s.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {

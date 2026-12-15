@@ -5,7 +5,7 @@ description: "Upgrade OpenBao Config Operator, its Helm chart and CRDs while rev
 
 # Upgrade
 
-Upgrade the chart and manager together from 1.0.0 or later, then confirm every managed resource is still `Ready`.
+Upgrade the chart and manager together from 1.0.0 or later, then check reconciliation for each managed resource.
 1.0.0 is the first release: there is no upgrade from, and no rollback to, the withdrawn 0.x pre-releases.
 
 ## Before you begin
@@ -37,29 +37,41 @@ kubectl apply --server-side \
 1. Read the release notes from the current version up to the target, for deprecations, changed
    defaults and new required permissions in OpenBao.
 2. Verify the new image and chart ([Hardening: verify the release](../security/hardening.md#verify-the-release)).
-3. Check that every resource is healthy before you start, so new failures stand out. The command
-   lists every resource with a condition that is not `True`, and prints nothing when all are healthy:
+3. Record resources that need attention before upgrading. Run the following in the same shell
+   before and after the rollout. It lists missing, stale or unsuccessful [conditions](../reference/status-and-events.md).
+   Servers and connections report only `Ready`. Other resources also report `Synced`.
 
    ```bash
-   kubectl get obco -A -o json | jq -r '.items[] | select(any(.status.conditions[]?; .status != "True")) | "\(.kind) \(.metadata.namespace)/\(.metadata.name)"'
+   check_obco_status() {
+     kubectl get obco -A -o json | jq -r '
+       .items[] | .metadata.generation as $gen |
+       (if (.kind | IN("BaoServer", "BaoConnection", "ClusterBaoConnection"))
+        then ["Ready"] else ["Ready", "Synced"] end) as $required |
+       [.status.conditions[]? | select(.status == "True" and .observedGeneration == $gen) | .type] as $ok |
+       select(($required - $ok) != []) |
+       "\(.kind) \(.metadata.namespace // "-")/\(.metadata.name)"'
+   }
+   check_obco_status
    ```
 
-4. Upgrade with your values file:
+4. Apply your overrides to the new chart defaults. Omit `--values values.yaml` if you use only
+   the defaults. Check any `image.digest` override against the target release first.
 
    ```bash
    helm upgrade openbao-config-operator \
      oci://ghcr.io/alexandrust88/charts/openbao-config-operator \
-     --version @VERSION@ --namespace openbao-config-operator --values values.yaml
+     --version @VERSION@ --namespace openbao-config-operator --reset-values --values values.yaml
    ```
 
-   `--reuse-values` keeps the old values of keys whose defaults the new chart changed; use it only
-   if you have no values file.
+   Avoid `--reuse-values`. It can keep the earlier manager digest even after Helm upgrades
+   the chart and CRDs. If you no longer have your values file, review the overrides with
+   `helm get values openbao-config-operator -n openbao-config-operator` in a private terminal.
 
 5. Watch the rollout and the resources:
 
    ```bash
    kubectl rollout status deploy/openbao-config-operator -n openbao-config-operator
-   kubectl get obco -A -o json | jq -r '.items[] | select(any(.status.conditions[]?; .status != "True")) | "\(.kind) \(.metadata.namespace)/\(.metadata.name)"'
+   check_obco_status
    ```
 
    A short rise in `obco_writes_total` is expected when a release starts sending a field it did
@@ -75,17 +87,18 @@ Roll back the manager image, not the CRDs. The earliest release you can roll bac
 schema. The API server prunes fields that the older schema does not know, so specs that used new
 fields lose them.
 
-Instead, keep the new chart and CRDs and pin the earlier image:
+Keep the current chart and CRDs. Set `CHART_VERSION` to the installed chart version without the
+leading `v` and `EARLIER_DIGEST` to the verified manager image digest (`sha256:…`) from the earlier
+release. Use your existing overrides, omitting `--values values.yaml` if you use only the defaults.
 
 ```bash
 helm upgrade openbao-config-operator \
   oci://ghcr.io/alexandrust88/charts/openbao-config-operator \
-  --version <new-version> --namespace openbao-config-operator --values values.yaml \
-  --set image.digest=<earlier-digest>
+  --version "${CHART_VERSION:?Set CHART_VERSION}" --namespace openbao-config-operator \
+  --reset-values --values values.yaml \
+  --set-string "image.digest=${EARLIER_DIGEST:?Set EARLIER_DIGEST}"
+kubectl rollout status deploy/openbao-config-operator -n openbao-config-operator
 ```
-
-`<new-version>` is the chart version you upgraded to, and `<earlier-digest>` is the manager image
-digest of the release you roll back to, from its release notes.
 
 The earlier manager ignores fields it does not know. A resource that depends on a new field is
 reconciled as if the field were absent, so check those resources after the rollback.
