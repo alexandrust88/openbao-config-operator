@@ -5,7 +5,7 @@ from . import provider_utils as util
 NAME = 'influxdb'
 NAMESPACE = 'obco-db-influxdb'
 # renovate: datasource=docker depName=influxdb
-IMAGE = 'influxdb:1.12.4@sha256:b4850cef0cf93d169581714bd0dd995fa8f1b5cdfdaaf35a43fbbdc643adb3ca'
+IMAGE = 'influxdb:1.12.4@sha256:1444e7fb9f73f41426cc8222ab8223382ff20f43487fa430ebbad39f0c582609'
 PROBE = r'''
 import base64,json,os,ssl,urllib.request,urllib.error,urllib.parse
 class NoRedirect(urllib.request.HTTPRedirectHandler):
