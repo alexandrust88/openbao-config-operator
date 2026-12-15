@@ -193,7 +193,10 @@ signed; their cosign signatures still verify.
 
 ## Cutting a release
 
-There are two paths, and both end with a tag push that starts the release workflow. With release-please, a
+Both paths create a protected release tag. The publish workflow checks the original push event
+for tag creation. To retry a failed run, rerun it in Actions. Moving an existing tag fails the check.
+
+With release-please, a
 maintainer merges the release pull request. On the manual path, a maintainer writes the changelog entry and pushes
 the tag. Steps 2 and 5 differ by path.
 

@@ -12,17 +12,20 @@ environments) are in [GitHub settings](../maintainers/github-settings.md).
 
 | Workflow trigger | Who can start it | Token and secrets |
 |------------------|------------------|-------------------|
-| `pull_request` | anyone with a fork; runs for outside contributors wait for a maintainer's approval | read-only token, no secrets |
+| `pull_request` | anyone with a fork; runs for outside contributors wait for a maintainer's approval | forks get read-only access and no secrets. CodeQL and zizmor request `security-events: write` for scanning results on same-repository PRs |
 | `push` to `main` or `release-*`, `schedule`, `workflow_dispatch` | maintainers (merged pull requests) | per job, see below |
-| `push` of a `v*` tag | only the owner (tag ruleset, admin role bypass) | the publish jobs, which start only after a maintainer approves the `release` environment |
+| `push` of a `v*` tag | the owner creates a protected tag and CI verifies its SSH signature | the publish jobs, which start only after a maintainer approves the `release` environment |
 | `workflow_run` (`pages.yml`, `verify-release.yml`, `release-admission.yml`) | a successful tag-push run of `release` | runs the default branch, reads no artifact of the triggering run |
 
 Rules every workflow follows:
 
 - `permissions: {}` at the top; each job asks for the scopes it needs. Only the jobs that publish artifacts or main-branch coverage, sign or attest get
   `packages: write`, `id-token: write` or `attestations: write`, and none of them runs on a pull request.
-- No `pull_request_target`, `issue_comment` or `issues` trigger, and no job checks out pull request code with a
-  privileged token.
+- No `pull_request_target`, `issue_comment` or `issues` trigger. Keep release and provider secrets out of pull requests.
+  Follow GitHub’s [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
+- Pages builds PR previews but deploys only from protected `main`. For a
+  [workflow_run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+  rebuild it also checks the release repository, event, result and tag prefix.
 - Every `actions/checkout` sets `persist-credentials: false`.
 - Values a contributor controls (pull request title, branch, tag, inputs) reach shell scripts only through `env:`,
   never as `${{ }}` inside `run:`.
@@ -78,6 +81,19 @@ release runs. Neither upload job executes the tests. The action verifies the pin
 signature, disables report discovery and uploads only the specified report. The 80% changed-line
 target is informational. It measures Go statements separately from CRD field and live API coverage.
 
+Live SaaS jobs disable Go caching, verify modules and install locked browser dependencies
+with npm lifecycle scripts disabled before loading the provider credential.
+
+## Diagnostic artifacts
+
+Live-kit uploads the Markdown report and coverage JSON. Conformance uploads the selection
+and, when the suite runs, the matrix. Both keep the temporary envtest kubeconfig outside
+report directories. The kind job uploads selected test logs and reports. Its failure
+diagnostics show pod status and event reasons without dumping container logs or resource specs.
+
+When investigating a failure, share the smallest relevant excerpt. Check older artifacts
+for unintended files before sharing them, especially archives from directory-wide uploads.
+
 ## Security jobs
 
 | Job (workflow) | Checks | Blocks the merge |
@@ -90,7 +106,7 @@ target is informational. It measures Go statements separately from CRD field and
 | `gitleaks` (`secret-scan.yml`) | PR commits under the base branch policy, branch pushes, release history and a daily history scan | yes |
 | `osv-scanner` (`osv.yml`), `govulncheck` (`ci.yml`) | known vulnerabilities in dependencies | yes |
 | `dependency-review` (`dependency-review.yml`) | new dependencies with high-severity advisories or a denied licence | yes |
-| `scorecard` (`scorecard.yml`) | OpenSSF Scorecard of the repository settings and workflows | no, reported to code scanning |
+| `scorecard` (`scorecard.yml`) | OpenSSF Scorecard of the repository settings and workflows | via the code scanning rule on this repository |
 
 Accepted findings are suppressed one by one with a reason: `.github/zizmor.yml` or a `# zizmor: ignore[...]` comment on
 the line, and `.github/poutine.yml`. Both files are owned by the maintainers (`.github/CODEOWNERS`).

@@ -120,7 +120,7 @@ settings. Security updates do not wait for the weekly version-check schedule. Ch
 update logs and alerts after the configuration reaches the default branch. With no eligible alert,
 no security PR is expected; that alone does not indicate a broken bot.
 
-All pull requests run the offline provider tests and local browser harness in `ci.yml`.
+For relevant changes, `ci.yml` runs offline provider tests in `lint` and the local browser harness in `saas-browser-harness`.
 For live regression, restrict the `auth0-lab` and `okta-lab` environments to the `main` branch
 and store each provider's `SAAS_CREDENTIALS_JSON` only in its environment. This deployment
 restriction protects the credentials even if a pull request changes the workflow.
@@ -186,7 +186,7 @@ list: empty.
 | Require linear history | on |
 | Require a pull request before merging | solo mode: 0 approvals; strict mode: 1 approval, require review from code owners, require approval of the most recent push. Both: dismiss stale approvals on push, require conversation resolution, allowed merge method: squash |
 | Require status checks to pass | require branches to be up to date; the checks below, source "GitHub Actions" |
-| Require code scanning results | CodeQL: security alerts "High or higher", alerts "Errors" |
+| Require code scanning results | CodeQL with security alerts "High or higher" and alerts "Errors". The script preserves additional scanners and their thresholds on reapply, including Scorecard and zizmor here |
 | Require signed commits | optional (`REQUIRE_SIGNED_COMMITS=true` in the script). Squash merges made in the GitHub UI are signed by GitHub, so this only constrains direct pushes to release branches |
 
 The settings script defines the following individual checks. The live ruleset can differ.
@@ -373,18 +373,22 @@ depend on the visibility.
 The repository settings have the same limit. On a private repository of the free plan,
 `hack/github/apply-settings.sh` prints one warning for each setting it skips and applies the rest: the general
 settings, Dependabot alerts and security updates, the Actions policy (allowed actions, SHA pinning, read-only default
-token, fork pull request approval), immutable releases and the three environments without protection. It reads the
-visibility and the plan from the API, and skips any other setting GitHub refuses with "Upgrade to GitHub Pro or make
-this repository public" the same way. Unenforced while private on the free plan:
+token, fork pull request approval) and immutable releases. It skips deployment environments on this plan.
+Keep publishing disabled until you can enforce the rules below.
+
+On supported plans the script stops if GitHub rejects environment protection or if it finds extra deployment
+refs. Review the existing policies before retrying. Earlier API updates remain in effect.
+
+The following protections are unavailable on the private free plan.
 
 | Setting | While it is missing |
 |---------|---------------------|
 | rulesets `main`, `release-branches`, `release-tags` (and `release-tags-signed`) | no required pull request, status checks, code scanning results or linear history, and no force-push block, on `main` and `release-X.Y`; anyone with write access can create, move or delete a `v*` tag and start the release |
-| `release` environment: required reviewer, deployment tags `v*` | the publishing jobs start without an approval |
-| `release-please` and `github-pages` environments: deployment branches | any branch can deploy to them |
+| `release` environment: required reviewer, deployment tags `v*` | no independent approval gate. The release workflow rejects unprotected tag pushes |
+| `release-please` and `github-pages` environments: deployment branches | no environment-level branch restrictions. The workflows require protected refs |
 | secret scanning and push protection | `secret-scan.yml` (gitleaks) is the only secret check |
 | private vulnerability reporting | the intake channel in `SECURITY.md` is closed |
-| Pages source | `pages.yml` builds the site and the Helm index but does not deploy them |
+| Pages source | `pages.yml` skips deployment |
 
 When the repository becomes public (or moves to a paid plan):
 

@@ -135,7 +135,7 @@ jobs:
           override_pr: ${{ github.event.pull_request.number }}
 
   codecov-main:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && github.event.repository.private == false
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -263,12 +263,11 @@ jobs:
       - run: make bao
       - name: Run the live kit
         env:
-          LIVEKIT_LOG_DIR: ${{ runner.temp }}/livekit/logs
           LIVEKIT_OUT: ${{ runner.temp }}/livekit/e2e.md
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/livekit"
-          make test-livekit 2>&1 | tee "$RUNNER_TEMP/livekit/tests.log"
+          make test-livekit
           test -s "$LIVEKIT_OUT"
           test -s "$LIVEKIT_OUT.coverage.json"
       - name: End-to-end summary
@@ -278,7 +277,9 @@ jobs:
         if: always()
         with:
           name: livekit-results
-          path: ${{ runner.temp }}/livekit
+          path: |
+            ${{ runner.temp }}/livekit/e2e.md
+            ${{ runner.temp }}/livekit/e2e.md.coverage.json
           retention-days: 14
           if-no-files-found: error
 
@@ -428,8 +429,8 @@ jobs:
       - name: Verify and install chart tools
         env:
           # renovate: datasource=github-release-attachments depName=helm-unittest/helm-unittest
-          HELM_UNITTEST_VERSION: v1.0.3
-          HELM_UNITTEST_SHA256: 9761f23d9509c98770c026e019e743b524b57010f4bc29175f78d2582ace0633
+          HELM_UNITTEST_VERSION: v1.3.0
+          HELM_UNITTEST_SHA256: 086174ce86e866266a70d1144764a8eac7dc04b9825141df09df0900773b040a
           # renovate: datasource=github-release-attachments depName=FairwindsOps/pluto
           PLUTO_VERSION: v5.24.6
           PLUTO_SHA256: e0c9517bb6fd3c7d5062432e538593195c7f73a477736a5f48760f171cc4b78e

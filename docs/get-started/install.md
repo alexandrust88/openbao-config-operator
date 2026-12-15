@@ -50,7 +50,7 @@ a layer of the OCI chart.
     gpg --dearmor < openbao-config-operator.asc > openbao-config-operator.gpg
     ```
 
-3. Check the chart without installing it. With Helm 4, pass
+3. Check the chart without installing it. With Helm 4.3 or later, pass
    `--keyring openbao-config-operator.asc` instead:
 
     ```bash
@@ -169,7 +169,7 @@ Confirm:
 | symptom | check |
 |---------|-------|
 | `helm install` fails with `invalid ownership metadata` on a CRD | the CRDs exist without Helm ownership: [Install options: CRDs installed outside the release](../operate/install-options.md#crds-installed-outside-the-release) |
-| `helm pull --verify` fails | Helm 3 needs the converted `.gpg` keyring |
+| `helm pull --verify` fails | Check the key fingerprint. For Helm versions before 4.3, use the converted `.gpg` keyring. |
 | the rollout does not finish | `kubectl -n openbao-config-operator describe pod -l app.kubernetes.io/name=openbao-config-operator` shows image pull or Pod Security errors |
 
 ## Related

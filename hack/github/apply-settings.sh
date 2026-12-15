@@ -16,6 +16,7 @@ owner=${repo%%/*}
 reviewer=${RELEASE_REVIEWER:-$owner}
 require_signed=${REQUIRE_SIGNED_COMMITS:-false}
 solo=${SOLO_MAINTAINER:-true}
+case $require_signed in true | false) ;; *) echo "REQUIRE_SIGNED_COMMITS must be true or false" >&2; exit 2 ;; esac
 case $solo in true | false) ;; *) echo "SOLO_MAINTAINER must be true or false" >&2; exit 2 ;; esac
 
 # GitHub Actions app id: pins each required check to checks reported by Actions, not by any app with that name.
@@ -149,13 +150,22 @@ fi
 ruleset_id() { api "repos/$repo/rulesets" --jq ".[] | select(.name == \"$1\") | .id"; }
 
 upsert_ruleset() {
-  local name=$1 body=$2 id
+  local name=$1 body=$2 id current
   if [ "$rulesets" = false ]; then
     warn "ruleset $name"
     return
   fi
   id=$(ruleset_id "$name")
   if [ -n "$id" ]; then
+    if [ "$name" = main ]; then
+      current=$(api "repos/$repo/rulesets/$id")
+      # Replacing a ruleset also replaces the scanner list. Retain the repository's extra tools.
+      body=$(jq -e --argjson current "$current" '
+        [$current.rules[] | select(.type == "code_scanning") | .parameters.code_scanning_tools[]
+          | select(.tool != "CodeQL")] as $extra |
+        (.rules[] | select(.type == "code_scanning") | .parameters.code_scanning_tools) += $extra
+      ' <<<"$body")
+    fi
     echo "update ruleset $name"
     put_json PUT "repos/$repo/rulesets/$id" <<<"$body"
   else
@@ -255,25 +265,23 @@ add_deployment_policy() {
   fi
 }
 
-# upsert_environment creates an environment with its protection and deployment branch policies; where the plan has
-# neither, it creates the bare environment and warns.
 upsert_environment() {
-  local env=$1 body=$2
+  local env=$1 body=$2 policy
   shift 2
   echo "environment $env"
-  if try "environment $env protection" put_json PUT "repos/$repo/environments/$env" <<<"$body"; then
-    for policy in "$@"; do
-      add_deployment_policy "$env" "${policy% *}" "${policy##* }"
-    done
-  else
-    echo '{}' | put_json PUT "repos/$repo/environments/$env"
+  put_json PUT "repos/$repo/environments/$env" <<<"$body"
+  for policy in "$@"; do
+    add_deployment_policy "$env" "${policy% *}" "${policy##* }"
+  done
+  if [ "$(api "repos/$repo/environments/$env/deployment-branch-policies" --jq '.total_count')" != "$#" ]; then
+    echo "$env has unexpected deployment refs. Review its branch policies." >&2
+    exit 1
   fi
 }
 
 branch_policy='{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
 if [ "$limited" = true ]; then
-  warn "environment release required reviewers"
-  release_env=$branch_policy
+  warn "protected deployment environments"
 else
   release_env=$(jq -n --argjson reviewer "$reviewer_id" --argjson solo "$solo" '{
     wait_timer: 0,
@@ -281,13 +289,11 @@ else
     reviewers: [{type: "User", id: $reviewer}],
     deployment_branch_policy: {protected_branches: false, custom_branch_policies: true}
   }')
-fi
-upsert_environment release "$release_env" "v* tag"
-upsert_environment release-please "$branch_policy" "main branch" "release-[0-9]* branch"
-upsert_environment github-pages "$branch_policy" "main branch"
+  upsert_environment release "$release_env" "v* tag"
+  upsert_environment release-please "$branch_policy" "main branch" "release-[0-9]* branch"
+  upsert_environment github-pages "$branch_policy" "main branch"
 
-# Preserve existing reviewers. Never fall back to an unrestricted environment for provider credentials.
-if [ "$limited" = false ]; then
+  # Preserve existing reviewers on environments that hold provider credentials.
   for env in auth0-lab okta-lab snyk sbom-export; do
     existing=$(api --paginate "repos/$repo/environments?per_page=100" --jq ".environments[] | select(.name == \"$env\") | .name")
     if [ -z "$existing" ]; then

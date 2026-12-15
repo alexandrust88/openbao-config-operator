@@ -188,7 +188,7 @@ func TestConformance(t *testing.T) {
 	}
 	_, err = os.Stat(filepath.Join(cfg.crdDir, "core.obco.dev_baoservers.yaml"))
 	e := &confEnv{
-		root: cfg.root, cluster: confStartCluster(t, cfg.assets, cfg.crdDir, cfg.logDir), bao: bao,
+		root: cfg.root, cluster: confStartCluster(t, cfg.assets, cfg.crdDir), bao: bao,
 		roleID: roleID, secretID: secretID, managerBin: cfg.managerBin, managerSource: cfg.managerSource,
 		managerArgs: cfg.managerArgs, serverKind: err == nil, drift: cfg.drift, logDir: cfg.logDir,
 		exceptions: confLoadExceptions(t, cfg.root), parallelism: cfg.parallelism,

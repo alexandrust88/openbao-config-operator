@@ -151,20 +151,19 @@ func conditionField(namespace, resource, name, conditionType, field string) (str
 		"-o", fmt.Sprintf(`jsonpath={.status.conditions[?(@.type=="%s")].%s}`, conditionType, field))
 }
 
-// dumpDiagnosticsOnFailure writes the operator and OpenBao logs, every openbao object and the events of a failed
-// spec to the GinkgoWriter.
+// Failure output goes into public CI logs. Omit resource specs, container logs and free-form messages.
 func dumpDiagnosticsOnFailure() {
 	if !CurrentSpecReport().Failed() {
 		return
 	}
 	for _, args := range [][]string{
-		{"-n", operatorNamespace, "logs", "-l", "app.kubernetes.io/name=openbao-config-operator",
-			"--all-containers", "--prefix", "--tail=200"},
+		{"-n", operatorNamespace, "get", "pods", "-o", "wide"},
 		{"-n", openbaoNamespace, "get", "pods,pvc,services,endpointslices", "-o", "wide"},
-		{"-n", openbaoNamespace, "logs", "-l", "app.kubernetes.io/name=openbao",
-			"--all-containers", "--prefix", "--tail=200"},
-		{"get", "obco", "-A", "-o", "yaml"},
-		{"get", "events", "-A", "--sort-by=.lastTimestamp"},
+		{"get", "obco", "-A", "-o", "custom-columns=KIND:.kind,NS:.metadata.namespace,NAME:.metadata.name," +
+			"GEN:.metadata.generation,OBSERVED:.status.conditions[*].observedGeneration," +
+			"TYPE:.status.conditions[*].type,STATUS:.status.conditions[*].status,REASON:.status.conditions[*].reason"},
+		{"get", "events", "-A", "--sort-by=.lastTimestamp", "-o",
+			"custom-columns=NS:.metadata.namespace,OBJECT:.involvedObject.name,TYPE:.type,REASON:.reason"},
 	} {
 		out, _ := run("kubectl", args...)
 		_, _ = fmt.Fprintf(GinkgoWriter, "kubectl %s:\n%s\n", strings.Join(args, " "), out)

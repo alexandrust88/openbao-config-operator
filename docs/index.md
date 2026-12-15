@@ -40,7 +40,8 @@ A platform team can delegate policy changes without sharing an administrator tok
 a team declares an [`ACLPolicy`](reference/api/sys-aclpolicy.md) in its Kubernetes namespace.
 Its `spec.connectionRef` selects a [`BaoConnection`](reference/api/core-baoconnection.md).
 The operator uses that connection’s permissions to write the policy in OpenBao. The team can
-check `status.conditions` to see whether OpenBao accepted the change.
+confirm the policy was applied by checking [the status conditions](reference/status-and-events.md#observedgeneration).
+Both `Ready` and `Synced` must be `True` for the policy’s current generation.
 
 [Compare approaches](concepts/why.md) or review the [architecture decisions](adr/README.md).
 

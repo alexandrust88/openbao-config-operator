@@ -186,7 +186,7 @@ type cluster struct {
 	kubeconfig string
 }
 
-func startCluster(t *testing.T, assets, crdDir, dir string) cluster {
+func startCluster(t *testing.T, assets, crdDir string) cluster {
 	t.Helper()
 	testEnv := &envtest.Environment{
 		BinaryAssetsDirectory:   assets,
@@ -210,7 +210,7 @@ func startCluster(t *testing.T, assets, crdDir, dir string) cluster {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kubeconfig := filepath.Join(dir, "kubeconfig")
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
 	if err := os.WriteFile(kubeconfig, kc, 0o600); err != nil {
 		t.Fatal(err)
 	}

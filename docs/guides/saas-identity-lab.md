@@ -14,7 +14,24 @@ For contributors working in a clone, this page runs hosted Auth0 or Okta login a
 - Operator-managed mounts, groups and policies in separate Auth0/Okta tenant namespaces
 - The permission matrix and policy-change journey in [Run the OIDC permissions showcase lab](../tutorials/oidc-showcase.md)
 
-## Prerequisites
+## Run in GitHub Actions
+
+The **SaaS OIDC regression** workflow runs Auth0 and Okta in sequence on protected
+`main`. Each provider uses its own GitHub environment, disposable users and kind cluster.
+Pull requests cannot start this workflow.
+
+Restrict the `auth0-lab` and `okta-lab` environments to `main`. In each environment,
+set `SAAS_CREDENTIALS_JSON` to the provisioning JSON described in the
+[Auth0](../how-to/auth0-lab.md) or [Okta](../how-to/okta-lab.md) guide.
+Select **Actions → SaaS OIDC regression → Run workflow** on `main`. For weekly runs,
+set the repository variable `SAAS_REGRESSION_ENABLED` to `true`.
+
+Check both the browser and JWT results and confirm provider cleanup succeeded.
+If cleanup fails, look for a `saas-<provider>-recovery` artifact containing resource
+IDs and check the remaining resources in the provider console. The workflow removes
+its local state even after a failure.
+
+## Local prerequisites
 
 - A clone of this repository; run commands from the repository root
 - Docker, kubectl, Go, Python 3, Node.js, npm and the [local lab](../tutorials/local-lab.md) tooling

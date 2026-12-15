@@ -345,7 +345,7 @@ CRANE ?= $(LOCALBIN)/crane
 
 ## Tool Versions (the golangci-lint version lives in .custom-gcl.yml, which builds it)
 # renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
-KUSTOMIZE_VERSION ?= v5.8.1
+KUSTOMIZE_VERSION ?= v5.8.3
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/kustomize version=kustomize/v5.8.1
 KUSTOMIZE_SHA256_linux_amd64 ?= 029a7f0f4e1932c52a0476cf02a0fd855c0bb85694b82c338fc648dcb53a819d
 # renovate: datasource=go depName=sigs.k8s.io/controller-tools
@@ -353,9 +353,9 @@ CONTROLLER_TOOLS_VERSION ?= v0.20.1
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-tools version=v0.20.1
 CONTROLLER_TOOLS_SHA256_linux_amd64 ?= 55ba0a1f7205cb529b03c09af0ee1d37e0ff30544b13569c0bf7873976af6ef3
 # renovate: datasource=github-releases depName=kubernetes-sigs/controller-runtime
-ENVTEST_TOOL_VERSION ?= v0.23.3
-# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-runtime version=v0.23.3
-ENVTEST_TOOL_SHA256_linux_amd64 ?= 90564d1ca65feddd5e0cc817632ba55ee82727212ed455245146b409e8a6bc16
+ENVTEST_TOOL_VERSION ?= v0.25.3
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-runtime version=v0.25.3
+ENVTEST_TOOL_SHA256_linux_amd64 ?= 581fc193f1b9d1603956e59be02f3c2fd5747487396403cf021664f78ced0ebe
 # renovate: datasource=go depName=sigs.k8s.io/kind
 KIND_VERSION ?= v0.33.0
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/kind version=v0.33.0
@@ -398,13 +398,13 @@ SYFT_SHA256_linux_arm64 ?= 8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f
 # renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.2
 SYFT_SHA256_darwin_arm64 ?= 38afbcc03a9d9afac2d7572432fd2c435e051e03930582ea90f4710ffb515224
 # renovate: datasource=github-releases depName=anchore/grype
-GRYPE_VERSION ?= v0.121.3
-# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.121.3
-GRYPE_SHA256_linux_amd64 ?= e9da18cc1429e786722e32161288103600efffd8e483c90761f90485bd1bec85
-# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.121.3
-GRYPE_SHA256_linux_arm64 ?= b7815598d48da78bfd16f5b98ef28e1bb09c03d34fc8c3e350f99b6ccb3c7cba
-# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.121.3
-GRYPE_SHA256_darwin_arm64 ?= 54336f2cd8cdee8b3d8ea83462561ff7fa9293498054c7c53a193db44bfea4c8
+GRYPE_VERSION ?= v0.122.1
+# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
+GRYPE_SHA256_linux_amd64 ?= f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
+# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
+GRYPE_SHA256_linux_arm64 ?= 819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da
+# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
+GRYPE_SHA256_darwin_arm64 ?= 8bbb3c01695d1e954875cf9f7403c5d3cdb652caf763867955fad520e3cd6c00
 # renovate: datasource=github-releases depName=oras-project/oras
 ORAS_VERSION ?= v1.3.6
 # renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.3.6
