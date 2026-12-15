@@ -353,9 +353,9 @@ CONTROLLER_TOOLS_VERSION ?= v0.20.1
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-tools version=v0.20.1
 CONTROLLER_TOOLS_SHA256_linux_amd64 ?= 55ba0a1f7205cb529b03c09af0ee1d37e0ff30544b13569c0bf7873976af6ef3
 # renovate: datasource=github-releases depName=kubernetes-sigs/controller-runtime
-ENVTEST_TOOL_VERSION ?= v0.23.3
-# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-runtime version=v0.23.3
-ENVTEST_TOOL_SHA256_linux_amd64 ?= 90564d1ca65feddd5e0cc817632ba55ee82727212ed455245146b409e8a6bc16
+ENVTEST_TOOL_VERSION ?= v0.25.3
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-runtime version=v0.25.3
+ENVTEST_TOOL_SHA256_linux_amd64 ?= 581fc193f1b9d1603956e59be02f3c2fd5747487396403cf021664f78ced0ebe
 # renovate: datasource=go depName=sigs.k8s.io/kind
 KIND_VERSION ?= v0.33.0
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/kind version=v0.33.0
