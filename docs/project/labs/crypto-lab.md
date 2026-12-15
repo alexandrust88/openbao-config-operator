@@ -45,8 +45,10 @@ external-key configuration:
   reads both keys through its REST API. Recreated transit keys decrypt ciphertext from before the deletion;
 - orphaned resources stay in OpenBao after their custom resource is deleted.
 
-BouncyHSM additionally checks that signing fails with a PKCS#11 error during a provider outage,
-recovery after restoring the provider and restarting OpenBao, and cryptographic operations through
+The BouncyHSM test stops the provider and confirms the outage through an independent PKCS#11
+session. External signing must fail with a device error or a server deadline error while a local
+Transit key on the same mount still signs. A client timeout fails the test. The lab then verifies
+recovery after restarting the provider and OpenBao, and repeats cryptographic operations through
 another raft leader. NetHSM uses RSA-OAEP and RSA-PSS;
 BouncyHSM and SoftHSM exercise AES-GCM and EC signing. Provider restart coverage is specific to
 BouncyHSM; NetHSM's test container is disposable, not a persistence or HA test.

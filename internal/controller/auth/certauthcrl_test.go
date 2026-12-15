@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -118,6 +119,10 @@ func TestCertAuthCRLObserveAbsentCRL(t *testing.T) {
 	_, found, err = a.Observe(context.Background(), bao, c)
 	if err != nil || found {
 		t.Fatalf("404: found=%v err=%v", found, err)
+	}
+	bao.err = &openbao.ResponseError{StatusCode: http.StatusNotFound, Errors: []string{"namespace not found"}}
+	if _, found, err := a.Observe(t.Context(), bao, c); found || !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		t.Fatalf("missing namespace: found=%v err=%v", found, err)
 	}
 }
 

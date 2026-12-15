@@ -35,6 +35,24 @@ def check_response(status, result, method, path, expected, error_contains=None):
     return result.get('data', {})
 
 
+def check_outage(call, tenant, mount, status, result):
+    # The server request deadline can expire before the remote PKCS#11 library returns.
+    errors = result.get('errors') or []
+    markers = ('CKR_DEVICE_ERROR', 'CKR_DEVICE_REMOVED', 'CKR_FUNCTION_FAILED', 'CKR_GENERAL_ERROR',
+               'CKR_TOKEN_NOT_PRESENT', 'context deadline exceeded', 'code = DeadlineExceeded')
+    messages = [e for e in errors if isinstance(e, str)] if isinstance(errors, list) else []
+    if (status not in (400, 500, 503) or result.get('data') or len(messages) != 1 or len(errors) != 1
+            or not any(marker in messages[0] for marker in markers)):
+        categories = ('context canceled', 'connection refused', 'unavailable', 'permission denied',
+                      'internal error', 'missing grant', 'key not found', 'pkcs11')
+        category = next((name for name in categories if any(name in e.lower() for e in messages)), 'unknown')
+        raise HarnessError(f'provider outage: HTTP {status}, errors={len(messages)}, '
+                           f'data={bool(result.get("data"))}, category={category}')
+    control = call(tenant, 'POST', mount + '/sign/outage-control', {'input': base64.b64encode(b'outage probe').decode()})
+    if not control.get('signature'):
+        raise HarnessError('local Transit signing unavailable during provider outage')
+
+
 def managed(profile, tenant, kind, name, spec, policy='Delete'):
     common = {'connectionRef': {'name': lab.CONNECTION}, 'deletionPolicy': policy}
     if tenant != 'root':
@@ -99,9 +117,9 @@ def run(profile, config, provider_public, restart, provider_check, mappings=None
     child = lab.cr('BaoNamespace', 'lab-alpha', {'name': 'lab-alpha'})
     lab.apply([child]); lab.wait_ready([child])
 
-    def call(tenant, method, path, body=None, expected=(200, 204), error_contains=None, *, timeout=30):
+    def call(tenant, method, path, body=None, expected=(200, 204), error_contains=None):
         with lab.forward('openbao', 'openbao-active', 8200) as port:
-            status, result = lab.Bao(port).request(tenant, method, path, body, token, timeout=timeout)
+            status, result = lab.Bao(port).request(tenant, method, path, body, token)
         return check_response(status, result, method, path, expected, error_contains)
 
     def crypto(tenant):
@@ -178,12 +196,18 @@ def run(profile, config, provider_public, restart, provider_check, mappings=None
         lab.apply([orphan]); lab.wait_ready([orphan]); delete(orphan)
         call(tenant, 'GET', mount + '/keys/orphan')
         if outage:
+            STAGE = tenant + ' outage control key'
+            call(tenant, 'POST', mount + '/keys/outage-control', {'type': 'ecdsa-p256'})
             STAGE = tenant + ' provider outage'
+
             def unavailable():
-                # Allow the native PKCS#11 transport to fail before the HTTP client gives up.
-                call(tenant, 'POST', mount + '/sign/signing',
-                     {'input': base64.b64encode(b'outage probe').decode(), **(signing_options or {})},
-                     expected=(400, 500, 503), error_contains='CKR_', timeout=150)
+                with lab.forward('openbao', 'openbao-active', 8200) as port:
+                    status, result = lab.Bao(port).request(
+                        tenant, 'POST', mount + '/sign/signing',
+                        {'input': base64.b64encode(b'outage probe').decode(), **(signing_options or {})},
+                        token, timeout=150)
+                check_outage(call, tenant, mount, status, result)
+
             outage(unavailable)
             STAGE = tenant + ' crypto after provider recovery'
             crypto(tenant)

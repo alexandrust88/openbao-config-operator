@@ -831,7 +831,21 @@ func TestV2ObserveOnly(t *testing.T) {
 		h := newHarness(t, testAdapter{}, v2Observing(newResource(testName)))
 		h.store.putPolicy(Payload{keyPolicy: testPolicyText})
 		h.mustReconcile()
+		if status := h.get().Status; status.Namespace != litAdmin || status.Acquired != "" || status.Path != "" {
+			t.Fatalf("observe did not record the namespace independently of ownership: %+v", status)
+		}
 		assertCondition(t, h.get(), commonv1alpha1.ConditionSynced, metav1.ConditionTrue, commonv1alpha1.ReasonObserved)
+	})
+	t.Run("root observation has an explicit scope without acquiring ownership", func(t *testing.T) {
+		h := newHarness(t, testAdapter{}, v2Observing(newResource(testName)))
+		h.conns.client = &fakeBao{store: h.store}
+		h.store.objects[strings.TrimPrefix(policyPath, litAdmin+"/")] = Payload{keyPolicy: testPolicyText}
+		h.mustReconcile()
+		got := h.get()
+		assertCondition(t, got, commonv1alpha1.ConditionReady, metav1.ConditionTrue, commonv1alpha1.ReasonObserved)
+		if got.Status.Namespace != "/" || got.Status.Path != "" || got.Status.Acquired != "" {
+			t.Fatalf("unexpected root observation: %+v", got.Status)
+		}
 	})
 	t.Run("absent is NotFound", func(t *testing.T) {
 		h := newHarness(t, testAdapter{}, v2Observing(newResource(testName)))

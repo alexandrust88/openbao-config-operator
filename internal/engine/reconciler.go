@@ -494,7 +494,7 @@ func (r *Reconciler[T]) converge(ctx, opCtx context.Context, p *pass[T], observe
 	}
 	result, err := r.sync(opCtx, p, observed, found, differing)
 	if err != nil && !found && obj.GetResourceStatus().Acquired == "" {
-		r.releaseClaim(opCtx, p, result.sent)
+		r.releaseClaim(opCtx, p, result.mayHaveWritten)
 	}
 	var budgetErr *budgetError
 	switch {
@@ -575,10 +575,14 @@ func (r *Reconciler[T]) reconcileObserve(ctx context.Context, p *pass[T], observ
 		}
 	}
 	status.ObservedGeneration = obj.GetGeneration()
-	// Observing never touches ownership; serverID of a resource without a path only names the server its observed
-	// status (status.id) came from, which references check.
+	// Keep the observed ID scoped without acquiring the path. Explicit "/" distinguishes
+	// root from older Observe statuses that recorded no namespace.
 	if status.Path == "" && status.Acquired == "" {
 		status.ServerID = p.serverID
+		status.Namespace = p.namespace
+		if status.Namespace == "" {
+			status.Namespace = "/"
+		}
 	}
 	differing := Diff(p.desired, observed, p.fields)
 	if len(differing) == 0 {
@@ -733,8 +737,8 @@ func (r *Reconciler[T]) markCreated(ctx context.Context, p *pass[T]) {
 
 // releaseClaim drops the claim of a create that wrote nothing, unless the object exists after all, so that only
 // this resource's own create can later be taken for owned, never an object somebody else creates at the path.
-func (r *Reconciler[T]) releaseClaim(ctx context.Context, p *pass[T], sent bool) {
-	if sent {
+func (r *Reconciler[T]) releaseClaim(ctx context.Context, p *pass[T], mayHaveWritten bool) {
+	if mayHaveWritten {
 		if _, found, err := r.observe(ctx, p.bao, p.obj, p.path); err != nil || found {
 			return
 		}
@@ -755,9 +759,8 @@ func (r *Reconciler[T]) idInPath(obj T) bool {
 }
 
 type syncResult struct {
-	// sent reports that the write was sent, whatever its outcome.
-	sent  bool
-	wrote bool
+	mayHaveWritten bool
+	wrote          bool
 	// unconfirmed is set when the read after the write did not return what was written.
 	unconfirmed error
 }
@@ -798,7 +801,7 @@ func (r *Reconciler[T]) sync(ctx context.Context, p *pass[T], observed Payload, 
 				return result, err
 			}
 		}
-		result.sent = true
+		result.mayHaveWritten = true
 		response, err := r.write(ctx, bao, obj, path, writePayload(desired, fields, !found, nonceChanged), !found)
 		switch {
 		case errors.Is(err, ErrNothingWritten):
@@ -809,6 +812,11 @@ func (r *Reconciler[T]) sync(ctx context.Context, p *pass[T], observed Payload, 
 				return result, err
 			}
 		case err != nil:
+			// A rejected create cannot claim a concurrent writer's object. A lost response still needs read-back.
+			if re, ok := errors.AsType[*openbao.ResponseError](err); ok && re.StatusCode >= http.StatusBadRequest &&
+				re.StatusCode < http.StatusInternalServerError && re.StatusCode != http.StatusRequestTimeout {
+				result.mayHaveWritten = false
+			}
 			return result, redactWriteOnly(err, desired, fields)
 		default:
 			result.wrote = true

@@ -515,3 +515,66 @@ func TestInvalidateDuringLoginRetiresTheLogin(t *testing.T) {
 	}
 	p.Invalidate("conn")
 }
+
+func TestInvalidatedClientCannotRefresh(t *testing.T) {
+	f := newFakeServer(t)
+	f.loginTTL = 30
+	clk := newFakeClock()
+	p := NewPool()
+	p.now = clk.Now
+	c, err := p.Client(t.Context(), t.Name(), appRoleConfig(f.srv.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Invalidate(t.Name())
+	clk.Advance(time.Minute)
+	if _, err := c.Read(t.Context(), "secret/x"); !errors.Is(err, errLoginInvalidated) {
+		t.Fatalf("retired client Read returned %v", err)
+	}
+	if n, _ := f.counts(); n != 1 {
+		t.Fatalf("got %d logins after invalidation, want only the initial login", n)
+	}
+}
+
+func TestInvalidateDuringSessionRefresh(t *testing.T) {
+	f := newFakeServer(t)
+	f.loginTTL = 30
+	revoked := make(chan string, 2)
+	f.resource = func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/auth/token/revoke-self" {
+			revoked <- r.Header.Get("X-Vault-Token")
+		} else {
+			t.Error("retired session sent a resource request")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+	clk := newFakeClock()
+	p := NewPool()
+	p.now = clk.Now
+	gated := func(context.Context) (string, error) {
+		if n, _ := f.counts(); n == 1 {
+			p.Invalidate(t.Name())
+		}
+		return "role", nil
+	}
+	c, err := p.Client(t.Context(), t.Name(), Config{Address: f.srv.URL, Auth: AppRoleAuth{CredentialKey: "k1", RoleID: gated}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Minute)
+	if _, err := c.Read(t.Context(), "secret/x"); !errors.Is(err, errLoginInvalidated) {
+		t.Fatalf("invalidated refresh returned %v", err)
+	}
+	want := map[string]bool{"t1": true, "t2": true}
+	for len(want) > 0 {
+		select {
+		case token := <-revoked:
+			if !want[token] {
+				t.Fatal("unexpected revocation")
+			}
+			delete(want, token)
+		case <-time.After(5 * time.Second):
+			t.Fatal("session retirement did not revoke both issued tokens")
+		}
+	}
+}

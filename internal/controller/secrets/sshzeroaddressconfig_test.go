@@ -217,3 +217,49 @@ func TestSSHZeroAddressConfigObserveRemovedRolesBeforeWrite(t *testing.T) {
 		})
 	}
 }
+
+func TestSSHZeroAddressConfigDeletedList(t *testing.T) {
+	a := SSHZeroAddressConfigAdapter{}
+	obj := &secretsv1alpha1.SSHZeroAddressConfig{Spec: secretsv1alpha1.SSHZeroAddressConfigSpec{MountPath: "ssh", Roles: []string{"operator"}}}
+	obj.Generation, obj.Status.GrantedGeneration = 2, 2
+	obj.Status.Acquired = commonv1alpha1.AcquiredCreated
+	bao := &cloudFakeClient{}
+	if _, found, err := a.Observe(t.Context(), bao, obj); found || !errors.Is(err, engine.ErrReferenceNotReady) {
+		t.Fatalf("deleted grant: found=%v err=%v", found, err)
+	}
+	obj.Spec.CreationPolicy = commonv1alpha1.CreationPolicyAdopt
+	obj.Status.Acquired = commonv1alpha1.AcquiredAdopted
+	if _, found, err := a.Observe(t.Context(), bao, obj); found || err != nil {
+		t.Fatalf("deleted adopted list: found=%v err=%v", found, err)
+	}
+	obj.Spec.CreationPolicy = commonv1alpha1.CreationPolicyCreateOrAdopt
+	obj.Generation++
+	if _, found, err := a.Observe(t.Context(), bao, obj); found || err != nil {
+		t.Fatalf("new generation: found=%v err=%v", found, err)
+	}
+}
+
+func TestSSHZeroAddressConfigAcknowledgedGrantSurvivesFailedReadback(t *testing.T) {
+	a := SSHZeroAddressConfigAdapter{}
+	obj := &secretsv1alpha1.SSHZeroAddressConfig{Spec: secretsv1alpha1.SSHZeroAddressConfigSpec{MountPath: "ssh", Roles: []string{"operator"}}}
+	obj.Generation, obj.Status.GrantedGeneration = 2, 1
+	desired := engine.Payload{"roles": obj.Spec.Roles}
+	bao := &cloudFakeClient{writeErr: context.DeadlineExceeded}
+	if _, err := a.Write(t.Context(), bao, obj, desired, false); err == nil || obj.Status.GrantedGeneration != 1 {
+		t.Fatalf("failed write: generation=%d err=%v", obj.Status.GrantedGeneration, err)
+	}
+	bao.writeErr = nil
+	if _, err := a.Write(t.Context(), bao, obj, desired, false); err != nil {
+		t.Fatal(err)
+	}
+	obj.Status.Acquired = commonv1alpha1.AcquiredCreated
+	bao.readErr = context.DeadlineExceeded
+	if _, _, err := a.Observe(t.Context(), bao, obj); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("failed readback: %v", err)
+	}
+	bao.readErr = nil
+	bao.reads = map[string]map[string]any{a.Path(obj): {"roles": []any{}}}
+	if _, _, err := a.Observe(t.Context(), bao, obj); !errors.Is(err, engine.ErrReferenceNotReady) {
+		t.Fatalf("removed role after failed readback: generation=%d err=%v", obj.Status.GrantedGeneration, err)
+	}
+}

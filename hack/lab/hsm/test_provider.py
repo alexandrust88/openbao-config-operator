@@ -14,15 +14,32 @@ import exercise
 
 
 class HSMConfigTests(unittest.TestCase):
-    def test_provider_outage_requires_pkcs11_failure(self):
-        def check(status, message):
-            exercise.check_response(status, {'errors': [message]}, 'POST', 'transit/sign/signing',
-                                    (400, 500, 503), 'CKR_')
-
-        check(500, 'PKCS11 CKR_DEVICE_ERROR')
-        for status, message in [(200, ''), (503, 'no leader'), (500, 'context deadline exceeded')]:
+    def test_outage_requires_a_provider_error_and_a_working_control(self):
+        for message in ('PKCS11 CKR_DEVICE_ERROR', 'rpc error: code = DeadlineExceeded desc = context deadline exceeded'):
+            with self.subTest(message=message):
+                call = MagicMock(return_value={'signature': 'vault:v1:control'})
+                exercise.check_outage(call, 'root', 'mount', 500, {'errors': [message]})
+                self.assertEqual(call.call_args.args[2], 'mount/sign/outage-control')
+        for status, response in [(200, {}), (503, {'errors': ['no leader']}), (500, {}),
+                                 (500, {'errors': ['internal error']}),
+                                 (400, {'errors': ['signing key not found']}),
+                                 (500, {'errors': ['CKR_DEVICE_ERROR'], 'data': {'signature': 'unexpected'}})]:
             with self.subTest(status=status), self.assertRaises(exercise.HarnessError):
-                check(status, message)
+                exercise.check_outage(MagicMock(), 'alpha', 'mount', status, response)
+        with self.assertRaises(exercise.HarnessError) as rejected:
+            exercise.check_outage(MagicMock(), 'alpha', 'mount', 500, {'errors': ['internal error: private detail']})
+        self.assertIn('category=internal error', str(rejected.exception))
+        self.assertNotIn('private detail', str(rejected.exception))
+        with self.assertRaises(exercise.HarnessError):
+            exercise.check_outage(MagicMock(return_value={}), 'root', 'mount', 500,
+                                  {'errors': ['context deadline exceeded']})
+
+    def test_outage_requires_independent_pkcs11_confirmation(self):
+        with patch.object(provider, 'execute', side_effect=provider.lab.KubectlError([], 'CKR_DEVICE_ERROR')):
+            provider.confirm_outage('', 'pkcs11-tool ')
+        for outcome in ['', provider.lab.KubectlError([], 'kubectl failed')]:
+            with patch.object(provider, 'execute', side_effect=[outcome]), self.assertRaises(exercise.HarnessError):
+                provider.confirm_outage('', 'pkcs11-tool ')
 
     def test_plugin_environment_is_explicit_and_hcl_escaped(self):
         result = provider.plugin_config('test', '/usr/lib/provider.so', ['CONFIG=a"b\\c'], 'a' * 64)
@@ -123,7 +140,7 @@ class HSMConfigTests(unittest.TestCase):
                 if any(obj['kind'] == 'PKIRole' for obj in objects):
                     raise CapturedRole()
 
-            def request(tenant, method, path, body, token, *, timeout):
+            def request(tenant, method, path, body, token, *, timeout=30):
                 self.assertEqual(timeout, 30)
                 if '/keys/aes' in path:
                     return 200, {'data': {'type': 'external-key', 'keys': {'1': 'test-root:aes'}}}

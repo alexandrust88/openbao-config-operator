@@ -64,10 +64,15 @@ func (SSHZeroAddressConfigAdapter) DriftTier() engine.Tier { return engine.TierA
 
 // Observe implements engine.Observer. OpenBao keeps an empty list after the last listed role is deleted; it grants
 // nothing, so it counts as absent and creationPolicy Create can still take the path. Once acquired it stays present,
-// otherwise an Adopt resource would stall on NotFound before Write could report the removed roles.
+// otherwise an Adopt resource would stall on NotFound instead of reporting the removed roles.
 func (a SSHZeroAddressConfigAdapter) Observe(ctx context.Context, c openbao.Client, obj *secretsv1alpha1.SSHZeroAddressConfig) (engine.Payload, bool, error) {
+	currentGrant := obj.Status.Acquired != "" && obj.DeletionTimestamp.IsZero() && obj.Spec.ManagementPolicy != commonv1alpha1.ManagementPolicyObserve &&
+		obj.Status.GrantedGeneration != 0 && obj.Status.GrantedGeneration == obj.Generation
 	observed, err := c.Read(ctx, a.Path(obj))
 	if errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound) {
+		if currentGrant && obj.Spec.CreationPolicy != commonv1alpha1.CreationPolicyAdopt {
+			return nil, false, a.removedRolesError(obj, obj.Spec.Roles)
+		}
 		return nil, false, nil
 	}
 	if err != nil {
@@ -78,8 +83,7 @@ func (a SSHZeroAddressConfigAdapter) Observe(ctx context.Context, c openbao.Clie
 		return nil, false, nil
 	}
 	// Stall before the engine charges its write budget unless foreign roles still need removal.
-	if obj.Status.Acquired != "" && obj.DeletionTimestamp.IsZero() && obj.Spec.ManagementPolicy != commonv1alpha1.ManagementPolicyObserve &&
-		obj.Status.GrantedGeneration != 0 && obj.Status.GrantedGeneration == obj.Generation {
+	if currentGrant {
 		for _, role := range listed {
 			if !slices.Contains(obj.Spec.Roles, role) {
 				return observed, true, nil
@@ -120,6 +124,10 @@ func (a SSHZeroAddressConfigAdapter) Write(ctx context.Context, c openbao.Client
 		}
 	}
 	observed, err := c.Write(ctx, a.Path(obj), desired)
+	if err == nil {
+		// OpenBao accepted the full grant even if the following readback fails.
+		obj.Status.GrantedGeneration = obj.Generation
+	}
 	var response *openbao.ResponseError
 	if errors.As(err, &response) && response.StatusCode == 400 && strings.Contains(err.Error(), "does not exist") && strings.Contains(err.Error(), "Role ") {
 		return nil, fmt.Errorf("SSH role prerequisite: %w: %w", engine.ErrReferenceNotReady, err)

@@ -116,7 +116,7 @@ Field reference for these kinds: [connections](connections.md).
 | `conditions` | list of conditions, keyed by `type` | `Ready` and `Synced` (see [reasons](#reasons)) |
 | `observedGeneration` | integer | the generation the operator last processed (see [observedGeneration](#observedgeneration)) |
 | `path` | string | full OpenBao API path including the namespace, as last written; deletion uses it even after the spec changed. Recorded as a claim right before a create, then kept. Example: `team-a/sys/policies/acl/app-read` |
-| `openbaoNamespace` | string | absolute OpenBao namespace the object was written in; empty is the root namespace. A later mismatch gives `NamespaceChanged` |
+| `openbaoNamespace` | string | absolute OpenBao namespace of the write or observation. For acquired resources, empty means root and a later mismatch gives `NamespaceChanged`. For an observation without ownership, `/` identifies root. Older observations without a recorded namespace must reconcile again before other resources can reference them. |
 | `serverID` | string | cluster id (from `sys/health`) of the OpenBao server the object was claimed or acquired on. A later mismatch gives `ServerChanged` |
 | `acquired` | `Created` or `Adopted` | how the operator came to own the object; empty until owned |
 | `writeOnlyHash` | string | HMAC-SHA256 of the write-only inputs under a key derived from the operator's hash key and the resource's UID, group and kind; a change forces a write. It never reveals the values |

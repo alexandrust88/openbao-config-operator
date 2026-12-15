@@ -105,6 +105,7 @@ func idtReader(t *testing.T, objs ...client.Object) client.Client {
 func idtReady[T commonv1alpha1.Managed](obj T, id string) T {
 	status := obj.GetResourceStatus()
 	status.ID = id
+	status.Namespace = litTenant
 	status.Conditions = []metav1.Condition{{Type: commonv1alpha1.ConditionReady, Status: metav1.ConditionTrue,
 		Reason: commonv1alpha1.ReasonAvailable, LastTransitionTime: metav1.Now()}}
 	return obj

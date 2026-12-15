@@ -25,9 +25,9 @@ kubectl -n openbao-config wait sshzeroaddressconfigs.secrets.obco.dev/ssh-zero-a
 
 `roles` contains OpenBao role names, not Kubernetes resource names. OpenBao accepts the configuration only when every listed role exists. Until then the operator reports `ReferenceNotReady` and retries, so the resource becomes Ready once the roles are created. Multiple resources must not manage the same mount's override list.
 
-When a role is deleted, OpenBao removes it from the override list. When the operator observes that removal, it refuses to add the role back, including a recreated role with the same name. The same applies to a role removed from the list in any other way, including deleting `ssh/config/zeroaddress`. The resource reports `ReferenceNotReady` naming the role, and `status.grantedGeneration` stays at the generation that granted it.
+The operator records `status.grantedGeneration` as soon as OpenBao accepts the full list, even if the next read fails. When a role is deleted, OpenBao removes it from the override list. When the operator observes that removal, it refuses to add the role back, including a recreated role with the same name. With `Create` or `CreateOrAdopt`, this protection also applies when the entire `ssh/config/zeroaddress` list is deleted. The resource reports `ReferenceNotReady` naming the role, and `status.grantedGeneration` stays at the generation that granted it.
 
-To grant the role again, make any spec change that increases `metadata.generation`, such as reordering `roles`. To clear the condition without granting it, remove the name from `spec.roles`; when it is the only listed role, delete the resource instead, because `roles` needs at least one entry.
+To grant the role again, make a spec change that increases `metadata.generation`. To clear the condition without granting it, remove the name from `spec.roles`. If it is the only listed role, delete the resource instead, because `roles` needs at least one entry.
 
 With `creationPolicy: Adopt`, deleting the entire remote configuration is different from OpenBao retaining an empty role list: the resource reports `NotFound` until the remote configuration is recreated outside this resource. A spec change does not override the adoption policy.
 

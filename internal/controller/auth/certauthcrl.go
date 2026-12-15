@@ -96,7 +96,7 @@ func (a CertAuthCRLAdapter) Write(ctx context.Context, c openbao.Client, crl *au
 // Observe implements engine.Observer.
 func (a CertAuthCRLAdapter) Observe(ctx context.Context, c openbao.Client, crl *authv1alpha1.CertAuthCRL) (engine.Payload, bool, error) {
 	data, err := c.Read(ctx, a.Path(crl))
-	if errors.Is(err, openbao.ErrNotFound) || certCRLAbsent(err) {
+	if (errors.Is(err, openbao.ErrNotFound) && !errors.Is(err, openbao.ErrNamespaceNotFound)) || certCRLAbsent(err) {
 		return nil, false, nil
 	}
 	if err != nil {

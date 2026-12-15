@@ -67,6 +67,16 @@ def pkcs11_reason(error):
     return ', '.join(sorted(set(PKCS11_REASON.findall(error.stderr)))) or 'no PKCS#11 reason reported'
 
 
+def confirm_outage(prefix, p11):
+    try:
+        execute(prefix + p11 + '--list-objects >/dev/null')
+    except lab.KubectlError as error:
+        if re.search(r'\bCKR_(DEVICE_ERROR|DEVICE_REMOVED|FUNCTION_FAILED|GENERAL_ERROR|TOKEN_NOT_PRESENT)\b', error.stderr):
+            return
+        raise exercise.HarnessError('provider outage probe failed: ' + pkcs11_reason(error)) from None
+    raise exercise.HarnessError('PKCS#11 still available during provider outage')
+
+
 def check_pins(prefix, p11):
     try:
         execute(prefix + 'HSM_PIN=$(openssl rand -hex 16) ' + p11 + '--list-objects >/dev/null')
@@ -191,6 +201,7 @@ def main(profile):
         lab.kube('-n', 'openbao', 'scale', 'deployment/hsm-bouncy', '--replicas=0')
         try:
             lab.kube('-n', 'openbao', 'wait', '--for=delete', 'pod', '-l', 'app=hsm-bouncy', '--timeout=120s')
+            confirm_outage(prefix, p11)
             check()
         finally:
             lab.kube('-n', 'openbao', 'scale', 'deployment/hsm-bouncy', '--replicas=1')
