@@ -55,6 +55,9 @@ jobs:
           echo "conformance: $REASON" >>"$GITHUB_STEP_SUMMARY"
       - if: steps.select.outputs.mode != 'none'
         uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: envtest
+          tool-set: bao-envtest
       - if: steps.select.outputs.mode != 'none'
         run: make bao setup-envtest
       - name: Run the conformance matrix
@@ -105,6 +108,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: envtest
+          tool-set: bao-envtest
       - run: make bao
       - run: docker pull "$POSTGRES_IMAGE"
       - run: make test-integration

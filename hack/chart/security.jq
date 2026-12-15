@@ -24,14 +24,36 @@ def expectedBindings:
    ["Role","openbao-system","operator-openbao-config-operator-leader-election",$sa]] +
   (if $profile == "scoped" then [["Role","openbao-system",manager,$sa],["Role","team-a",manager,$sa]] else [] end) | sort;
 
+def namespacePeer($name):
+  {namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": $name}}};
+def tcp($port): {port: $port, protocol: "TCP"};
+def network:
+  [resources("NetworkPolicy")] as $policies |
+  resources("Deployment") as $deployment |
+  ($policies | length == 1) and
+  ($policies[0] |
+    .metadata.namespace == $deployment.metadata.namespace and
+    .spec.podSelector == $deployment.spec.selector and
+    (.spec.policyTypes | sort) == ["Egress","Ingress"] and
+    .spec.ingress == [{ports: [tcp(8443)], from: [namespacePeer("openbao-system"), namespacePeer("monitoring")]}] and
+    .spec.egress == [
+      {ports: [{port: 53, protocol: "UDP"}, tcp(53)],
+       to: [namespacePeer("kube-system") + {podSelector: {matchLabels: {"k8s-app": "kube-dns"}}}]},
+      {ports: [tcp(443), tcp(6443)]},
+      {ports: [tcp(8200)]}
+    ]);
+
 (bindings == expectedBindings) and
 (secrets == expected) and
-(all(.[] | .rules[]?; ([.verbs[], .resources[]?, .apiGroups[]?] | index("*")) == null)) and
+(all(.[] | .rules[]?; all(.verbs[]; IN("get","list","watch","create","update","patch","delete","deletecollection")) and
+  all(.apiGroups[]?; . != "rbac.authorization.k8s.io") and
+  all((.resources[]?, .apiGroups[]?, .nonResourceURLs[]?); contains("*") | not))) and
 ([resources("ServiceAccount") | .automountServiceAccountToken] == [false]) and
-([resources("NetworkPolicy") | .spec.policyTypes | sort] == [["Egress","Ingress"]]) and
 ([resources("Deployment")] | length == 1) and
+network and
 (resources("Deployment").spec.template |
   .metadata.labels as $labels | .spec |
+  .serviceAccountName == "operator-openbao-config-operator" and
   .automountServiceAccountToken == true and
   (.hostPID != true and .hostIPC != true and .hostNetwork != true) and
   all(.volumes[]?; has("hostPath") | not) and

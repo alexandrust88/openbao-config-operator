@@ -110,12 +110,13 @@ check_admission() {
   exit 1
 }
 
-# Helm can finish before the API server can reach the policy webhook.
+# A completed rollout can precede API server connectivity to the policy webhook.
 install_policy() {
-  local result deadline=$((SECONDS + 120))
+  local result deadline=$((SECONDS + 120)) webhook_suffix=.clusterimagepolicy.sigstore.dev
+  if [[ $controller == kyverno ]]; then webhook_suffix=-policy.kyverno.svc; fi
   until result=$(kubectl apply --request-timeout=30s -f "$policy" 2>&1); do
     echo "$result" >&2
-    if [[ $controller != sigstore || $result != *'failed calling webhook "'*'.clusterimagepolicy.sigstore.dev"'* ||
+    if [[ $result != *'failed calling webhook "'*"$webhook_suffix\""* ||
           ! $result =~ connection.refused|no.endpoints.available|context.deadline.exceeded|i/o.timeout ]] ||
         (( SECONDS >= deadline )); then
       return 1

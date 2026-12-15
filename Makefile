@@ -346,6 +346,8 @@ CRANE ?= $(LOCALBIN)/crane
 ## Tool Versions (the golangci-lint version lives in .custom-gcl.yml, which builds it)
 # renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
 KUSTOMIZE_VERSION ?= v5.8.1
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/kustomize version=kustomize/v5.8.1
+KUSTOMIZE_SHA256_linux_amd64 ?= 029a7f0f4e1932c52a0476cf02a0fd855c0bb85694b82c338fc648dcb53a819d
 # renovate: datasource=go depName=sigs.k8s.io/controller-tools
 CONTROLLER_TOOLS_VERSION ?= v0.20.1
 # renovate: datasource=go depName=sigs.k8s.io/kind
@@ -360,8 +362,16 @@ HELM_SHA256_linux_arm64 ?= 8cf8f66ecbc252ac8f7f06cca68aba88508ddfde3a6a34feb1678
 HELM_SHA256_darwin_arm64 ?= 6b4e61c8cd27d99e5a801e63ff25dd5c70b36875c2cd659d3e9ce6b76fc23198
 # renovate: datasource=go depName=github.com/yannh/kubeconform
 KUBECONFORM_VERSION ?= v0.8.0
-# renovate: datasource=go depName=github.com/mikefarah/yq/v4
+# renovate: datasource=github-release-attachments depName=yannh/kubeconform version=v0.8.0
+KUBECONFORM_SHA256_linux_amd64 ?= 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+# renovate: datasource=github-releases depName=mikefarah/yq
 YQ_VERSION ?= v4.54.3
+# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
+YQ_SHA256_linux_amd64 ?= 09a25baa0e136b8633949e03117fc82cb9e50d10910f988ef17a1305539ebce4
+# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
+YQ_SHA256_linux_arm64 ?= 980de87c439acb5172707560dd137e9fe4a1628af5aaf6f33b293f04c71d4e9d
+# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
+YQ_SHA256_darwin_arm64 ?= 153069933ca07d6a3a2212641a4393f198aea0c7bfc7418a4a9d11445792cd6d
 # renovate: datasource=github-releases depName=openbao/openbao
 BAO_VERSION ?= v2.7.3
 # The *_SHA256_<os>_<arch> pins come from each release's published checksums; renovate moves them with the version.
@@ -433,7 +443,11 @@ ENVTEST_K8S_VERSION ?= $(shell v='$(call gomodver,k8s.io/api)'; \
 .PHONY: kustomize
 kustomize: $(KUSTOMIZE) ## Download kustomize locally if necessary.
 $(KUSTOMIZE): $(LOCALBIN)
+ifeq ($(HOST_OS)_$(HOST_ARCH),linux_amd64)
+	$(call download-tool,$(KUSTOMIZE),$(KUSTOMIZE_VERSION),https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/$(KUSTOMIZE_VERSION),kustomize_$(KUSTOMIZE_VERSION)_linux_amd64.tar.gz,$(KUSTOMIZE_SHA256_linux_amd64),kustomize)
+else
 	$(call go-install-tool,$(KUSTOMIZE),sigs.k8s.io/kustomize/kustomize/v5,$(KUSTOMIZE_VERSION))
+endif
 
 .PHONY: controller-gen
 controller-gen: $(CONTROLLER_GEN) ## Download controller-gen locally if necessary.
@@ -474,12 +488,16 @@ $(GOVULNCHECK): $(LOCALBIN)
 .PHONY: kubeconform
 kubeconform: $(KUBECONFORM) ## Download kubeconform locally if necessary.
 $(KUBECONFORM): $(LOCALBIN)
+ifeq ($(HOST_OS)_$(HOST_ARCH),linux_amd64)
+	$(call download-tool,$(KUBECONFORM),$(KUBECONFORM_VERSION),https://github.com/yannh/kubeconform/releases/download/$(KUBECONFORM_VERSION),kubeconform-linux-amd64.tar.gz,$(KUBECONFORM_SHA256_linux_amd64),kubeconform)
+else
 	$(call go-install-tool,$(KUBECONFORM),github.com/yannh/kubeconform/cmd/kubeconform,$(KUBECONFORM_VERSION))
+endif
 
 .PHONY: yq
 yq: $(YQ) ## Download yq locally if necessary.
 $(YQ): $(LOCALBIN)
-	$(call go-install-tool,$(YQ),github.com/mikefarah/yq/v4,$(YQ_VERSION))
+	$(call download-tool,$(YQ),$(YQ_VERSION),https://github.com/mikefarah/yq/releases/download/$(YQ_VERSION),yq_$(HOST_OS)_$(HOST_ARCH).tar.gz,$(YQ_SHA256_$(HOST_OS)_$(HOST_ARCH)),./yq_$(HOST_OS)_$(HOST_ARCH))
 
 .PHONY: helm
 helm: $(HELM) ## Download helm locally if necessary.

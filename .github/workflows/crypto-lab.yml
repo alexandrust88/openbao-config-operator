@@ -66,6 +66,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: manager
       - name: Validate crypto harness
         run: |
           python3 -m unittest discover -s hack/lab/hsm -p 'test_*.py'

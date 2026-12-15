@@ -58,6 +58,9 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          tools-only: "true"
+          tool-set: kind-helm
       - name: Exercise the documented GitOps command
         run: |
           set -o pipefail

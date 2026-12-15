@@ -18,12 +18,23 @@ for profile in default scoped; do
 
   for mutation in \
     '(.[] | select(.kind=="Deployment").spec.template.spec.containers[0].securityContext.privileged) = true' \
+    '(.[] | select(.kind=="NetworkPolicy").spec.ingress) = [{}]' \
+    '(.[] | select(.kind=="NetworkPolicy").spec.egress) = [{}]' \
+    '(.[] | select(.kind=="NetworkPolicy").spec.podSelector.matchLabels) = {"wrong":"app"}' \
+    '(.[] | select(.kind=="Deployment").spec.template.spec.serviceAccountName) = "default"' \
+    '(.[] | select(.kind=="ClusterRole" and (.metadata.name | endswith("-manager"))).rules) += [{"apiGroups":["rbac.authorization.k8s.io"],"resources":["clusterroles"],"verbs":["escalate"]}]' \
     '(.[] | select(.kind=="ClusterRoleBinding").roleRef.name) = "cluster-admin"' \
     '(.[] | .rules[]? | select(.resources | index("secrets")).verbs) += ["delete"]'; do
     jq "$mutation" "$tmp/runtime.json" > "$tmp/negative.json"
+    if cmp -s "$tmp/runtime.json" "$tmp/negative.json"; then
+      echo "mutation did not change $profile: $mutation" >&2
+      exit 1
+    fi
     if "${policy[@]}" "$tmp/negative.json" >/dev/null; then
       echo "policy accepted a weakened $profile manifest: $mutation" >&2
       exit 1
+    else
+      [[ $? == 1 ]] || { echo "policy evaluation failed: $mutation" >&2; exit 1; }
     fi
   done
 

@@ -44,10 +44,9 @@ jobs:
         with:
           persist-credentials: false
       - if: steps.visibility.outputs.public == 'true' && matrix.language == 'go'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
-          go-version-file: go.mod
-          cache: false
+          modules-only: "true"
       - if: steps.visibility.outputs.public == 'true'
         uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:

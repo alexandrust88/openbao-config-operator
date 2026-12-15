@@ -53,8 +53,12 @@ Pull requests cannot select an export destination or access the export environme
 
 ## Runner auditing and coverage uploads
 
-The shared Go setup scopes caches to a workflow, job, runner OS and architecture.
-The executable cache requires an exact match on the build recipes and dependency pins.
+The shared Go setup caches modules by operating system, architecture, Go version and
+the root module files. Jobs run `go mod download` and `go mod verify` and reject
+changes to `go.mod` or `go.sum` before saving the cache. Compiler output is separate
+for race tests, integration tests and manager builds. CodeQL restores modules only
+so that it observes compilation. The executable cache requires an exact match on
+the tool set, Go version and build recipes.
 Release image builds and provenance signers do not use that cache. Label previews have
 read-only access on pull requests. Only a protected main-branch run can update labels.
 Release Please uses a scoped GitHub App token and receives no separate repository token

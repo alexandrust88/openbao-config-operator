@@ -70,6 +70,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: manager
       - name: Install lab tools
         run: |
           make kind helm

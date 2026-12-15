@@ -71,6 +71,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: race
+          tool-set: bao-envtest
       - run: make bao
       - run: make test
       - name: Coverage floor
@@ -176,6 +179,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: envtest
+          tool-set: bao-envtest
       - run: make bao
       - if: matrix.shard == 'secrets'
         run: docker pull "$POSTGRES_IMAGE"
@@ -206,6 +212,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
+        with:
+          build-profile: race
+          tool-set: bao-envtest
       - run: make bao
       - run: make test-namespaces
 
@@ -332,10 +341,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
-          go-version-file: go.mod
-          cache: false
+          modules-only: "true"
       - run: make api-coverage
       - run: git diff --exit-code -- docs/api-coverage.md
 
