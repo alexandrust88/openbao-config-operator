@@ -35,9 +35,11 @@ class Groups(unittest.TestCase):
             self.assertEqual(before["groups"][:-1], after["groups"])
             self.assertEqual(len(before["groups"]), 300)
             objects = e.resources(tenant, self.templates)
+            identity_keys = {(item["kind"], item["metadata"]["name"]) for item in e.lab.tenant_objects(tenant)}
             for obj in objects:
                 key = (obj["kind"], obj["metadata"]["name"])
                 self.assertNotIn(key, seen)
+                self.assertNotIn(key, identity_keys)
                 seen.add(key)
                 self.assertEqual(obj["spec"].get("openbaoNamespace"), None if tenant == "root" else "lab-" + tenant)
             aliases = [o["spec"] for o in objects if o["kind"] == "IdentityGroupAlias"]
@@ -98,10 +100,54 @@ class Groups(unittest.TestCase):
         with patch.object(e, "phase", side_effect=RuntimeError("probe failed")), patch.object(e, "reconcile") as apply:
             apply.return_value = {}
             with self.assertRaisesRegex(RuntimeError, "probe failed"):
-                e.membership_lifecycle(kube, Mock(), self.values, {}, objects)
+                e.membership_lifecycle(kube, Mock(), self.values, {}, objects, {})
         restored = apply.call_args.args[1]
         self.assertEqual([o["kind"] for o in restored], ["IdentityGroupMembership"] * 3)
         self.assertEqual([o["metadata"]["name"] for o in restored], list(kube.run.call_args.args[4:7]))
+
+    def test_original_sessions_lose_and_regain_inherited_access_before_fresh_login(self):
+        objects = [obj for t in e.lab.TENANTS for obj in e.resources(t, self.templates)]
+        sessions = {t: object() for t in e.lab.TENANTS}
+        attached = False
+        probes = []
+
+        def write(tenant, method, path, body, token):
+            self.assertIs(token, sessions[tenant])
+            marker = path.rsplit("/", 1)[-1]
+            probes.append((tenant, marker, attached))
+            allowed = marker in ("first", "middle", "changed") or (marker == "shared" and attached)
+            return (200 if allowed else 403), {}
+
+        def restore(*args):
+            nonlocal attached
+            attached = True
+            return {}
+
+        def fresh(*args, **kwargs):
+            for tenant in e.lab.TENANTS:
+                self.assertIn((tenant, "shared", attached), probes)
+                self.assertIn((tenant, "last", attached), probes)
+
+        bao = Mock()
+        bao.request.side_effect = write
+        with patch.object(e, "phase", side_effect=fresh), patch.object(e, "reconcile", side_effect=restore):
+            e.membership_lifecycle(Mock(), bao, self.values, {}, objects, sessions)
+        self.assertEqual(len(probes), 2 * len(sessions) * 6)
+
+    def test_revocation_requires_denial_on_previously_allowed_path(self):
+        for result in (200, 403, 500):
+            bao, session = Mock(), object()
+            bao.request.side_effect = [(204, {}), (result, {})]
+            if result == 403:
+                e.revoke(bao, "alpha", session)
+            else:
+                with self.assertRaises(RuntimeError):
+                    e.revoke(bao, "alpha", session)
+            first, second = bao.request.call_args_list
+            self.assertEqual(first.args[2], "auth/token/revoke-self")
+            self.assertEqual(second.args[2], "group-markers/data/first")
+            for call in (first, second):
+                self.assertIs(call.args[-1], session)
 
     def test_denial_requires_claim_failure(self):
         with patch.object(e.oidc, "browser_auth", return_value=(400, {"errors": ["invalid_grant"]})):

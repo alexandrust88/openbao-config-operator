@@ -29,11 +29,12 @@ class Profiles(unittest.TestCase):
                 self.assertEqual(lab.affected([path]), [profile])
 
     def test_directory_dependencies(self):
-        for path in ("examples/kind/combined/transit/workload.yaml", "hack/lab/plugins/build-image.sh",
+        self.assertEqual(lab.affected(["hack/lab/plugins/build-image.sh"]), ["applications", "ldap", "freeipa"])
+        for path in ("examples/kind/combined/transit/workload.yaml",
                      "api/auth/v1alpha1/ldapauthuser_types.go", "hack/lab/combined/tenant_transit.py"):
             self.assertEqual(lab.affected([path]), ["ldap", "freeipa"])
         for path in ("internal/controller/sys/aclpolicy.go", "config/crd/bases/sys.obco.dev_aclpolicies.yaml"):
-            self.assertEqual(lab.affected([path]), ["ldap", "groups", "freeipa"])
+            self.assertEqual(lab.affected([path]), ["applications", "ldap", "groups", "freeipa"])
         for path in ("internal/controller/secrets/pkikey.go", "config/crd/bases/secrets.obco.dev_pkiroles.yaml"):
             self.assertEqual(lab.affected([path]), ["ldap", "freeipa", "pki"])
         self.assertEqual(lab.affected(["api/secrets/v1alpha1/transitkey_types.go"]), ["ldap", "freeipa", "transit"])
@@ -49,7 +50,7 @@ class Profiles(unittest.TestCase):
         for path in ("api/auth/v1alpha1/kubernetesauthrole_types.go",
                      "internal/controller/auth/kubernetesauthconfig.go",
                      "config/crd/bases/auth.obco.dev_kubernetesauthroles.yaml"):
-            self.assertEqual(lab.affected([path]), ["rabbitmq", "transit", "eso", "pki"])
+            self.assertEqual(lab.affected([path]), ["applications", "rabbitmq", "transit", "eso", "pki"])
 
     def test_chart_verification(self):
         for path in ("hack/lab/charts.sha256", "hack/lab/install-chart.sh"):
@@ -100,7 +101,11 @@ class Profiles(unittest.TestCase):
                     self.assertEqual(lab.profiles("workflow_dispatch", profile), [profile])
 
     def test_schedule_and_dispatch(self):
-        self.assertEqual(len(lab.DEFAULT), 18)
+        self.assertEqual(len(lab.DEFAULT), 19)
+        self.assertIn("applications", lab.affected(["internal/controller/identity/identityentity.go"]))
+        for path in ("gitops/flux/bootstrap/source.yaml", "config/crd/bases/identity.obco.dev_oidcproviders.yaml",
+                     "gitops/scenarios/approle/root.yaml", "hack/lab/scenarios/run.py", "api/auth/v1alpha1/certauthrole_types.go"):
+            self.assertEqual(lab.affected([path]), ["applications"])
         self.assertEqual(lab.profiles("schedule", ""), lab.DEFAULT)
         self.assertEqual(lab.profiles("workflow_dispatch", "all"), lab.DEFAULT)
         self.assertEqual(lab.profiles("workflow_dispatch", "ldap"), ["ldap"])

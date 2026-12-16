@@ -13,10 +13,10 @@ import verify
 class DirectoryTests(unittest.TestCase):
     def test_plugin_archive_pins(self):
         folder = Path(__file__).resolve().parent
-        names = {f"openbao-plugin-{kind}-ldap_linux_{target}.tar.gz"
-                 for kind in ("auth", "secrets") for target in ("amd64_v1", "arm64_v8")}
+        names = {f"openbao-plugin-{kind}_linux_{target}.tar.gz"
+                 for kind in ("auth-ldap", "secrets-ldap", "auth-radius") for target in ("amd64_v1", "arm64_v8")}
         lines = (folder / "plugins.sha256").read_text().splitlines()
-        self.assertEqual(len(lines), 4)
+        self.assertEqual(len(lines), 6)
         self.assertEqual({line.split()[1] for line in lines}, names)
         for line in lines:
             self.assertRegex(line, r"^[a-f0-9]{64}  ")
@@ -34,6 +34,26 @@ class DirectoryTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("FAILED", result.stdout)
                 self.assertFalse(Path(temp, "extracted").exists())
+
+    def test_optional_radius_build_retains_ldap_and_ignores_stale_binaries(self):
+        folder = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as temp:
+            for cmd, body in {"kubectl": "echo amd64", "curl": 'touch "${!#}"', "tar": 'echo "$3"',
+                              "shasum": 'if [[ $3 == -c ]]; then cat >/dev/null; else cat; fi',
+                              "docker": "exit 0", "kind": "exit 0"}.items():
+                stub = Path(temp, cmd)
+                stub.write_text("#!/bin/bash\n" + body + "\n")
+                stub.chmod(0o700)
+            for radius in ("true", "false"):
+                env = dict(os.environ, LAB_RADIUS=radius, PATH=temp + ":" + os.environ["PATH"],
+                           KIND=str(Path(temp, "kind")), LAB_BAO_BASE_IMAGE="fixture", LAB_CONTEXT="kind-fixture")
+                subprocess.run(["bash", folder / "build-image.sh", temp], env=env, capture_output=True,
+                               cwd=temp, check=True)
+                dockerfile = Path(temp, "Dockerfile").read_text()
+                for kind in ("auth-ldap", "secrets-ldap", "auth-radius"):
+                    expected = kind.endswith("ldap") or radius == "true"
+                    self.assertEqual("openbao-plugin-" + kind in dockerfile, expected)
+                    self.assertEqual("LICENSE." + kind in dockerfile, expected)
 
     def test_scoped_users_and_groups(self):
         names = {scope + "-" + role for scope in install.TENANTS for role in install.ROLES}

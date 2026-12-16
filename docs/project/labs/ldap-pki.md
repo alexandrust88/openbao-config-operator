@@ -6,25 +6,22 @@ description: "Check directory login, group policies, LDAP credential rotation an
 # Test OpenBao LDAP, FreeIPA, PKI, Transit and audit devices on kind
 
 Use these profiles to see what a person can do after login or which certificates
-an application can obtain. Each starts with the operator and a three-node OpenBao
-raft cluster using TLS. The YAML lives under [examples/kind](../../../examples/kind/README.md).
+an application can obtain. The profiles share the operator and a three-node OpenBao
+Raft cluster using TLS. The YAML lives under [examples/kind](../../../examples/kind/README.md).
 
 ## Run in GitHub Actions
 
-[Choose a profile](../../tutorials/local-lab.md#choose-a-scenario) to test one
-feature in **Actions → integration lab → Run workflow**. To run all seven
-scenarios on this page, use the GitHub CLI from a checkout of a pushed branch.
-Each dispatch starts a separate run.
+[Choose a profile](../../tutorials/local-lab.md#choose-a-scenario) in **Actions → integration lab → Run workflow**.
+To run these profiles together with the [Flux application checks](../../tutorials/local-lab.md#test-applications-with-flux),
+dispatch the full suite from a pushed branch.
 
 ```bash
-ref=$(git branch --show-current)
-for profile in ldap freeipa pki audit groups zitadel ownership; do
-  gh workflow run lab.yml --ref "$ref" -f profile="$profile"
-done
+gh workflow run lab.yml --ref "$(git branch --show-current)" -f profile=all
 ```
 
-Open the matching job and inspect the assertions in the log and the field table in the `ldap`, `groups` and `pki` run summaries.
-The workflow selects affected profiles on pull requests and runs all profiles nightly.
+The **shared kind lab** job builds once and runs the selected profiles sequentially.
+Check the profile results and the field tables for `ldap`, `groups` and `pki` in the summary.
+Pull requests select affected profiles. The nightly run includes every profile.
 
 ## When two resources claim one OpenBao path
 
@@ -43,7 +40,7 @@ in root, `lab-ownership-alpha` and `lab-ownership-beta`. Each namespace has a di
 
 ### Concurrent creation
 
-The job also submits both resources concurrently, without waiting for either
+The profile also submits both resources concurrently, without waiting for either
 to become Ready. Both use `creationPolicy: Create` and `deletionPolicy: Delete`
 against a fresh policy name. Each namespace must independently reach this state.
 
@@ -52,21 +49,21 @@ against a fresh policy name. Each namespace must independently reach this state.
 | Owner | `Ready=True`, `Synced=True`, `status.acquired=Created` | OpenBao returns this resource’s exact policy text. |
 | Other claimant | `Ready=False`, `Synced=False`, both with reason `Conflict` | No ownership claim. Changing its policy or deleting it must leave the owner’s policy intact. |
 
-The job reads both statuses in one Kubernetes list and checks the actual OpenBao
+The profile reads both statuses in one Kubernetes list and checks the actual OpenBao
 policy after each change. Deleting the winner last must remove the policy.
 Use the [conflict troubleshooting guide](../../operate/troubleshooting.md#two-resources-report-the-same-openbao-target)
 to identify the owner. Never rely on manifest order to select it.
 
 ## Large OIDC groups and permission changes
 
-The `groups` job uses Keycloak to sign in one user per namespace in root,
+The `groups` profile uses Keycloak to sign in one user per namespace in root,
 `lab-alpha` and `lab-beta`. The [identity manifests](../../../examples/kind/groups/membership.yaml)
 map 300 external groups per user to one internal parent through a label selector.
-The job compares every group ID and the entity ID with OpenBao. It checks writes
+The profile compares every group ID and the entity ID with OpenBao. It checks writes
 granted by the first, middle and last group and the inherited policy. A foreign
 user must fail the role binding.
 
-The job changes the policy of group 300, then checks two ways to remove access.
+The profile changes the policy of group 300, then checks two ways to remove access.
 
 1. Delete the [membership](../../../examples/kind/groups/membership.yaml) linking
    the 300 external groups to the internal parent. Fresh logins must retain all
@@ -76,7 +73,7 @@ The job changes the policy of group 300, then checks two ways to remove access.
    a fresh login. The remaining role must return 299 direct memberships and
    no permission from group 300.
 
-The separate `zitadel` job demotes an administrator to reader in each namespace.
+The separate `zitadel` profile demotes an administrator to reader in each namespace.
 It checks the admin denial and reader access in fresh browser sessions, restores
 the grant and checks admin access again. These tests do not establish that
 already issued tokens are revoked.
@@ -86,7 +83,7 @@ already issued tokens are revoked.
 The harness registers both LDAP plugins through `Plugin` and mounts them with
 `AuthMount` and `SecretsMount`. OpenBao and Keycloak use a read-only search account
 over LDAPS. The LDAP secrets engine has a separate account that can change the
-disposable directory. Use a fresh cluster for this profile because it owns the Keycloak realm.
+disposable directory. For a local run, use a fresh cluster because this profile owns the Keycloak realm.
 
 1. [Direct login](../../../examples/kind/ldap/simple/auth.yaml) sets search bases,
    user and group filters, TLS and token options. [Group mappings](../../../examples/kind/ldap/simple/groups.yaml)
@@ -116,7 +113,7 @@ The lab uses OpenLDAP. Active Directory and its UPN behavior require separate te
 
 ## Follow an identity from login to certificate encryption
 
-The `ldap` and `freeipa` jobs use the same OpenBao paths in three namespaces.
+The `ldap` and `freeipa` profiles use the same OpenBao paths in three namespaces.
 The harness checks different outcomes for the same operation as the signed-in user changes.
 
 1. An admin and a developer each write and read a private KV marker. The
@@ -125,7 +122,7 @@ The harness checks different outcomes for the same operation as the signed-in us
    second by entity ID. The developer must receive HTTP 403 for reads and writes to both
    admin folders. A foreign directory user can bind but must have no personal
    folder access in that namespace.
-   The OpenLDAP job also reads the first marker through a browser session using
+   The OpenLDAP profile also reads the first marker through a browser session using
    the mapped `ldap_uid` claim, then tries another user's marker.
 2. The admin submits a locally generated CSR to the
    [tenant CA](../../../examples/kind/combined/pki/alpha.yaml). The workload role
@@ -150,13 +147,13 @@ run in the OpenLDAP profile. The FreeIPA profile does not test Kerberos tickets.
 
 ## Audit device lifecycle
 
-The `audit` job uses two file devices in the active pod. An admission dry run
-must reject a child namespace. The job compares the device descriptions, options
+The `audit` profile uses two file devices in the active pod. An admission dry run
+must reject a child namespace. The profile compares the device descriptions, options
 and locality with the manifests and checks mode `0600` on each log file inside
 the pod. It compares each device's `sys/audit-hash` result against a KV write
 and read with matching request IDs. Both devices must
 produce different HMACs. A plaintext marker or a missing request or response fails
-the job. The filter runs inside the pod so audit records stay out of artifacts.
+the profile. The filter runs inside the pod so audit records stay out of artifacts.
 
 - Deleting the [simple Audit](../../../examples/kind/audit/simple/file.yaml)
   with `Orphan` must leave the device logging.
@@ -185,7 +182,7 @@ uses disposable keys only. It exports key material into operator-owned Kubernete
 imports a key on a separate mount and compares public keys. It tests allowed and denied
 IP subject alternative names. Keep these export settings out of production CA configurations.
 
-After cert-manager replaces a deleted TLS Secret, the job revokes the previous
+After cert-manager replaces a deleted TLS Secret, the profile revokes the previous
 leaf by serial number in its own namespace. It fetches a fresh CRL from each
 intermediate CA. OpenSSL must reject the old leaf as revoked and accept the
 replacement with its own CRL. The six combinations with a different namespace's
@@ -200,9 +197,9 @@ the [crypto lab](crypto-lab.md).
 The final check requires a current `Ready=True` and `Synced=True` for each selected
 kind in every expected OpenBao namespace. It compares live specs to the checked-in
 CRD schema, counting nested fields once per kind across namespaces. Defaulted values
-count. Missing LDAP and PKI fields fail the job except for Active Directory
-`upnDomain` and the external key references covered by the HSM profiles. The LDAP and groups jobs also require both JWT kinds in each scope.
-The groups job requires the five identity kinds and ACLPolicy in all three scopes.
+count. Missing LDAP and PKI fields fail the profile except for Active Directory
+`upnDomain` and the external key references covered by the HSM profiles. The LDAP and groups profiles also require both JWT kinds in each scope.
+The groups profile requires the five identity kinds and ACLPolicy in all three scopes.
 Field counts for JWT, identity and ACLPolicy are informational. The report lists absent fields and omits values. A field appearing in the report
 does not establish that every value or combination works. Use the login, access,
 credential and certificate assertions for behavioral evidence.

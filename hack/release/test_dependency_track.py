@@ -11,20 +11,31 @@ spec.loader.exec_module(lab)
 
 
 class DependencyTrackTest(unittest.TestCase):
-    def test_waits_for_management_port_before_authentication(self):
+    def test_bootstrap_waits_for_init_and_public_api(self):
         with patch.object(lab, "HTTPConnection") as connect, patch.object(lab.time, "sleep"):
             connection = connect.return_value
-            response = connection.getresponse.return_value
-            response.status = 200
-            unauthorized = unittest.mock.Mock(status=401)
-            connection.getresponse.side_effect = [response, response, unauthorized]
-            connection.request.side_effect = [None, ConnectionRefusedError(), None, None, RuntimeError("authentication reached")]
+            ready = unittest.mock.Mock(status=200)
+            connection.getresponse.side_effect = [
+                unittest.mock.Mock(status=503), ready, ConnectionRefusedError(), ready, ready,
+                RuntimeError("authentication reached"),
+            ]
             with self.assertRaisesRegex(RuntimeError, "authentication reached"):
                 lab.bootstrap()
-            self.assertEqual([call.args[1] for call in connect.call_args_list], [9000, 8080, 9000, 8080, 8080])
-            self.assertEqual(connection.request.call_args_list[0].args[:2], ("GET", "/health/ready"))
-            self.assertEqual(connection.request.call_args_list[3].args[:2], ("GET", "/api/v1/team"))
-            self.assertEqual(connection.close.call_count, 5)
+            self.assertEqual([call.args[1] for call in connect.call_args_list], [9000, 9000, 8080, 9000, 8080, 8080])
+            self.assertEqual([call.args[:2] for call in connection.request.call_args_list[:5]],
+                             [("GET", "/health"), ("GET", "/health"), ("GET", "/api/version"),
+                              ("GET", "/health"), ("GET", "/api/version")])
+            self.assertEqual(connection.close.call_count, 6)
+
+    def test_startup_timeout_reports_only_safe_probe_details(self):
+        for result, expected in ((unittest.mock.Mock(status=503), "9000/health HTTP 503"),
+                                 (ConnectionRefusedError("private response"), "9000/health ConnectionRefusedError")):
+            with patch.object(lab, "HTTPConnection") as connect, patch.object(lab.time, "sleep"), \
+                    patch.object(lab.time, "monotonic", side_effect=[0, 200]):
+                connect.return_value.getresponse.side_effect = [result]
+                with self.assertRaisesRegex(RuntimeError, expected) as raised:
+                    lab.bootstrap()
+                self.assertNotIn("private response", str(raised.exception))
 
     def test_requires_completed_event(self):
         for state in (None, "PENDING", "RUNNING"):

@@ -1,0 +1,85 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: oriole-root
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  path: oriole
+  type: userpass
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: oriole-root
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: oriole-session
+  policy: |
+    path "auth/token/lookup-self" { capabilities = ["read"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: UserpassUser
+metadata:
+  name: oriole-root
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  mountPath: oriole
+  name: navigator
+  passwordSecretRef:
+    name: oriole-root-login
+    key: password
+  policyRefs:
+    - name: oriole-root
+  tokenTTL: 5m
+  tokenNoDefaultPolicy: true
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntity
+metadata:
+  name: oriole-root
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: oriole-navigator
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntityAlias
+metadata:
+  name: oriole-root
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  aliasName: navigator
+  mountRef: {name: oriole-root}
+  entityRef: {name: oriole-root}
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: MFAMethod
+metadata:
+  name: oriole-root
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  totp:
+    issuer: oriole-root
+    algorithm: SHA256
+    digits: 8
+    period: 30s
+    skew: 1
+    maxValidationAttempts: 5
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: MFALoginEnforcement
+metadata:
+  name: oriole-root
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  mfaMethods:
+    - methodRef: {name: oriole-root}
+  authMounts:
+    - mountRef: {name: oriole-root}

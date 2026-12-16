@@ -47,11 +47,12 @@ An actual cloud login still requires the corresponding plugin and provider.
 ## What to verify in a specific run
 
 The [integration lab](../../tutorials/local-lab.md#choose-a-scenario) tests
-behavior beyond the shared overlays. Check the selected job and commit before
-claiming a result. A skipped job provides no evidence for that revision.
+behavior beyond the shared overlays. Check the commit and the per-profile results in
+**shared kind lab**. Only selected profiles contribute evidence for that run.
 
 | Profile | Evidence to look for | Limit |
 | --- | --- | --- |
+| [applications](../../tutorials/local-lab.md#test-applications-with-flux) | Flux revision, AppRole recovery, certificate login, SSH signing, TOTP, MFA, OIDC provider assignments and RADIUS policy checks | Chainsaw reports Kubernetes assertions. Check the combined log for the OpenBao API results. |
 | [groups](ldap-pki.md#large-oidc-groups-and-permission-changes) | 300 direct group IDs per user, loss and restoration of inherited permissions, then 299 direct memberships | Fresh Keycloak logins only. Existing token revocation needs a separate check. |
 | [ownership](ldap-pki.md#when-two-resources-claim-one-openbao-path) | Drift repair during contention, refusal to acquire an orphan under `Create`, and adoption through another connection | Uses a password policy. Destructive deletion guards vary by kind. |
 | [ldap and freeipa](ldap-pki.md#follow-an-identity-from-login-to-certificate-encryption) | Foreign folder access denied, CSR signed for the right identity, old ciphertext rejected after a version change | The key is software-backed. FreeIPA supplies LDAPS identities only. |

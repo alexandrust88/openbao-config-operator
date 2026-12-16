@@ -14,6 +14,7 @@ on:
       - 'hack/lab/databases/postgresql.py'
       - 'hack/lab/databases/postgresql.yaml'
       - 'gitops/**'
+      - '!gitops/scenarios/**'
       - 'hack/lab/identity.py'
       - 'hack/e2e/tls.sh'
   schedule:

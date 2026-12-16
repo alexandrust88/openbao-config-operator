@@ -5,33 +5,53 @@ description: "Choose a GitHub Actions or local kind profile for Keycloak, LDAP, 
 
 # Run OpenBao Config Operator integration tests on kind
 
-Choose one scenario to see what the operator configures and what an application
-or a signed-in user can do. Each profile starts from a three-node OpenBao cluster
-with TLS and Raft storage. The operator runs from the source revision under test.
+The integration lab builds the operator from the selected revision and installs it
+alongside a three-node OpenBao cluster with TLS and Raft storage.
 
 ## Run one profile in GitHub Actions
 
-Open **Actions → integration lab → Run workflow** and select a branch and profile.
-Choose `ownership` to test two resources competing for the same OpenBao policy.
-The default `all` runs every profile on a separate runner, with up to three in parallel.
+Open **Actions → integration lab → Run workflow** and choose a branch. Select
+`applications` for the Flux scenarios below or leave `all` selected to run every
+profile in sequence on one disposable kind cluster.
 
-From a checkout of a pushed branch, the equivalent single-profile command is
+From a checkout of a pushed branch, run
 
 ```bash
 ref=$(git branch --show-current)
-gh workflow run lab.yml --ref "$ref" -f profile=ownership
+gh workflow run lab.yml --ref "$ref" -f profile=applications
 gh run list --workflow lab.yml --branch "$ref" --limit 5
 ```
 
-Open the matching run and check the assertions in the selected job. The workflow
-retains the profile log for seven days as `lab-<profile>-results` when available.
-The `ldap`, `groups` and `pki` jobs also list fields found on reconciled objects.
-See [how to read the field report](../project/labs/ldap-pki.md#read-the-field-report).
+Open **shared kind lab** and check the result and duration for each profile in
+the summary. The `lab-shared-results` artifact retains the combined log for seven
+days, plus the Chainsaw JUnit report and failure diagnostics when available.
+The `ldap`, `groups` and `pki` profiles also report
+[fields on reconciled objects](../project/labs/ldap-pki.md#read-the-field-report).
+
+## Test applications with Flux
+
+Flux reconciles the manifests under `gitops/scenarios/` at the selected commit.
+The lab creates disposable credentials at runtime. After checking the revision
+and resource conditions, it calls OpenBao as each application or user.
+
+| Scenario | OpenBao namespaces | Expected behaviour |
+| --- | --- | --- |
+| `approle` | Root and `lab-kestrel` | Log in with delivered and response-wrapped credentials. A revoked token loses access. |
+| `cert-auth` | Root and `lab-cirrus` | Accept a trusted client certificate and reject a foreign issuer, wrong SAN or revoked serial. |
+| `credentials` | Root and `lab-talon` | Authenticate a Kubernetes ServiceAccount, sign an allowed SSH principal, reject a forbidden one and prevent TOTP reuse. |
+| `mfa` | Root and `lab-nimbus` | Require a second factor after password login. Reject incorrect and reused codes. |
+| `provider` | `lab-orion` | Exchange an OIDC code with PKCE, verify the ID token and UserInfo claims, and reject the observer and code replay. |
+| `radius` | Root and `lab-vega` | Compare mapped and fallback policies and reject an incorrect password at the RADIUS server. |
+
+Chainsaw then changes an AppRole outside Git and waits for Flux to restore it.
+It also checks that Kubernetes auth reports a missing CA Secret, rejects conflicting
+CA sources and recovers when the configuration points to a ConfigMap.
 
 ## Choose a scenario
 
 | Actions profile | Local command after setup | What the job checks |
 | --- | --- | --- |
+| `applications` | GitHub Actions only | [Flux reconciliation, application access and Chainsaw checks](#test-applications-with-flux) |
 | `identity` | `make lab-identity` | Keycloak browser login, JWT verification and tenant permissions |
 | `groups` | `make lab-groups` | [300 direct memberships per person](../project/labs/ldap-pki.md#large-oidc-groups-and-permission-changes), inherited access and fresh login after removal |
 | `authentik` | `make lab-authentik` | [Authentik user and machine access](../how-to/authentik-lab.md) |

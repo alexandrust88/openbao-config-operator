@@ -33,7 +33,7 @@ def bootstrap(h):
     return [load('bootstrap/rbac.yaml'), source, load('bootstrap/kustomizations.yaml')]
 
 
-def install(h):
+def install_controllers(h):
     common.run([str(common.ROOT / 'bin/helm'), 'upgrade', '--install', 'flux-operator',
                 'oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator@' + CHART_DIGEST,
                 '--set-string', 'image.tag=v' + OPERATOR_VERSION + '@' + OPERATOR_DIGEST,
@@ -42,6 +42,10 @@ def install(h):
     print(f"Waiting for Flux {instance['spec']['distribution']['version']} bundled in operator {OPERATOR_VERSION}", flush=True)
     h.apply(instance)
     h.kubectl('-n', NAMESPACE, 'wait', '--for=condition=Ready', 'fluxinstance/flux', '--timeout=300s')
+
+
+def install(h):
+    install_controllers(h)
     for resource in bootstrap(h):
         h.apply(resource)
 

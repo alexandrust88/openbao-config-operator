@@ -649,8 +649,10 @@ lab-ldap-test: yq
 
 lab-freeipa: yq ## Exercise FreeIPA groups, tenant PKI and Transit with rootless Podman.
 	hack/lab/freeipa/up.sh
+ifeq ($(filter true,$(LAB_PLUGINS_INSTALLED) $(LAB_LDAP_INSTALLED)),)
 	hack/lab/plugins/build-image.sh
 	source hack/lab/common.sh && python3 -B hack/lab/plugins/rollout.py
+endif
 	source hack/lab/common.sh && python3 -B hack/lab/freeipa/freeipa_operator.py
 
 lab-groups: yq ## Exercise large Keycloak group claims and nested identity policies.

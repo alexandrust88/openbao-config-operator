@@ -9,6 +9,7 @@ on:
         default: all
         options:
           - all
+          - applications
           - identity
           - authentik
           - zitadel
@@ -75,6 +76,30 @@ on:
       - 'examples/apps/transit/**'
       - 'examples/recipes/generated-credentials/**'
       - 'gitops/databases/chart/**'
+      - 'gitops/scenarios/**'
+      - 'test/chainsaw/**'
+      - 'api/auth/*/radius*.go'
+      - 'internal/controller/auth/radius*.go'
+      - 'api/auth/*/userpass*.go'
+      - 'internal/controller/auth/userpass*.go'
+      - 'config/crd/bases/*_approle*.yaml'
+      - 'config/crd/bases/*_certauth*.yaml'
+      - 'config/crd/bases/*_radius*.yaml'
+      - 'config/crd/bases/*_userpass*.yaml'
+      - 'config/crd/bases/*_ssh*.yaml'
+      - 'config/crd/bases/*_totp*.yaml'
+      - 'gitops/flux/flux-instance.yaml'
+      - 'gitops/flux/bootstrap/source.yaml'
+      - 'hack/lab/gitops/flux.py'
+      - 'hack/lab/gitops/common.py'
+      - 'api/auth/*/approle*.go'
+      - 'internal/controller/auth/approle*.go'
+      - 'api/auth/*/certauth*.go'
+      - 'internal/controller/auth/certauth*.go'
+      - 'api/secrets/*/ssh*.go'
+      - 'internal/controller/secrets/ssh*.go'
+      - 'api/secrets/*/totp*.go'
+      - 'internal/controller/secrets/totp*.go'
       - 'api/identity/**'
       - 'internal/controller/identity/**'
       - 'api/auth/*/jwt*.go'
@@ -104,12 +129,14 @@ jobs:
       contents: read
     outputs:
       profiles: ${{ steps.matrix.outputs.profiles }}
+      browser: ${{ steps.matrix.outputs.browser }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
       - run: python3 -B hack/ci/lab-profiles-test.py
+      - run: python3 -B -m unittest discover -s hack/lab -p test_suite.py
       - id: matrix
         env:
           PROFILE: ${{ inputs.profile }}
@@ -118,98 +145,45 @@ jobs:
   lab:
     needs: select
     if: needs.select.outputs.profiles != '[]'
-    name: lab / ${{ matrix.profile }}
+    name: shared kind lab
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    timeout-minutes: 150
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        profile: ${{ fromJSON(needs.select.outputs.profiles) }}
     env:
       LAB_CONTEXT: kind-openbao-config-operator-lab
-      PROFILE: ${{ matrix.profile }}
+      PROFILES: ${{ needs.select.outputs.profiles }}
+      GITOPS_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+      GITOPS_REPOSITORY: https://github.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}.git
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
           build-profile: manager
           tool-set: kind-helm
-      - name: Check browser image and lockfile before cluster setup
-        if: matrix.profile == 'identity' || matrix.profile == 'authentik' || matrix.profile == 'zitadel' || matrix.profile == 'ldap' || matrix.profile == 'groups'
-        run: python3 -B hack/lab/test_keycloak_oidc.py KeycloakOIDCTests.test_browser_image_matches_locked_playwright
-      - name: Install lab tools
+      - name: Install shared lab tools
         run: |
-          make kind helm
-          case "$PROFILE" in ldap|pki|audit|freeipa|groups|ownership|rabbitmq) make yq ;; esac
+          make kind helm yq kustomize
           echo "$PWD/bin" >> "$GITHUB_PATH"
-      - name: Validate PKI harness
-        if: matrix.profile == 'pki'
-        run: python3 -B -m unittest discover -s hack/lab/pki -p 'test_*.py'
-      - if: matrix.profile == 'identity' || matrix.profile == 'authentik' || matrix.profile == 'zitadel' || matrix.profile == 'ldap' || matrix.profile == 'groups'
+      - if: needs.select.outputs.browser == 'true'
         uses: ./.github/actions/browser-deps # zizmor: ignore[self-repository]
-      - name: Validate selected lab harness
-        if: matrix.profile == 'groups' || matrix.profile == 'ownership' || matrix.profile == 'rabbitmq'
-        run: python3 -B -m unittest discover -s "hack/lab/$PROFILE"
-      - name: Validate audit harness
-        if: matrix.profile == 'audit'
-        run: python3 -B -m unittest discover -s hack/lab/audit
-      - name: Validate directory and combined tenant harnesses
-        if: matrix.profile == 'ldap' || matrix.profile == 'freeipa'
+      - name: Install checksum-verified Chainsaw
+        if: contains(fromJSON(needs.select.outputs.profiles), 'applications')
         run: |
-          python3 -B -m unittest discover -s hack/lab/plugins
-          python3 -B -m unittest discover -s hack/lab/combined
-          if [[ "$PROFILE" == ldap ]]; then
-            python3 -B -m unittest discover -s hack/lab/federation
-          else
-            python3 -B -m unittest discover -s hack/lab/freeipa
-            podman --version
-          fi
-      - name: Deploy and exercise the selected profile
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$RUNNER_TEMP/chainsaw.tgz" \
+            https://github.com/kyverno/chainsaw/releases/download/v0.2.15/chainsaw_linux_amd64.tar.gz
+          echo "295d226c89f126c0a97775d364be149f47a810c8a3f9829ee410583d0c1abe3c  $RUNNER_TEMP/chainsaw.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/chainsaw.tgz" -C bin chainsaw
+      - name: Validate selected harnesses
+        run: python3 -B hack/lab/suite.py validate
+      - name: Build once and run the selected scenarios
+        id: shared
         run: |
           set -o pipefail
-          {
-            hack/lab/up.sh raft
-            case "$PROFILE" in
-              identity)
-                hack/lab/identity-up.sh
-                hack/lab/identity-test.sh
-                hack/lab/identity-browser.sh
-                hack/lab/keycloak-test.sh
-                ;;
-              authentik|zitadel)
-                hack/lab/provider-test.sh "$PROFILE"
-                ;;
-              db-*)
-                hack/lab/database-test.sh "${PROFILE#db-}"
-                ;;
-              transit)
-                hack/lab/transit-test.sh
-                ;;
-              eso)
-                make lab-eso
-                ;;
-              pki)
-                make lab-pki
-                ;;
-              groups) make lab-groups-test ;;
-              ownership) make lab-ownership ;;
-              rabbitmq) make lab-rabbitmq ;;
-              audit) make lab-audit ;;
-              freeipa)
-                trap 'hack/lab/freeipa/down.sh' EXIT
-                make lab-freeipa
-                ;;
-              ldap)
-                make lab-ldap-test
-                ;;
-              *) exit 2 ;;
-            esac
-          } 2>&1 | tee "$RUNNER_TEMP/lab.log"
+          python3 -Bu hack/lab/suite.py run 2>&1 | tee "$RUNNER_TEMP/lab.log"
       - name: Pod and operator diagnostics
         if: failure()
         run: |
@@ -227,18 +201,19 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: lab-${{ matrix.profile }}-results
+          name: lab-shared-results
           path: |
             ${{ runner.temp }}/lab.log
+            ${{ runner.temp }}/chainsaw-junit.xml
             ${{ runner.temp }}/lab-pods.txt
             ${{ runner.temp }}/lab-conditions.txt
           retention-days: 7
           if-no-files-found: warn
       - name: Delete the FreeIPA container
-        if: always() && matrix.profile == 'freeipa'
+        if: always() && contains(fromJSON(needs.select.outputs.profiles), 'freeipa')
         run: hack/lab/freeipa/down.sh
       - name: Delete the disposable cluster
-        if: always()
+        if: always() && steps.shared.outputs.created == 'true'
         run: |
           if [ -x bin/kind ]; then
             bin/kind delete cluster --name openbao-config-operator-lab

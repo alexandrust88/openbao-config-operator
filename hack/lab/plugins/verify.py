@@ -43,8 +43,8 @@ def bind(username, ou, password, valid=True):
 
 
 @contextmanager
-def login(bao, scope, name, password):
-    status, result = bao.request(scope, "POST", "auth/lab-ldap/login/" + name, {"password": password})
+def login(bao, scope, name, password, *, mount="lab-ldap"):
+    status, result = bao.request(scope, "POST", f"auth/{mount}/login/{name}", {"password": password})
     identity.expect(status, 200, scope + " LDAP login")
     auth = result["auth"]
     token = auth["client_token"]
@@ -52,9 +52,10 @@ def login(bao, scope, name, password):
         if not token or not {"ldap-session", "ldap-inspect"}.issubset(auth["policies"]):
             raise RuntimeError("LDAP token did not receive configured session policies")
         member = name in (scope + "-admin", scope + "-developer")
-        if ("ldap-folders" in (auth.get("identity_policies") or [])) != member:
+        folders = mount.removeprefix("lab-") + "-folders"
+        if (folders in (auth.get("identity_policies") or [])) != member:
             raise RuntimeError("incorrect LDAP identity group membership")
-        if "ldap-folders" in auth.get("token_policies", []):
+        if folders in auth.get("token_policies", []):
             raise RuntimeError("personal folders granted by the login mount")
         yield token, set(auth["policies"])
     finally:

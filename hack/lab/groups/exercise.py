@@ -1,4 +1,5 @@
 """Check 300 external group aliases per login with real Keycloak browser sessions."""
+from contextlib import ExitStack
 import copy
 import json
 import os
@@ -185,10 +186,20 @@ def check_access(bao, tenant, auth, last, *, attached=True):
     if (auth.get("token_policies") or auth.get("external_namespace_policies")
             or set(auth.get("identity_policies") or []) != {"probe-" + p for p in allowed}):
         raise RuntimeError("unexpected group policy set")
+    check_markers(bao, tenant, auth["client_token"], allowed)
+
+
+def check_markers(bao, tenant, token, allowed):
     for marker in ("first", "middle", "last", "changed", "shared", "forbidden"):
-        code, _ = bao.request(tenant, "POST", "group-markers/data/" + marker, {"data": {"probe": tenant}},
-                              auth["client_token"])
+        code, _ = bao.request(tenant, "POST", "group-markers/data/" + marker, {"data": {"probe": tenant}}, token)
         lab.expect(code, 200 if marker in allowed else 403, "group marker " + marker)
+
+
+def revoke(bao, tenant, token):
+    code, _ = bao.request(tenant, "POST", "auth/token/revoke-self", {}, token)
+    lab.expect(code, 204, "revoke group session")
+    code, _ = bao.request(tenant, "POST", "group-markers/data/first", {"data": {"probe": tenant}}, token)
+    lab.expect(code, 403, "revoked group session")
 
 
 def login(bao, state, values, tenant, user, role, deny=False):
@@ -206,9 +217,10 @@ def login(bao, state, values, tenant, user, role, deny=False):
         raise RuntimeError("login failed without an explicit group binding denial")
 
 
-def phase(bao, values, status, last, *, attached=True):
+def phase(bao, values, status, last, *, attached=True, retain_until=None):
+    sessions = {}
     reader = lab.read_secret("lab-bootstrap", lab.NAMESPACE)["token"]
-    with lab.forward(IDP, "keycloak", 8080) as port:
+    with ExitStack() as cleanup, lab.forward(IDP, "keycloak", 8080) as port:
         local = platform.system() == "Linux" or os.environ.get("LAB_BROWSER_RUNNER") == "node"
         state = {"provider": "keycloak", "issuer": lab.ISSUER, "browser_route_port": port,
                  "browser_route_host": "127.0.0.1" if local else "host.docker.internal"}
@@ -220,33 +232,37 @@ def phase(bao, values, status, last, *, attached=True):
             if not last:
                 login(bao, state, values, tenant, tenant, "full", deny=True)
             auth = login(bao, state, values, tenant, tenant, "full" if last else "member")
-            try:
-                code, result = bao.request(tenant, "GET", "identity/entity/id/" + auth["entity_id"], token=reader)
-                lab.expect(code, 200, "group readback")
-                verify_membership(status, tenant, auth, result["data"], not last, attached=attached)
-                parent = status["IdentityGroup", tenant + "-parent"]["id"]
-                code, result = bao.request(tenant, "GET", "identity/group/id/" + parent, token=reader)
-                lab.expect(code, 200, "internal group readback")
-                expected = status["IdentityGroupMembership", tenant + "-parent"]["memberGroupIDs"] if attached else []
-                if sorted(result["data"]["member_group_ids"] or []) != sorted(expected):
-                    raise RuntimeError("internal group has unexpected members")
-                check_access(bao, tenant, auth, last, attached=attached)
-                print(f"{tenant}: verified {COUNT if last else COUNT - 1} direct groups, "
-                      f"{len(expected)} nested groups and {last or 'removed'} permission")
-            finally:
-                code, _ = bao.request(tenant, "POST", "auth/token/revoke-self", {}, auth["client_token"])
-                lab.expect(code, 204, "revoke group session")
+            sessions[tenant] = auth["client_token"]
+            (retain_until or cleanup).callback(revoke, bao, tenant, sessions[tenant])
+            code, result = bao.request(tenant, "GET", "identity/entity/id/" + auth["entity_id"], token=reader)
+            lab.expect(code, 200, "group readback")
+            verify_membership(status, tenant, auth, result["data"], not last, attached=attached)
+            parent = status["IdentityGroup", tenant + "-parent"]["id"]
+            code, result = bao.request(tenant, "GET", "identity/group/id/" + parent, token=reader)
+            lab.expect(code, 200, "internal group readback")
+            expected = status["IdentityGroupMembership", tenant + "-parent"]["memberGroupIDs"] if attached else []
+            if sorted(result["data"]["member_group_ids"] or []) != sorted(expected):
+                raise RuntimeError("internal group has unexpected members")
+            check_access(bao, tenant, auth, last, attached=attached)
+            print(f"{tenant}: verified {COUNT if last else COUNT - 1} direct groups, "
+                  f"{len(expected)} nested groups and {last or 'removed'} permission")
+    return sessions
 
 
-def membership_lifecycle(kube, bao, values, status, objects):
+def membership_lifecycle(kube, bao, values, status, objects, sessions):
     memberships = [obj for obj in objects if obj["kind"] == "IdentityGroupMembership"]
     names = [obj["metadata"]["name"] for obj in memberships]
     kube.run("-n", lab.NAMESPACE, "delete", "identitygroupmemberships.identity.obco.dev",
              *names, "--wait=true", "--timeout=180s")
     try:
+        # Check the original tokens before another login can refresh external membership.
+        for tenant, token in sessions.items():
+            check_markers(bao, tenant, token, {"first", "middle", "changed"})
         phase(bao, values, status, "changed", attached=False)
     finally:
         status.update(reconcile(kube, memberships))
+    for tenant, token in sessions.items():
+        check_markers(bao, tenant, token, {"first", "middle", "changed", "shared"})
     phase(bao, values, status, "changed")
 
 
@@ -256,13 +272,16 @@ def main():
     objects, status = setup(kube, values)
     with lab.forward("openbao", "openbao-active", 8200) as port:
         bao = lab.Bao(port)
-        phase(bao, values, status, "last")
-        changed = [o for o in objects if o["kind"] == "IdentityGroup" and o["spec"]["name"].endswith("-g300")]
-        for obj in changed:
-            obj["spec"]["policies"] = ["probe-changed"]
-        reconcile(kube, changed)
-        phase(bao, values, status, "changed")
-        membership_lifecycle(kube, bao, values, status, objects)
+        with ExitStack() as cleanup:
+            sessions = phase(bao, values, status, "last", retain_until=cleanup)
+            changed = [o for o in objects if o["kind"] == "IdentityGroup" and o["spec"]["name"].endswith("-g300")]
+            for obj in changed:
+                obj["spec"]["policies"] = ["probe-changed"]
+            reconcile(kube, changed)
+            for tenant, token in sessions.items():
+                check_markers(bao, tenant, token, {"first", "middle", "changed", "shared"})
+            phase(bao, values, status, "changed")
+            membership_lifecycle(kube, bao, values, status, objects, sessions)
         keycloak(kube, values, remove_last=True)
         phase(bao, values, status, None)
     # Group changes can requeue aliases. Require all 900 in one fresh list before reporting coverage.

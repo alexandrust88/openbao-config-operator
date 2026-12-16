@@ -9,7 +9,7 @@ spec:
 ---
 apiVersion: sys.obco.dev/v1alpha1
 kind: ACLPolicy
-metadata: {name: root-shared, namespace: obco-lab}
+metadata: {name: root-groups-shared, namespace: obco-lab}
 spec:
   connectionRef: {name: lab-openbao}
   name: probe-shared

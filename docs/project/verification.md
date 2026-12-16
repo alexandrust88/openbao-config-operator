@@ -212,7 +212,7 @@ pip downloads while requiring the hashes in the documentation requirements file.
 populate the [Go module cache](../security/ci-security.md#runner-auditing-and-coverage-uploads)
 saves it before compilation. Jobs that start together on a cold cache may still
 download the same modules. On a new matching PR revision, the integration lab and GitOps workflows
-cancel superseded runs for that PR. Each job uses its own disposable kind cluster.
+cancel superseded runs for that PR. The integration lab shares one disposable kind cluster across its selected profiles.
 Scheduled runs, manual runs and the credentialed SaaS lab keep their existing lifecycle.
 
 ## Conformance timing
@@ -249,13 +249,20 @@ after revocation in all three OpenBao namespaces.
 The [LDAP and PKI labs](labs/ldap-pki.md) use the manifests in `examples/kind`.
 On a fresh lab, `make lab-ldap` registers the LDAP auth and secrets plugins and checks
 directory login, group and user mappings, leased and static accounts, and browser login
-through Keycloak. The PKI job checks all eight PKI kinds in root and two child namespaces.
-The LDAP, groups and PKI jobs report spec fields on current, reconciled objects.
-The groups job checks 300 Keycloak group IDs per user and policy changes.
-The ownership job checks contention, adoption and deletion across two connections.
+through Keycloak. The PKI profile checks all eight PKI kinds in root and two child namespaces.
+The LDAP, groups and PKI profiles report spec fields on current, reconciled objects.
+The groups profile checks 300 Keycloak group IDs per user and policy changes.
+The ownership profile checks contention, adoption and deletion across two connections.
 
-The `integration lab` workflow selects affected profiles on pull requests. It runs all profiles
-nightly, including PKI and LDAP, with up to three disposable kind clusters at a time.
+The `integration lab` workflow selects affected profiles on pull requests and runs all
+profiles nightly. The **shared kind lab** job builds once, runs profiles sequentially
+and records each result and duration. A failed profile marks the job failed even
+when later profiles pass.
+
+The [applications profile](../tutorials/local-lab.md#test-applications-with-flux) checks
+Flux revision convergence and OpenBao access before running Chainsaw. Download
+`lab-shared-results` for the combined log and the Chainsaw JUnit report when available.
+
 Browser tests use the official, digest-pinned Playwright container and a localhost OIDC callback.
 They verify the provider login and OpenBao authorisation result; they do not exercise the entire
 OpenBao web UI.
@@ -272,8 +279,8 @@ Cloud plugins requiring accounts or credentials remain outside this lab's live c
 `make lab-database DATABASE_PROFILE=<provider>` runs the shared lifecycle against PostgreSQL,
 MySQL, MariaDB, Cassandra, InfluxDB or Valkey.
 [Run the database lab](labs/database-lab.md) covers the runner, each engine profile and its limits.
-Each `db-*` workflow job starts its own kind cluster. These jobs are added coverage, not a claim
-that all profiles have already passed on the current commit; inspect the individual job result.
+The lab removes each database workload namespace after its `db-*` profile.
+Check the profile result for the commit under review.
 
 | Assertion | Scope and limit |
 |-----------|-----------------|
@@ -354,7 +361,7 @@ Generate with controller-gen scoped to your group, as described in [AGENTS.md](.
 ### Run one integration-lab profile
 
 The `integration lab` workflow accepts a `profile` for manual runs. Select `db-mysql`, for
-example, to diagnose that fixture without scheduling the whole matrix. For pull requests, `hack/ci/lab-profiles.py`
+example, to diagnose that fixture without running the full suite. For pull requests, `hack/ci/lab-profiles.py`
 selects profiles from changed paths. For example, a change to `hack/lab/databases/mysql.py`
 selects `db-mysql`, while a change to `hack/lab/up.sh` selects every profile.
 

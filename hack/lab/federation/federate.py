@@ -65,6 +65,7 @@ def resources(templates, tenant):
     for item in objects:
         meta, spec = item["metadata"], item["spec"]
         meta["namespace"] = identity.NAMESPACE
+        meta.setdefault("labels", {})["obco.dev/profile"] = "ldap"
         spec["connectionRef"]["name"] = identity.CONNECTION
         if tenant == "root":
             continue

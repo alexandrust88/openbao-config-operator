@@ -10,32 +10,42 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 
-def request(path, headers=None, method="GET", body=None, *, management=False, expected=(200, 201, 204)):
+class UnexpectedStatus(RuntimeError):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def request(path, headers=None, method="GET", body=None, *, management=False):
     connection = HTTPConnection("127.0.0.1", 9000 if management else 8080, timeout=15)
     try:
         connection.request(method, path if management else "/api/" + path, body=body, headers=headers or {})
         response = connection.getresponse()
-        if response.status not in expected:
+        if response.status not in (200, 201, 204):
             resource = path.removeprefix("v1/").partition("/")[0]
-            raise RuntimeError(
-                f"{method} {resource} failed with HTTP {response.status}"
-            )
+            raise UnexpectedStatus(response.status, f"{method} {resource} failed with HTTP {response.status}")
         return response.read()
     finally:
         connection.close()
 
 
 def bootstrap():
-    for _ in range(90):
+    # /health/ready excludes startup checks. The public API binds separately after migration.
+    deadline = time.monotonic() + 180
+    while True:
+        probe = "9000/health"
         try:
-            request("/health/ready", management=True)
-            # Management starts before the API. Probe an authenticated route without mutating state.
-            request("v1/team", expected=(401,))
+            request("/health", management=True)
+            probe = "8080/api/version"
+            request("version")
             break
-        except (OSError, HTTPException, RuntimeError):
-            time.sleep(2)
-    else:
-        raise RuntimeError("Dependency-Track startup timed out")
+        except UnexpectedStatus as error:
+            reason = f"HTTP {error.status}"
+        except (OSError, HTTPException) as error:
+            reason = type(error).__name__
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Dependency-Track startup timed out at {probe} {reason}")
+        time.sleep(2)
 
     # The disposable server starts with the built-in username as its initial password.
     account = "admin"

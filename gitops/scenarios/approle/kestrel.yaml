@@ -1,0 +1,59 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: BaoNamespace
+metadata:
+  name: lab-kestrel
+spec:
+  connectionRef: {name: lab-openbao}
+  name: lab-kestrel
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: sparrow-kestrel
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-kestrel
+  path: sparrow
+  type: approle
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: sparrow-kestrel
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-kestrel
+  name: sparrow-session
+  policy: |
+    path "auth/token/lookup-self" { capabilities = ["read"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: AppRole
+metadata:
+  name: sparrow-kestrel
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-kestrel
+  mountPath: sparrow
+  name: courier
+  bindSecretID: true
+  secretIDNumUses: 2
+  secretIDTTL: 15m
+  tokenTTL: 5m
+  tokenMaxTTL: 10m
+  tokenNoDefaultPolicy: true
+  policyRefs:
+    - name: sparrow-kestrel
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: AppRoleSecretID
+metadata:
+  name: sparrow-kestrel
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-kestrel
+  roleRef: {name: sparrow-kestrel}
+  numUses: 1
+  ttl: 10m
+  writeSecretRef: {name: sparrow-kestrel-login}

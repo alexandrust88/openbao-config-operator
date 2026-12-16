@@ -114,6 +114,7 @@ def resources(scope, ca, client, *, simple_only=False):
     docs = json.loads(subprocess.check_output([os.environ.get("YQ") or ROOT / "bin/yq", "ea", "-o=json", "[.]", *files]))
     for obj in docs:
         obj["metadata"]["namespace"] = identity.NAMESPACE
+        obj["metadata"].setdefault("labels", {})["obco.dev/profile"] = "ldap"
         obj["metadata"]["name"] = scope + "-" + obj["metadata"]["name"]
         spec = obj["spec"]
         spec["connectionRef"]["name"] = identity.CONNECTION

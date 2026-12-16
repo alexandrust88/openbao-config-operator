@@ -29,16 +29,16 @@ def personal_paths(bao, tenant, token, username):
     return paths
 
 
-def exercise(bao, users):
+def exercise(bao, users, *, mount="lab-ldap"):
     certs, encrypted = {}, {}
     for tenant in identity.TENANTS:
         admin = tenant + "-admin"
-        with verify.login(bao, tenant, admin, users[admin]) as (token, _):
+        with verify.login(bao, tenant, admin, users[admin], mount=mount) as (token, _):
             private = personal_paths(bao, tenant, token, admin)
             certs[tenant] = tenant_pki.issue(bao, tenant, token)
             encrypted[tenant] = tenant_transit.exercise(bao, tenant, token, certs[tenant])
         developer = tenant + "-developer"
-        with verify.login(bao, tenant, developer, users[developer]) as (token, _):
+        with verify.login(bao, tenant, developer, users[developer], mount=mount) as (token, _):
             personal_paths(bao, tenant, token, developer)
             for path in private:
                 status, _ = bao.request(tenant, "GET", path, token=token)
@@ -51,7 +51,7 @@ def exercise(bao, users):
     tenant_pki.verify_isolation(certs)
     for tenant in identity.TENANTS:
         admin = tenant + "-admin"
-        with verify.login(bao, tenant, admin, users[admin]) as (token, _):
+        with verify.login(bao, tenant, admin, users[admin], mount=mount) as (token, _):
             for source, value in encrypted.items():
                 if tenant != source:
                     tenant_transit.verify_isolation(bao, tenant, token, value)

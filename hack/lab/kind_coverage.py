@@ -75,7 +75,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("profile", choices=SCOPES)
     args = parser.parse_args()
-    table, errors = report(args.profile, lambda r: json.loads(kubectl("get", r, "-n", namespace, "-o", "json"))["items"])
+    selector = ["-l", "obco.dev/profile=" + args.profile] if args.profile in ("groups", "ldap") else []
+    table, errors = report(args.profile, lambda r: json.loads(kubectl("get", r, "-n", namespace, *selector, "-o", "json"))["items"])
     print(table)
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
