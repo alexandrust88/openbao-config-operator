@@ -11,7 +11,7 @@ func gitopsFixtures(t *testing.T) []source {
 	if len(sources) == 0 {
 		t.Fatal("public GitOps configuration must not be empty")
 	}
-	for _, scenario := range []string{"approle", "cert-auth", "credentials", "mfa", "radius", "provider"} {
+	for _, scenario := range []string{"approle", "cert-auth", "credentials", "mfa", "radius-mounts", "radius", "provider"} {
 		sources = append(sources, fileSources(t, root, "gitops/scenarios/"+scenario, "kustomization.yaml")...)
 	}
 	return sources

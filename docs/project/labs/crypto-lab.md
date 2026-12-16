@@ -16,7 +16,7 @@ Docker, Kubernetes or provider accounts on your workstation. No repository secre
 | `bouncyhsm` | Network PKCS#11 simulator with persistent storage and three OpenBao raft nodes | Relevant pull requests, weekly schedule and manual runs |
 | `softhsm` | Direct PKCS#11 library and persistent token storage on one OpenBao node | Relevant pull requests, weekly schedule and manual runs |
 | `pki` | cert-manager, trust-manager, lego, OpenSSL and step CLI interoperability | Integration lab for affected PRs and nightly runs, crypto lab weekly and manually |
-| `nethsm` | Nitrokey's test container and its PKCS#11 module | Weekly schedule and manual runs |
+| `nethsm` | Nitrokey's test container and its PKCS#11 module | NetHSM harness pull requests, weekly schedule and manual runs |
 | `all` | All four profiles, each on a separate runner | Manual runs |
 
 SoftHSM uses a local token store. Its profile does not claim shared-HSM availability or raft
@@ -66,11 +66,11 @@ certificate for HTTPS and a pinned certificate fingerprint for the PKCS#11 clien
 ## Run the workflow
 
 On pull requests, [the workflow](../../../.github/workflows/crypto-lab.yml)
-selects `bouncyhsm` and `softhsm` for changes to its own file, either HSM
+selects `bouncyhsm` and `softhsm` for changes to its own file, the shared HSM
 harness, `hack/lab/gitops/diagnostics.py`, or the external key tests in
 `test/e2e` and `test/integration`. It also watches the type and controller files
-for `PKIKey`, `PKIIssuer` and `TransitKey`. A NetHSM harness change triggers
-the two PKCS#11 jobs. Dispatch `nethsm` to test that simulator before merging.
+for `PKIKey`, `PKIIssuer` and `TransitKey`. Changes confined to `hack/lab/nethsm/` run only
+`nethsm`. Changes to that directory alongside other files run all three HSM profiles.
 For a chart-only change, dispatch a manual run. Changes to PKI code and
 fixtures also select `pki` in the [integration lab](../../tutorials/local-lab.md#choose-a-scenario).
 

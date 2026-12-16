@@ -20,9 +20,26 @@ class SuiteTests(unittest.TestCase):
         self.assertCountEqual(profiles, selector["DEFAULT"])
         self.assertEqual(len(profiles), len(set(profiles)))
         self.assertLess(profiles.index("ldap"), profiles.index("freeipa"))
+        self.assertLess(profiles.index("freeipa"), min(i for i, p in enumerate(profiles) if p.startswith("db-")))
         for raw in ('[]', '["db-bad"]', '["../../tmp"]', '"ldap"'):
             with self.assertRaises(ValueError):
                 suite.selected(raw)
+
+    def test_ci_reuses_local_targets_without_installing_browser_twice(self):
+        targets = set()
+        for profile in suite.ORDER:
+            command = suite.profile_command(profile)
+            if profile == 'applications':
+                self.assertEqual(command[-1], 'hack/lab/scenarios/run.py')
+            elif profile.startswith('db-'):
+                self.assertEqual(command, ['make', 'lab-database', 'DATABASE_PROFILE=' + profile[3:]])
+            else:
+                self.assertEqual(command, ['make', 'LAB_BROWSER_READY=true', 'lab-' + profile])
+                targets.add(command[-1])
+        plan = subprocess.check_output(['make', '-n', 'LAB_BROWSER_READY=true', *sorted(targets)], text=True)
+        self.assertNotIn('npm ci', plan)
+        local = subprocess.check_output(['make', '-n', 'lab-identity', 'lab-groups'], text=True)
+        self.assertEqual(local.count('npm ci'), 1)
 
     def test_no_existing_cluster_is_modified(self):
         with patch.dict(os.environ, GITHUB_ACTIONS="true", LAB_CONTEXT=suite.CONTEXT), \
@@ -38,12 +55,12 @@ class SuiteTests(unittest.TestCase):
 
         def execute(command, **kwargs):
             commands.append(command)
-            if command[-1] == "ldap":
+            if command[-1] == "lab-ldap":
                 self.assertEqual(os.environ.get("LAB_PLUGINS_INSTALLED"), "true")
                 self.assertNotEqual(os.environ.get("LAB_LDAP_INSTALLED"), "true")
-            if command[-1] == "freeipa":
+            if command[-1] == "lab-freeipa":
                 self.assertEqual(os.environ.get("LAB_LDAP_INSTALLED"), "true")
-            if command[-1] == "identity":
+            if command[-1] == "lab-identity":
                 raise subprocess.CalledProcessError(1, command)
 
         with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, GITHUB_ACTIONS="true",
@@ -54,9 +71,10 @@ class SuiteTests(unittest.TestCase):
                 suite.run(["applications", "identity", "groups", "ldap", "freeipa"])
             self.assertEqual(commands.count(["hack/lab/up.sh", "raft"]), 1)
             self.assertEqual(commands.count(["hack/lab/plugins/build-image.sh"]), 1)
-            self.assertEqual([cmd[-1] for cmd in commands if cmd[0] == "bash"],
-                             ["applications", "identity", "groups", "ldap", "freeipa"])
+            self.assertEqual([cmd[-1] for cmd in commands if cmd[0] == "make"],
+                             ["lab-identity", "lab-groups", "lab-ldap", "lab-freeipa"])
             self.assertEqual(sum("deployment/keycloak" in cmd for cmd in commands), 2)
+            self.assertEqual(commands[-1], ["hack/lab/freeipa/down.sh"])
             self.assertNotIn("::group::", output.getvalue())
             self.assertIn("::error::identity failed during scenario (exit 1)", output.getvalue())
             result = Path(work, "summary").read_text()

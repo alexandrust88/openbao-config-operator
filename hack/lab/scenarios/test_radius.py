@@ -16,8 +16,13 @@ import radius_server as server
 class RadiusTests(unittest.TestCase):
     def test_scoped_bindings(self):
         root = radius.lab.ROOT
-        rendered = subprocess.check_output([root / "bin/kustomize", "build", root / "gitops/scenarios/radius"])
-        resources = json.loads(subprocess.check_output([root / "bin/yq", "ea", "-o=json", "[.]", "-"], input=rendered))
+        resources = []
+        for layer, kinds in (("radius-mounts", {"BaoNamespace", "AuthMount", "ACLPolicy"}),
+                             ("radius", {"RADIUSAuthConfig", "RADIUSAuthUser"})):
+            rendered = subprocess.check_output([root / "bin/kustomize", "build", root / "gitops/scenarios" / layer])
+            items = json.loads(subprocess.check_output([root / "bin/yq", "ea", "-o=json", "[.]", "-"], input=rendered))
+            self.assertEqual({obj["kind"] for obj in items}, kinds)
+            resources.extend(items)
         self.assertEqual(len(resources), 11)
         for scope in radius.SCOPES:
             namespace = None if scope == "root" else "lab-" + scope

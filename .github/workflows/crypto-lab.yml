@@ -37,7 +37,40 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  select:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      profiles: ${{ steps.select.outputs.profiles }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: select
+        env:
+          REQUESTED: ${{ inputs.profile }}
+        run: |
+          profiles='["bouncyhsm","softhsm","pki","nethsm"]'
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # The integration lab already covers PKI. NetHSM has its own simulator.
+            profiles='["bouncyhsm","softhsm"]'
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD -- hack/lab/nethsm)
+            if [[ -n "$changed" ]]; then
+              other=$(git diff --no-renames --name-only HEAD^1 HEAD -- . ':!hack/lab/nethsm')
+              profiles='["nethsm"]'
+              if [[ -n "$other" ]]; then profiles='["bouncyhsm","softhsm","nethsm"]'; fi
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$REQUESTED" != all ]]; then
+            jq -e --arg p "$REQUESTED" 'index($p) != null' <<< "$profiles" > /dev/null
+            profiles=$(jq -cn --arg p "$REQUESTED" '[$p]')
+          fi
+          echo "profiles=$profiles" >> "$GITHUB_OUTPUT"
+
   crypto:
+    needs: select
     name: crypto / ${{ matrix.profile }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -47,8 +80,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        # The integration lab covers PKI on pull requests.
-        profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.profile != 'all' && format('["{0}"]', inputs.profile) || github.event_name == 'pull_request' && '["bouncyhsm", "softhsm"]' || '["bouncyhsm", "softhsm", "pki", "nethsm"]') }}
+        profile: ${{ fromJSON(needs.select.outputs.profiles) }}
     env:
       LAB_CONTEXT: kind-openbao-config-operator-lab
       PROFILE: ${{ matrix.profile }}

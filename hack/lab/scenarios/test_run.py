@@ -1,5 +1,5 @@
 """Check the shared Flux boundary without a cluster."""
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -54,6 +54,47 @@ class FluxTests(TestCase):
                 run.verify(Mock(revision='a' * 40), app)
         self.assertEqual(wait.call_args.args[0], run.rendered(app))
 
+    def test_failures_preserve_other_probes_and_all_cleanups(self):
+        apps = [app for app in run.common.load_yaml(run.CONFIG / 'flux.yaml')['items']
+                if app['metadata']['name'] in ('lab-cert-auth', 'lab-radius-mounts', 'lab-radius')]
+        events = []
+        h = Mock(context='kind-openbao-config-operator-lab', revision='a' * 40)
+        output = StringIO()
+        with patch.dict(run.os.environ, KUBECONFIG='fixture'), patch.object(run.common, 'Harness', return_value=h), \
+                patch.object(run.common, 'load_yaml', side_effect=[{}, {'items': apps}]), \
+                patch.object(run, 'flux'), patch.object(run, 'cert_auth') as cert, patch.object(run, 'radius') as radius, \
+                patch.object(run, 'verify') as verify, patch.object(run.subprocess, 'run') as chainsaw, redirect_stderr(output):
+            h.apply.side_effect = lambda app: events.append('apply ' + app['metadata']['name']) if app in apps else None
+            verify.side_effect = lambda _, app: events.append('verify ' + app['metadata']['name'])
+            radius.prepare.side_effect = lambda: events.append('prepare')
+            radius.test.side_effect = lambda: events.append('probe')
+            cert.prepare.side_effect = RuntimeError('private setup data')
+            radius.cleanup.side_effect = RuntimeError('private cleanup data')
+            chainsaw.side_effect = run.subprocess.CalledProcessError(1, 'chainsaw')
+            with redirect_stdout(output), self.assertRaisesRegex(SystemExit, 'lab-cert-auth, chainsaw, lab-radius'):
+                run.main()
+        cert.test.assert_not_called()
+        self.assertEqual(events, ['prepare', 'apply lab-radius-mounts', 'apply lab-radius',
+                                  'verify lab-radius-mounts', 'verify lab-radius', 'probe'])
+        radius.cleanup.assert_called_once()
+        cert.cleanup.assert_called_once()
+        self.assertIn('lab-radius-mounts cleanup failed', output.getvalue())
+        self.assertNotIn('private', output.getvalue())
+
+    def test_failed_radius_setup_blocks_dependent_apply(self):
+        apps = [app for app in run.common.load_yaml(run.CONFIG / 'flux.yaml')['items']
+                if app['metadata']['name'].startswith('lab-radius')]
+        h = Mock(context='kind-openbao-config-operator-lab')
+        with patch.dict(run.os.environ, KUBECONFIG='fixture'), patch.object(run.common, 'Harness', return_value=h), \
+                patch.object(run.common, 'load_yaml', side_effect=[{}, {'items': apps}]), \
+                patch.object(run, 'flux'), patch.object(run, 'radius') as radius, \
+                patch.object(run.subprocess, 'run'), redirect_stderr(StringIO()):
+            radius.prepare.side_effect = RuntimeError()
+            with self.assertRaisesRegex(SystemExit, 'lab-radius-mounts, lab-radius'):
+                run.main()
+        self.assertFalse(any(call.args[0] in apps for call in h.apply.call_args_list))
+        radius.cleanup.assert_called_once()
+
     def test_scoped_permissions_and_distinct_objects(self):
         apps = run.common.load_yaml(run.CONFIG / 'flux.yaml')['items']
         account, role, binding = run.common.load_yaml(run.CONFIG / 'rbac.yaml')['items']
@@ -75,14 +116,9 @@ class FluxTests(TestCase):
             self.assertEqual(spec['serviceAccountName'], account['metadata']['name'])
             self.assertEqual(spec['sourceRef']['name'], run.flux.SOURCE)
             self.assertTrue(spec['prune'])
+            self.assertTrue(spec['wait'])
             if app['metadata']['name'] == 'lab-radius':
-                self.assertFalse(spec.get('wait'))
-                self.assertCountEqual(spec['healthChecks'], [
-                    dict(apiVersion=o['apiVersion'], kind=o['kind'], name=o['metadata']['name'],
-                         namespace=o['metadata']['namespace'])
-                    for o in run.rendered(app) if o['kind'] == 'AuthMount'])
-            else:
-                self.assertTrue(spec['wait'])
+                self.assertEqual(spec['dependsOn'], [{'name': 'lab-radius-mounts'}])
             self.assertEqual(spec['targetNamespace'], 'obco-lab')
             for obj in run.rendered(app):
                 group = obj['apiVersion'].split('/')[0]

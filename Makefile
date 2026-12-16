@@ -4,16 +4,10 @@ IMG ?= controller:latest
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --verify -q HEAD 2>/dev/null || echo unknown)
 LDFLAGS ?= -s -w -buildid= -X main.version=$(VERSION) -X main.commit=$(COMMIT)
+MANAGER_OUTPUT ?= bin/manager
 MANAGER_BUILD = CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -ldflags "$(LDFLAGS)"
 
 CHART_DIR ?= charts/openbao-config-operator
-
-# Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
-ifeq (,$(shell go env GOBIN))
-GOBIN=$(shell go env GOPATH)/bin
-else
-GOBIN=$(shell go env GOBIN)
-endif
 
 # CONTAINER_TOOL defines the container tool to be used for building images.
 # Be aware that the target commands are only tested with Docker which is
@@ -237,11 +231,11 @@ helm-lifecycle: helm yq ## Package, install, upgrade from the last release, roll
 
 .PHONY: build
 build: manifests generate fmt vet ## Build manager binary.
-	$(MANAGER_BUILD) -o bin/manager ./cmd
+	$(MANAGER_BUILD) -o "$(MANAGER_OUTPUT)" ./cmd
 
 .PHONY: build-manager
 build-manager: ## Compile the manager without regenerating or formatting source files.
-	$(MANAGER_BUILD) -o bin/manager ./cmd
+	$(MANAGER_BUILD) -o "$(MANAGER_OUTPUT)" ./cmd
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
@@ -267,7 +261,7 @@ docker-push: ## Push docker image with the manager.
 PLATFORMS ?= linux/amd64,linux/arm64
 .PHONY: docker-buildx
 docker-buildx: ## Build and push docker image for the manager for cross-platform support
-	$(CONTAINER_TOOL) buildx create --name openbao-config-operator-builder
+	$(CONTAINER_TOOL) buildx create --name openbao-config-operator-builder --driver docker-container --driver-opt "image=$(BUILDKIT_IMAGE)"
 	trap '$(CONTAINER_TOOL) buildx rm openbao-config-operator-builder' EXIT; \
 	$(CONTAINER_TOOL) buildx build --builder openbao-config-operator-builder --push --platform=$(PLATFORMS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --tag ${IMG} .
 
@@ -617,34 +611,32 @@ define gomodver
 $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' $(1) 2>/dev/null)
 endef
 
-.PHONY: lab-up lab-identity lab-authentik lab-zitadel lab-transit lab-database lab-eso lab-pki lab-ldap lab-ldap-test lab-freeipa lab-audit lab-groups lab-groups-test lab-ownership lab-rabbitmq lab-argocd lab-flux
+.PHONY: lab-up lab-browser lab-identity lab-authentik lab-zitadel lab-transit lab-database lab-eso lab-pki lab-ldap lab-freeipa lab-audit lab-groups lab-ownership lab-rabbitmq lab-argocd lab-flux
 lab-up: ## Create the disposable kind lab with TLS raft OpenBao and the operator.
 	hack/lab/up.sh $(or $(LAB_PROFILE),raft)
 
-lab-identity: ## Exercise Keycloak OIDC, JWT and group access in the local lab.
+lab-browser:
+ifneq ($(LAB_BROWSER_READY),true)
 	npm ci --ignore-scripts --prefix hack/lab/browser
+endif
+
+lab-identity: lab-browser ## Exercise Keycloak OIDC, JWT and group access in the local lab.
 	hack/lab/identity-up.sh
 	hack/lab/identity-test.sh
 	hack/lab/identity-browser.sh
 	hack/lab/keycloak-test.sh
 
-lab-authentik: ## Exercise Authentik OIDC, JWT and tenant access in the local lab.
-	npm ci --ignore-scripts --prefix hack/lab/browser
+lab-authentik: lab-browser ## Exercise Authentik OIDC, JWT and tenant access in the local lab.
 	hack/lab/provider-test.sh authentik
 
-lab-zitadel: ## Exercise ZITADEL OIDC, JWT and tenant access in the local lab.
-	npm ci --ignore-scripts --prefix hack/lab/browser
+lab-zitadel: lab-browser ## Exercise ZITADEL OIDC, JWT and tenant access in the local lab.
 	hack/lab/provider-test.sh zitadel
 
 lab-eso: yq ## Exercise tenant secret delivery and rotation through ESO.
 	hack/lab/eso-up.sh
 	hack/lab/eso-test.sh
 
-lab-ldap: yq ## Exercise LDAP login, credentials and Keycloak federation in the kind lab.
-	npm ci --ignore-scripts --prefix hack/lab/browser
-	$(MAKE) lab-ldap-test
-
-lab-ldap-test: yq
+lab-ldap: lab-browser yq ## Exercise LDAP login, credentials and Keycloak federation in the kind lab.
 	hack/lab/plugins/up.sh
 	hack/lab/plugins/test.sh
 	source hack/lab/common.sh && python3 -B hack/lab/combined/exercise.py
@@ -659,11 +651,7 @@ ifeq ($(filter true,$(LAB_PLUGINS_INSTALLED) $(LAB_LDAP_INSTALLED)),)
 endif
 	source hack/lab/common.sh && python3 -B hack/lab/freeipa/freeipa_operator.py
 
-lab-groups: yq ## Exercise large Keycloak group claims and nested identity policies.
-	npm ci --ignore-scripts --prefix hack/lab/browser
-	$(MAKE) lab-groups-test
-
-lab-groups-test: yq
+lab-groups: lab-browser yq ## Exercise large Keycloak group claims and nested identity policies.
 	source hack/lab/common.sh && python3 -B hack/lab/groups/exercise.py
 	source hack/lab/common.sh && python3 -B hack/lab/kind_coverage.py groups
 

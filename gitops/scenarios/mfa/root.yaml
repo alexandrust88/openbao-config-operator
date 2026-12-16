@@ -53,6 +53,7 @@ metadata:
 spec:
   connectionRef: {name: lab-openbao}
   deletionPolicy: Orphan
+  creationPolicy: CreateOrAdopt
   aliasName: navigator
   mountRef: {name: oriole-root}
   entityRef: {name: oriole-root}

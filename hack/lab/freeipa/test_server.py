@@ -14,6 +14,8 @@ class ServerTests(unittest.TestCase):
         gateway = "172.20.0.1"
         command = server.launch("fixture", gateway)
         self.assertIn("--read-only", command)
+        self.assertIn("--pull=never", command)
+        self.assertIn(server.IMAGE, command)
         self.assertEqual(command[command.index("--volume") + 1], "/data")
         self.assertIn("--network=podman", command)
         self.assertNotIn("--sysctl", command)
@@ -30,6 +32,29 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(slices["ports"][0]["port"], service["spec"]["ports"][0]["targetPort"])
         self.assertEqual(service["spec"]["ports"][0]["port"], 636)
         self.assertEqual(server.HOST, "ipa.demo.svc")
+
+    def test_pull_precedes_namespace_and_credentials(self):
+        with patch.object(server.sys, "argv", ["server.py", "up"]), patch.object(os, "getuid", return_value=1000), \
+                patch.object(server, "bridge", return_value="172.20.0.1"), patch.object(server.lab, "kube") as kube, \
+                patch.object(server, "run", side_effect=["true", RuntimeError("pull failed")]) as run, \
+                patch.object(server, "provision") as provision:
+            with self.assertRaisesRegex(RuntimeError, "pull failed"):
+                server.main()
+        run.assert_called_with("podman", "pull", "--retry=3", server.IMAGE, timeout=300)
+        kube.assert_called_once_with("get", "namespace", server.lab.NAMESPACE)
+        provision.assert_not_called()
+
+    def test_failed_commands_report_only_safe_categories(self):
+        for diagnostic, category in (("no space left on device", "storage"), ("Too Many Requests", "rate limit"),
+                                     ("address already in use", "port conflict"), ("permission denied", "permissions"),
+                                     ("i/o timeout", "network"), ("unknown reason", "unclassified")):
+            result = subprocess.CompletedProcess([], 125, "private output", "private detail: " + diagnostic)
+            with patch.object(subprocess, "run", return_value=result), self.assertRaises(RuntimeError) as caught:
+                server.run("podman", "run", "private argument", data="private input")
+            self.assertEqual(str(caught.exception), f"podman run failed (exit 125, {category})")
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("private", 300)), \
+                self.assertRaisesRegex(RuntimeError, "^podman pull timed out$"):
+            server.run("podman", "pull", server.IMAGE, timeout=300)
 
     def test_readiness_waits_for_systemd_then_checks_bridge_tls(self):
         starting = subprocess.CompletedProcess([], 1, "starting")

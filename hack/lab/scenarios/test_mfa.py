@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mfa
@@ -32,9 +32,22 @@ class MFATests(unittest.TestCase):
             specs = {o["kind"]: o["spec"] for o in items if o["metadata"]["name"] == name}
             self.assertEqual(specs["MFALoginEnforcement"]["authMounts"], [{"mountRef": {"name": name}}])
             self.assertEqual(specs["MFALoginEnforcement"]["mfaMethods"], [{"methodRef": {"name": name}}])
+            self.assertEqual(specs["IdentityEntityAlias"]["creationPolicy"], "CreateOrAdopt")
+            self.assertEqual(specs["IdentityEntityAlias"]["mountRef"], {"name": name})
             self.assertEqual(specs["IdentityEntityAlias"]["entityRef"], {"name": name})
             self.assertEqual(specs["IdentityEntityAlias"]["aliasName"], specs["UserpassUser"]["name"])
             self.assertEqual(specs["MFAMethod"]["totp"]["algorithm"], "SHA256")
+
+    def test_wrong_entity_revokes_the_session(self):
+        bao = Mock()
+        bao.request.return_value = (204, {})
+        auth = dict(client_token="session", entity_id="other", policies=["oriole-session"])
+        with patch.object(mfa.lab, "read_secret"), patch.object(mfa, "challenge"), \
+                patch.object(mfa, "authenticator", return_value="12345678"), \
+                patch.object(mfa, "validate", side_effect=[None, auth]), \
+                self.assertRaisesRegex(RuntimeError, "unexpected identity"):
+            mfa.verify_login(bao, "root", "method", "expected", "url")
+        bao.request.assert_called_once_with("root", "POST", "auth/token/revoke-self", {}, "session")
 
     def test_password_alone_and_wrong_method_fail(self):
         bao = Mock()

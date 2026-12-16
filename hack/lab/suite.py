@@ -7,8 +7,8 @@ import sys
 import time
 
 ORDER = ('applications', 'ownership', 'audit', 'transit', 'rabbitmq', 'eso', 'identity', 'authentik',
-         'zitadel', 'pki', 'db-postgresql', 'db-mysql', 'db-mariadb', 'db-cassandra', 'db-influxdb',
-         'db-valkey', 'groups', 'ldap', 'freeipa')
+         'zitadel', 'pki', 'groups', 'ldap', 'freeipa', 'db-postgresql', 'db-mysql', 'db-mariadb',
+         'db-cassandra', 'db-influxdb', 'db-valkey')
 CONTEXT = 'kind-openbao-config-operator-lab'
 BROWSER = {'identity', 'authentik', 'zitadel', 'ldap', 'groups'}
 
@@ -41,8 +41,20 @@ def validate(profiles):
         subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover', *args], check=True)
 
 
+def profile_command(profile):
+    if profile == 'applications':
+        return [sys.executable, '-Bu', 'hack/lab/scenarios/run.py']
+    if profile.startswith('db-'):
+        return ['make', 'lab-database', 'DATABASE_PROFILE=' + profile[3:]]
+    # The browser-deps action has already installed the locked dependencies.
+    return ['make', 'LAB_BROWSER_READY=true', 'lab-' + profile]
+
+
 def retire(profile):
     # Only workloads on the fresh CI cluster are removed. Keep OpenBao and its CRs for diagnostics.
+    if profile == 'freeipa':
+        subprocess.run(['hack/lab/freeipa/down.sh'], check=True)
+        return
     if profile in ('identity', 'groups'):
         targets = ['-n', 'obco-lab-identity', 'deployment/keycloak', 'service/keycloak']
     elif profile.startswith('db-') or profile in ('authentik', 'zitadel'):
@@ -75,7 +87,7 @@ def run(profiles):
                 subprocess.run([sys.executable, '-B', 'hack/lab/plugins/rollout.py'], check=True)
                 os.environ['LAB_PLUGINS_INSTALLED'] = 'true'
             phase = 'scenario'
-            subprocess.run(['bash', 'hack/lab/profile.sh', profile], check=True)
+            subprocess.run(profile_command(profile), check=True)
             if profile == 'ldap':
                 os.environ['LAB_LDAP_INSTALLED'] = 'true'
         except subprocess.CalledProcessError as error:

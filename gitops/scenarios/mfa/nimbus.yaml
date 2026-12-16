@@ -67,6 +67,7 @@ spec:
   connectionRef: {name: lab-openbao}
   openbaoNamespace: lab-nimbus
   deletionPolicy: Orphan
+  creationPolicy: CreateOrAdopt
   aliasName: navigator
   mountRef: {name: oriole-nimbus}
   entityRef: {name: oriole-nimbus}

@@ -64,8 +64,8 @@ type Resolver struct {
 	Reader Reader
 	// Namespace is the Kubernetes namespace of the referring object.
 	Namespace string
-	// OpenBao returns the client scoped to the referring object's OpenBao namespace. It is called only for
-	// Name references.
+	// OpenBao returns the client scoped to the referring object's OpenBao namespace. It resolves names and
+	// validates the server and namespace of Kubernetes referents.
 	OpenBao func(ctx context.Context) (openbao.Client, error)
 }
 

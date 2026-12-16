@@ -41,7 +41,12 @@ and resource conditions, it calls OpenBao as each application or user.
 | `credentials` | Root and `lab-talon` | Authenticate a Kubernetes ServiceAccount, sign an allowed SSH principal, reject a forbidden one and prevent TOTP reuse. |
 | `mfa` | Root and `lab-nimbus` | Require a second factor after password login. Reject incorrect and reused codes. |
 | `provider` | `lab-orion` | Exchange an OIDC code with PKCE, verify the ID token and UserInfo claims, and reject the observer and code replay. |
-| `radius` | Root and `lab-vega` | Compare mapped and fallback policies and reject an incorrect password at the RADIUS server. |
+| `radius` | Root and `lab-vega` | Wait for both authentication mounts before applying RADIUS users and configuration. Verify mapped and fallback policies and reject incorrect passwords. |
+
+Only the two disposable MFA aliases use `CreateOrAdopt` in this scenario. A retry can
+reuse the alias on its dedicated userpass mount. Login must still return the referenced
+entity and exactly the session policy. Keep the default `Create` for aliases you do
+not intend to take over.
 
 Chainsaw then changes an AppRole outside Git and waits for Flux to restore it.
 It also checks that Kubernetes auth reports a missing CA Secret, rejects conflicting

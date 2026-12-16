@@ -76,6 +76,23 @@ items:
   - apiVersion: kustomize.toolkit.fluxcd.io/v1
     kind: Kustomization
     metadata:
+      name: lab-radius-mounts
+      namespace: flux-system
+    spec:
+      serviceAccountName: scenario-reconciler
+      sourceRef:
+        kind: GitRepository
+        name: openbao-config-operator
+      path: ./gitops/scenarios/radius-mounts
+      targetNamespace: obco-lab
+      interval: 1m
+      retryInterval: 10s
+      timeout: 4m
+      wait: true
+      prune: true
+  - apiVersion: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    metadata:
       name: lab-radius
       namespace: flux-system
     spec:
@@ -88,17 +105,10 @@ items:
       interval: 1m
       retryInterval: 10s
       timeout: 4m
-      # Flux checks the plugin mounts. The lab checks both conditions on every CR before login.
-      healthChecks:
-        - apiVersion: sys.obco.dev/v1alpha1
-          kind: AuthMount
-          name: radar-root
-          namespace: obco-lab
-        - apiVersion: sys.obco.dev/v1alpha1
-          kind: AuthMount
-          name: radar-vega
-          namespace: obco-lab
+      wait: true
       prune: true
+      dependsOn:
+        - name: lab-radius-mounts
   - apiVersion: kustomize.toolkit.fluxcd.io/v1
     kind: Kustomization
     metadata:

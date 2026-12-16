@@ -23,9 +23,25 @@ PORT = 1636
 
 def run(*args, data=None, timeout=60):
     # Podman and IPA diagnostics can include installation options and generated passwords.
-    result = subprocess.run(args, input=data, text=True, capture_output=True, timeout=timeout)
+    operation = f"{args[0]} {args[1]}"
+    try:
+        result = subprocess.run(args, input=data, text=True, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{operation} timed out") from None
     if result.returncode:
-        raise RuntimeError(f"{args[0]} {args[1]} failed (exit {result.returncode})")
+        categories = {
+            "storage": r"no space left|disk quota exceeded",
+            "rate limit": r"too many requests|toomanyrequests|status code 429",
+            "port conflict": r"address already in use|port is already allocated",
+            "permissions": r"permission denied|operation not permitted",
+            "network": r"timeout|timed out|connection (reset|refused)|no such host|network is unreachable",
+            "image": r"manifest unknown|image not known|digest mismatch|invalid reference",
+            "registry": r"unauthorized|authentication required|status code 5[0-9]{2}",
+            "cgroup": r"cgroup",
+        }
+        category = next((name for name, pattern in categories.items()
+                         if re.search(pattern, result.stderr or "", re.IGNORECASE)), "unclassified")
+        raise RuntimeError(f"{operation} failed (exit {result.returncode}, {category})")
     return result.stdout.strip()
 
 
@@ -40,7 +56,7 @@ def bridge(cluster):
 
 
 def launch(name, gateway):
-    return ["podman", "run", "--detach", "--name", name, "--read-only", "--systemd=always",
+    return ["podman", "run", "--pull=never", "--detach", "--name", name, "--read-only", "--systemd=always",
             "--hostname", HOST, "--network=podman", "--publish", f"{gateway}:{PORT}:636",
             "--volume", "/data", "--log-driver=none",
             "--secret", f"{name},target=/data/ipa-server-install-options,mode=0400",
@@ -136,6 +152,7 @@ def main():
         raise RuntimeError("FreeIPA lab requires rootless Podman")
     gateway = bridge(cluster)
     lab.kube("get", "namespace", lab.NAMESPACE)
+    run("podman", "pull", "--retry=3", IMAGE, timeout=300)
     lab.kube("create", "namespace", "demo")
     name = "obco-ipa-" + secrets.token_hex(12)
     state.parent.mkdir(parents=True, exist_ok=True)

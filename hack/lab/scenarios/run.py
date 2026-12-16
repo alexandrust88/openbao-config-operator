@@ -71,6 +71,15 @@ def verify(h, app):
         raise
 
 
+def blocked(app, failed):
+    if not any(dep['name'] in failed for dep in app['spec'].get('dependsOn', [])):
+        return False
+    name = app['metadata']['name']
+    print(f'{name} blocked by failed dependency', file=sys.stderr)
+    failed.append(name)
+    return True
+
+
 def main():
     h = common.Harness()
     if h.context != 'kind-openbao-config-operator-lab' or not os.environ.get('KUBECONFIG'):
@@ -79,40 +88,56 @@ def main():
     h.apply(common.load_yaml(CONFIG / 'rbac.yaml'))
     h.apply(flux.bootstrap(h)[1])
     apps = common.load_yaml(CONFIG / 'flux.yaml')['items']
-    probes = {'approle': approle, 'cert-auth': cert_auth, 'credentials': credentials, 'mfa': mfa, 'radius': radius,
-              'provider': provider}
-    modules = [probes[Path(app['spec']['path']).name] for app in apps]
-    failed = []
+    probes = {'approle': approle, 'cert-auth': cert_auth, 'credentials': credentials, 'mfa': mfa,
+              'radius-mounts': radius, 'radius': radius, 'provider': provider}
+    prepared, pending, failed = {}, [], []
     try:
-        for app, module in zip(apps, modules, strict=True):
+        for app in apps:
             name = app['metadata']['name']
+            layer = Path(app['spec']['path']).name
+            if blocked(app, failed):
+                continue
+            module = probes[layer]
             try:
-                module.prepare()
+                # The two RADIUS layers must share one plugin registration and directory.
+                if module not in prepared:
+                    prepared[module] = name
+                    module.prepare()
                 h.apply(app)
+                pending.append((app, None if layer == 'radius-mounts' else module.test))
             except Exception as error:
                 print(f'{name} setup failed ({type(error).__name__})', file=sys.stderr)
                 failed.append(name)
-        for app, module in zip(apps, modules, strict=True):
+        for app, probe in pending:
             name = app['metadata']['name']
-            if name in failed:
+            if blocked(app, failed):
                 continue
             phase = 'reconciliation'
             try:
                 verify(h, app)
-                phase = 'probe'
-                module.test()
+                if probe:
+                    phase = 'probe'
+                    probe()
                 print(name + ' passed at ' + h.revision)
             except Exception as error:
                 # Third-party errors may include response payloads.
                 print(f'{name} {phase} failed ({type(error).__name__})', file=sys.stderr)
                 failed.append(name)
-        subprocess.run(['chainsaw', 'test', '--config', str(TESTS / '.chainsaw.yaml'),
-                        '--kube-context', h.context, '--report-path', os.environ.get('RUNNER_TEMP', str(ROOT / '.tmp')),
-                        str(TESTS)], check=True)
+        try:
+            subprocess.run(['chainsaw', 'test', '--config', str(TESTS / '.chainsaw.yaml'),
+                            '--kube-context', h.context, '--report-path', os.environ.get('RUNNER_TEMP', str(ROOT / '.tmp')),
+                            str(TESTS)], check=True)
+        except subprocess.CalledProcessError:
+            failed.append('chainsaw')
     finally:
-        for module in reversed(modules):
+        for module, name in reversed(prepared.items()):
             if hasattr(module, 'cleanup'):
-                module.cleanup()
+                try:
+                    module.cleanup()
+                except Exception as error:
+                    print(f'{name} cleanup failed ({type(error).__name__})', file=sys.stderr)
+                    if name not in failed:
+                        failed.append(name)
     if failed:
         raise SystemExit('Failed application checks: ' + ', '.join(failed))
 
