@@ -349,9 +349,9 @@ KUSTOMIZE_VERSION ?= v5.8.3
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/kustomize version=kustomize/v5.8.3
 KUSTOMIZE_SHA256_linux_amd64 ?= cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
 # renovate: datasource=go depName=sigs.k8s.io/controller-tools
-CONTROLLER_TOOLS_VERSION ?= v0.20.1
-# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-tools version=v0.20.1
-CONTROLLER_TOOLS_SHA256_linux_amd64 ?= 55ba0a1f7205cb529b03c09af0ee1d37e0ff30544b13569c0bf7873976af6ef3
+CONTROLLER_TOOLS_VERSION ?= v0.23.0
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-tools version=v0.23.0
+CONTROLLER_TOOLS_SHA256_linux_amd64 ?= 849fc06f331c18ea4dcffd3f9c7e0d8d4a51013b57bbe60bc726fc125f9784a3
 # renovate: datasource=github-releases depName=kubernetes-sigs/controller-runtime
 ENVTEST_TOOL_VERSION ?= v0.25.3
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-runtime version=v0.25.3
