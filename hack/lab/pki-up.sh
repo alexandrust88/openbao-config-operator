@@ -28,9 +28,9 @@ done
   --set startupapicheck.image.digest="${CERT_MANAGER_STARTUPAPICHECK_IMAGE##*@}" --wait --timeout 5m
 python3 "$repo_root/hack/lab/pki.py" up
 # renovate: datasource=helm depName=trust-manager registryUrl=https://charts.jetstack.io
-TRUST_MANAGER_CHART_VERSION=v0.20.2
+TRUST_MANAGER_CHART_VERSION=v0.26.0
 # renovate: datasource=docker depName=quay.io/jetstack/trust-manager
-TRUST_MANAGER_IMAGE=quay.io/jetstack/trust-manager:v0.20.2@sha256:c446258c1ac5bcd0558802dd8db2ef490d6ecdaff4b9c9aa7e45ac73f35b20e5
+TRUST_MANAGER_IMAGE=quay.io/jetstack/trust-manager:v0.26.0@sha256:783afe31d39f122a811b96ac3aedab9f358488088df21622ae5b057b4a38b5c2
 if [[ "$TRUST_MANAGER_IMAGE" != "quay.io/jetstack/trust-manager:${TRUST_MANAGER_CHART_VERSION}@"* ]]; then
   echo "trust-manager chart and image versions must match" >&2
   exit 1
