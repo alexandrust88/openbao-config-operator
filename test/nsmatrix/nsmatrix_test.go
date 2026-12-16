@@ -18,7 +18,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -154,15 +153,7 @@ func TestNamespaceMatrix(t *testing.T) {
 		}
 	}
 	filter := regexp.MustCompile(os.Getenv("NSM_KINDS"))
-	managerBin := os.Getenv("NSM_MANAGER_BIN")
-	if managerBin == "" {
-		managerBin = filepath.Join(t.TempDir(), "manager")
-		build := exec.Command("go", "build", "-o", managerBin, "./cmd/")
-		build.Dir = root
-		if output, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("build manager: %v\n%s", err, output)
-		}
-	}
+	managerBin := testenv.ManagerBinary(t, root, os.Getenv("NSM_MANAGER_BIN"))
 
 	catalog := nsmLoadCatalog(t, root, crdDir)
 	var rows []*nsmRow

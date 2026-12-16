@@ -170,3 +170,20 @@ func SkipOrFail(t testing.TB, msg string) {
 	}
 	t.Skip(msg)
 }
+
+// ManagerBinary uses the requested binary or builds an isolated manager for this test.
+func ManagerBinary(t testing.TB, root, prebuilt string) string {
+	t.Helper()
+	if prebuilt != "" {
+		return prebuilt
+	}
+	bin := filepath.Join(t.TempDir(), "manager")
+	build := exec.CommandContext(t.Context(), "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
+		"-ldflags=-s -w -buildid=", "-o", bin, "./cmd")
+	build.Dir = root
+	build.Env = append(build.Environ(), "CGO_ENABLED=0")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build manager: %v\n%s", err, output)
+	}
+	return bin
+}

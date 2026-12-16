@@ -3,7 +3,8 @@ IMG ?= controller:latest
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --verify -q HEAD 2>/dev/null || echo unknown)
-LDFLAGS ?= -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
+LDFLAGS ?= -s -w -buildid= -X main.version=$(VERSION) -X main.commit=$(COMMIT)
+MANAGER_BUILD = CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -ldflags "$(LDFLAGS)"
 
 CHART_DIR ?= charts/openbao-config-operator
 
@@ -236,7 +237,11 @@ helm-lifecycle: helm yq ## Package, install, upgrade from the last release, roll
 
 .PHONY: build
 build: manifests generate fmt vet ## Build manager binary.
-	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/manager ./cmd
+	$(MANAGER_BUILD) -o bin/manager ./cmd
+
+.PHONY: build-manager
+build-manager: ## Compile the manager without regenerating or formatting source files.
+	$(MANAGER_BUILD) -o bin/manager ./cmd
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
@@ -250,8 +255,7 @@ docker-build: ## Build docker image with the manager.
 .PHONY: docker-build-host
 docker-build-host: ## Build docker image from a manager compiled on the host with its Go build cache (kind e2e).
 	dir="$$(mktemp -d)"; trap 'rm -rf "$$dir"' EXIT; \
-	CGO_ENABLED=0 GOOS=linux GOARCH="$$(go env GOARCH)" go build -trimpath -buildvcs=false \
-		-ldflags="-s -w -buildid= -X main.version=$(VERSION) -X main.commit=$(COMMIT)" -o "$$dir/workspace/manager" ./cmd; \
+	GOOS=linux $(MANAGER_BUILD) -o "$$dir/workspace/manager" ./cmd; \
 	$(CONTAINER_TOOL) build --build-context builder="$$dir" --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t ${IMG} .
 
 .PHONY: docker-push

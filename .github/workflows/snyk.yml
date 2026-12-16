@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      IMAGE: openbao-config-operator:${{ github.sha }}
     steps:
       - name: Check Snyk configuration
         env:
@@ -44,10 +46,12 @@ jobs:
           chmod 700 snyk
       - name: Render the manager Deployment and build the local image
         run: |
-          make helm
-          bin/helm template operator charts/openbao-config-operator --namespace openbao-system \
+          make helm yq
+          make docker-build-host IMG="$IMAGE" VERSION="$GITHUB_SHA" COMMIT="$GITHUB_SHA"
+          bin/helm template operator charts/openbao-config-operator --namespace openbao-config-operator-system \
+            --set-string image.repository="${IMAGE%:*}" --set-string image.tag="${IMAGE##*:}" --set-string image.digest= \
             --show-only templates/deployment.yaml > "$RUNNER_TEMP/manager.yaml"
-          docker build --tag "openbao-config-operator:$GITHUB_SHA" .
+          bin/yq -e '.spec.template.spec.containers[] | select(.name == "manager") | .image == strenv(IMAGE)' "$RUNNER_TEMP/manager.yaml"
       - name: Check both Go modules, the Deployment and the image
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
@@ -61,5 +65,5 @@ jobs:
           scan test --file=go.mod
           popd
           scan iac test "$RUNNER_TEMP/manager.yaml"
-          scan container test "openbao-config-operator:$GITHUB_SHA" --file=Dockerfile
+          scan container test "$IMAGE" --file=Dockerfile
           exit "$status"

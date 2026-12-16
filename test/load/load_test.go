@@ -84,14 +84,7 @@ func loadConfig(t *testing.T) config {
 	}
 	cfg.out = envString("LOAD_OUT", filepath.Join(root, ".tmp", "night", "loadtest",
 		fmt.Sprintf("%s-n%d-mcr%d", cfg.kinds, cfg.n, cfg.maxConcurrent)))
-	if cfg.managerBin == "" {
-		cfg.managerBin = filepath.Join(t.TempDir(), "manager")
-		build := exec.Command("go", "build", "-o", cfg.managerBin, "./cmd/")
-		build.Dir = root
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("build manager: %v\n%s", err, out)
-		}
-	}
+	cfg.managerBin = testenv.ManagerBinary(t, root, cfg.managerBin)
 	return cfg
 }
 

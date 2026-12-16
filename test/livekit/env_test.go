@@ -233,20 +233,6 @@ type manager struct {
 	done chan struct{}
 }
 
-func buildManager(t *testing.T, root string) string {
-	t.Helper()
-	if bin := os.Getenv("LIVEKIT_MANAGER_BIN"); bin != "" {
-		return bin
-	}
-	bin := filepath.Join(t.TempDir(), "manager")
-	build := exec.Command("go", "build", "-o", bin, "./cmd/")
-	build.Dir = root
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build manager: %v\n%s", err, output)
-	}
-	return bin
-}
-
 func startManager(t *testing.T, bin, kubeconfig, watch, logPath string, drift time.Duration) {
 	t.Helper()
 	probe := "127.0.0.1:" + strconv.Itoa(freePort(t))

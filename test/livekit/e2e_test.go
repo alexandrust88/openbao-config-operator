@@ -95,7 +95,7 @@ func TestEndToEnd(t *testing.T) {
 		}
 	}
 
-	managerBin := buildManager(t, root)
+	managerBin := testenv.ManagerBinary(t, root, os.Getenv("LIVEKIT_MANAGER_BIN"))
 	c := startCluster(t, assets, filepath.Join(root, "config", "crd", "bases"))
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
