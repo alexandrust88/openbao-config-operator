@@ -48,9 +48,7 @@ def bootstrap_command(h, stage, *args, data=None):
 
 def install(h):
     helm = str(common.ROOT / 'bin/helm')
-    common.run([helm, 'repo', 'add', 'argo', CHART_REPOSITORY, '--force-update'])
-    common.run([helm, 'repo', 'update', 'argo'])
-    common.run([str(common.ROOT / 'hack/lab/install-chart.sh'), helm, '', 'argo/argo-cd',
+    common.run([str(common.ROOT / 'hack/lab/install-chart.sh'), helm, CHART_REPOSITORY, 'argo-cd',
                 CHART_VERSION, 'argocd', '--kube-context', h.context,
                 '--namespace', NAMESPACE, '--create-namespace', '--values', str(EXAMPLES / 'values/argocd.yaml'),
                 '--wait', '--timeout', '10m'], timeout=660)
@@ -100,9 +98,6 @@ def wait(h, revision, phase='all'):
                 h._argocd_initial_order_verified = True
             print('Argo CD ' + phase + ' Applications Synced and Healthy at the expected Git revision')
             return
-        for name in pending:
-            if name in indexed:
-                h.kubectl('-n', NAMESPACE, 'annotate', 'application', name, 'argocd.argoproj.io/refresh=hard', '--overwrite')
         time.sleep(5)
     raise RuntimeError('Argo CD Applications did not converge: ' + ', '.join(pending))
 

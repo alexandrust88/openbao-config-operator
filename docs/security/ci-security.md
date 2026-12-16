@@ -151,6 +151,12 @@ A missing, duplicated or mismatched checksum stops installation. For a Renovate 
 update, compare the new archive SHA-256 with the publisher’s release metadata and
 replace the matching filename and checksum together. Never regenerate the pins during CI.
 
+The [LDAP lab image builder](../../hack/lab/plugins/build-image.sh) verifies each
+plugin archive against [the pinned checksums](../../hack/lab/plugins/plugins.sha256)
+before extraction. It selects the archive for the kind node architecture. The
+`Plugin` resources use SHA-256 digests of the extracted executables. When updating
+a plugin, verify the release archives for both supported architectures.
+
 The upgrade and rollback test uses the operator chart digest in the
 [Flux source](../../gitops/flux/operator/source.yaml). If the registry is unavailable,
 the test fails. The Argo CD examples and the Flux OpenBao release still select exact

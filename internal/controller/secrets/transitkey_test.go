@@ -228,3 +228,38 @@ func TestTransitKeyWriteStatus(t *testing.T) {
 		t.Errorf("rotatedNonce after removing spec.rotateNonce = %q, want two kept", k.Status.RotatedNonce)
 	}
 }
+
+func TestTransitKeyConfigReset(t *testing.T) {
+	a := TransitKeyAdapter{}
+	k := fullTransitKey()
+	k.Status.Acquired = commonv1alpha1.AcquiredCreated
+	k.Status.RotatedNonce = "alpha"
+	k.Spec.AutoRotatePeriod = nil
+	k.Spec.MinDecryptionVersion = new(int32(2))
+	k.Spec.MinEncryptionVersion = new(int32(3))
+	k.Spec.DeletionAllowed = nil
+	k.Spec.AllowPlaintextBackup = nil
+	prior := transitGoldenRead()
+	prior["latest_version"] = 3
+	prior["deletion_allowed"] = true
+	prior["allow_plaintext_backup"] = true
+	prior["exportable"] = true
+	desired, err := a.Desired(t.Context(), nil, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDiff := []string{"auto_rotate_period", "deletion_allowed", "min_decryption_version", "min_encryption_version"}
+	if diff := engine.Diff(desired, prior, a.Fields()); !slices.Equal(diff, wantDiff) {
+		t.Fatalf("changed key settings = %v, want %v", diff, wantDiff)
+	}
+	c := &engineStubClient{}
+	if _, err := a.Write(t.Context(), c, k, desired, false); err != nil {
+		t.Fatal(err)
+	}
+	want := []engineStubCall{{op: "write", path: "transit/keys/app/config", data: map[string]any{
+		"auto_rotate_period": int64(0), "deletion_allowed": false, "min_decryption_version": int64(2), "min_encryption_version": int64(3),
+	}}}
+	if !reflect.DeepEqual(c.calls, want) {
+		t.Errorf("config reset calls = %v, want %v", c.calls, want)
+	}
+}

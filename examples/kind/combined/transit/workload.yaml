@@ -1,0 +1,37 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: team-transit-root
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  path: team-transit
+  type: transit
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: TransitKeyConfig
+metadata:
+  name: team-transit-root
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  mountPath: team-transit
+  disableUpsert: true
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: TransitKey
+metadata:
+  name: team-transit-root
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  mountPath: team-transit
+  name: workload
+  type: aes256-gcm96
+  minDecryptionVersion: 1
+  exportable: false
+  allowPlaintextBackup: false
+  deletionAllowed: false

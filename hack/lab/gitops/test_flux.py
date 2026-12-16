@@ -7,6 +7,18 @@ import flux
 
 
 class FluxTests(unittest.TestCase):
+    def test_missing_or_stale_generation_cannot_pass(self):
+        condition = {'type': 'Ready', 'status': 'True'}
+        obj = {'status': {'conditions': [condition]}}
+        self.assertFalse(flux.ready(obj))
+        obj['metadata'] = {'generation': 2}
+        condition['observedGeneration'] = 1
+        self.assertFalse(flux.ready(obj))
+        condition['observedGeneration'] = 2
+        self.assertTrue(flux.ready(obj))
+        with self.assertRaises(ValueError):
+            flux.wait(None, 'main', 'unknown')
+
     def test_public_source_default_and_ci_commit_override(self):
         h = types.SimpleNamespace(public_url='https://github.com/alexandrust88/openbao-config-operator', revision='main')
         source = flux.bootstrap(h)[1]

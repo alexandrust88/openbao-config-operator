@@ -1,56 +1,82 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-ldap
+data:
+  slapd.conf: |
+    include /opt/bitnami/openldap/etc/schema/core.schema
+    include /opt/bitnami/openldap/etc/schema/cosine.schema
+    include /opt/bitnami/openldap/etc/schema/inetorgperson.schema
+    pidfile /data/slapd.pid
+    argsfile /data/slapd.args
+    TLSCACertificateFile /tls/tls.crt
+    TLSCertificateFile /tls/server.crt
+    TLSCertificateKeyFile /tls/server.key
+    TLSVerifyClient try
+    database mdb
+    directory /data
+    suffix "dc=example,dc=org"
+    rootdn "cn=admin,dc=example,dc=org"
+    include /seed/root.conf
+    access to attrs=userPassword by anonymous auth by * none
+    access to * by dn.exact="uid=federation,ou=services,dc=example,dc=org" read by * none
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: lab-ldap
 spec:
   replicas: 1
+  strategy: {type: Recreate}
   selector:
     matchLabels: {app: lab-ldap}
   template:
     metadata:
       labels: {app: lab-ldap}
     spec:
+      automountServiceAccountToken: false
       securityContext:
-        fsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: ldap
           image: {{ .Values.directory.image | quote }}
-          env:
-            - {name: UID, value: "1000"}
-            - {name: GID, value: "1000"}
-            - {name: LLDAP_LDAP_BASE_DN, value: "dc=example,dc=org"}
-            - {name: LLDAP_LDAP_USER_DN, value: "admin"}
-            - {name: LLDAP_LDAPS_OPTIONS__ENABLED, value: "true"}
-            - {name: LLDAP_LDAPS_OPTIONS__CERT_FILE, value: /tls/tls.crt}
-            - {name: LLDAP_LDAPS_OPTIONS__KEY_FILE, value: /tls/tls.key}
-            - name: LLDAP_LDAP_USER_PASS
-              valueFrom:
-                secretKeyRef: {name: {{ .Values.directory.credentialsSecret | quote }}, key: password}
-            - name: LLDAP_JWT_SECRET
-              valueFrom:
-                secretKeyRef: {name: {{ .Values.directory.credentialsSecret | quote }}, key: jwt}
-            - name: LLDAP_KEY_SEED
-              valueFrom:
-                secretKeyRef: {name: {{ .Values.directory.credentialsSecret | quote }}, key: seed}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          command: [/bin/bash, -ec]
+          args:
+            - |
+              slapd=/opt/bitnami/openldap/sbin/slapd
+              if [ ! -f /data/data.mdb ]; then
+                "$slapd" -Tadd -f /config/slapd.conf -l /seed/users.ldif
+              fi
+              exec "$slapd" -f /config/slapd.conf -h ldaps://0.0.0.0:6360 -d 0
           ports:
             - {name: ldaps, containerPort: 6360}
           readinessProbe:
             tcpSocket: {port: ldaps}
-            initialDelaySeconds: 5
             periodSeconds: 2
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {memory: 256Mi}
           volumeMounts:
             - {name: data, mountPath: /data}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: seed, mountPath: /seed, readOnly: true}
             - {name: tls, mountPath: /tls, readOnly: true}
       volumes:
         - name: data
           emptyDir: {}
+        - name: config
+          configMap: {name: lab-ldap}
+        - name: seed
+          secret: {secretName: lab-ldap-seed, defaultMode: 0440}
         - name: tls
-          secret:
-            secretName: {{ .Values.directory.tlsSecret | quote }}
-            defaultMode: 0440
+          secret: {secretName: lab-ldap-tls, defaultMode: 0440}
 ---
 apiVersion: v1
 kind: Service

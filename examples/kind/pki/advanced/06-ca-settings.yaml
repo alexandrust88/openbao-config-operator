@@ -1,0 +1,36 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIConfig
+metadata:
+  name: demo-ca-settings
+  namespace: obco-lab
+spec:
+  connectionRef: {kind: BaoConnection, name: lab-openbao}
+  managementPolicy: Manage
+  driftDetection: Enabled
+  driftInterval: 30m
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: demo-issuing
+  cluster:
+    path: https://openbao-active.openbao.svc:8200/v1/demo-issuing
+    aiaPath: https://openbao-active.openbao.svc:8200/v1/demo-issuing
+  urls:
+    enableTemplating: true
+    issuingCertificates: ["{{cluster_aia_path}}/issuer/{{issuer_id}}/der"]
+    crlDistributionPoints: ["{{cluster_aia_path}}/issuer/{{issuer_id}}/crl/der"]
+    deltaCRLDistributionPoints: ["{{cluster_aia_path}}/issuer/{{issuer_id}}/crl/delta/der"]
+    ocspServers: ["{{cluster_path}}/ocsp"]
+  issuers:
+    default:
+      issuerRef: {name: demo-intermediate}
+    defaultFollowsLatestIssuer: false
+  crl:
+    expiry: 48h
+    ocspDisable: false
+    ocspExpiry: 1h
+    autoRebuild: true
+    autoRebuildGracePeriod: 12h
+    disable: false
+    enableDelta: true
+    deltaRebuildInterval: 15m
+    allowExpiredCertRevocation: false

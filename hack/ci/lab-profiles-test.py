@@ -10,13 +10,15 @@ class Profiles(unittest.TestCase):
         for path, profile in (
             ("hack/lab/authentik/values.yaml", "authentik"),
             ("examples/apps/transit/main.go", "transit"),
-            ("api/secrets/v1alpha1/transitkey_types.go", "transit"),
-            ("internal/controller/secrets/pkikey.go", "pki"),
             ("hack/lab/pki-up.sh", "pki"),
-            ("hack/lab/plugins/build-image.sh", "ldap"),
-            ("api/auth/v1alpha1/ldapauthuser_types.go", "ldap"),
+            ("examples/kind/pki/simple/issuer.yaml", "pki"),
+            ("examples/kind/ldap/oidc/groups.yaml", "ldap"),
+            ("hack/lab/federation/test.sh", "ldap"),
             ("examples/recipes/generated-credentials/credentials.yaml", "eso"),
             ("hack/lab/identity-browser.sh", "identity"),
+            ("hack/lab/groups/exercise.py", "groups"),
+            ("examples/kind/ownership/password.yaml", "ownership"),
+            ("internal/controller/sys/passwordpolicy.go", "ownership"),
             ("hack/lab/zitadel.py", "zitadel"),
             ("hack/lab/databases/mariadb.yaml", "db-mariadb"),
             ("hack/lab/databases/cassandra.py", "db-cassandra"),
@@ -25,6 +27,29 @@ class Profiles(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assertEqual(lab.affected([path]), [profile])
+
+    def test_directory_dependencies(self):
+        for path in ("examples/kind/combined/transit/workload.yaml", "hack/lab/plugins/build-image.sh",
+                     "api/auth/v1alpha1/ldapauthuser_types.go", "hack/lab/combined/tenant_transit.py"):
+            self.assertEqual(lab.affected([path]), ["ldap", "freeipa"])
+        for path in ("internal/controller/sys/aclpolicy.go", "config/crd/bases/sys.obco.dev_aclpolicies.yaml"):
+            self.assertEqual(lab.affected([path]), ["ldap", "groups", "freeipa"])
+        for path in ("internal/controller/secrets/pkikey.go", "config/crd/bases/secrets.obco.dev_pkiroles.yaml"):
+            self.assertEqual(lab.affected([path]), ["ldap", "freeipa", "pki"])
+        self.assertEqual(lab.affected(["api/secrets/v1alpha1/transitkey_types.go"]), ["ldap", "freeipa", "transit"])
+        self.assertEqual(lab.affected(["examples/kind/freeipa/auth.yaml"]), ["freeipa"])
+        self.assertEqual(lab.affected(["internal/controller/sys/audit.go"]), ["audit"])
+
+    def test_offline_tests_do_not_launch_clusters(self):
+        paths = ["hack/ci/lab-profiles-test.py", "hack/lab/test_kubectl.py"]
+        self.assertEqual(lab.affected(paths), [])
+        self.assertEqual(lab.affected(paths + ["hack/lab/rabbitmq/run.sh"]), ["rabbitmq"])
+
+    def test_workload_authentication(self):
+        for path in ("api/auth/v1alpha1/kubernetesauthrole_types.go",
+                     "internal/controller/auth/kubernetesauthconfig.go",
+                     "config/crd/bases/auth.obco.dev_kubernetesauthroles.yaml"):
+            self.assertEqual(lab.affected([path]), ["rabbitmq", "transit", "eso", "pki"])
 
     def test_chart_verification(self):
         for path in ("hack/lab/charts.sha256", "hack/lab/install-chart.sh"):
@@ -47,15 +72,33 @@ class Profiles(unittest.TestCase):
         self.assertEqual(lab.affected([]), lab.DEFAULT)
 
     def test_scope(self):
-        self.assertEqual(lab.affected(["internal/engine/reconcile.go", "go.mod", "hack/e2e/postgres.yaml"]), [])
-        self.assertEqual(lab.affected(["hack/lab/keycloak.yaml", "README.md"]), ["identity", "eso"])
+        self.assertEqual(lab.affected(["internal/engine/reconcile.go", "go.mod", "hack/e2e/postgres.yaml"]), ["ownership"])
+        self.assertEqual(lab.affected(["hack/lab/keycloak.yaml", "README.md"]), ["identity", "ldap", "groups", "eso"])
         self.assertEqual(lab.affected(["hack/lab/provider-test.sh"]), ["authentik", "zitadel"])
         self.assertEqual(lab.affected(["hack/lab/saas/okta.py", "hack/lab/hsm/run.sh", "hack/lab/eso.py"]), ["eso"])
         self.assertEqual(lab.affected(["internal/controller/auth/jwtauthconfig.go"]), lab.IDENTITY)
-        self.assertEqual(lab.affected(["hack/lab/pki.py", "hack/lab/plugins/up.sh"]), ["pki", "ldap"])
+        self.assertEqual(lab.affected(["hack/lab/pki.py", "hack/lab/plugins/up.sh"]), ["ldap", "freeipa", "pki"])
+
+    def test_advanced_lab_selection(self):
+        for path, expected in (
+            ("hack/lab/combined/tenant_transit.py", ["ldap", "freeipa"]),
+            ("hack/lab/pki/scenarios.py", ["pki"]),
+            ("examples/kind/groups/membership.yaml", ["groups"]),
+            ("hack/lab/rabbitmq/run.sh", ["rabbitmq"]),
+            ("examples/kind/rabbitmq/role.yaml", ["rabbitmq"]),
+            ("internal/controller/secrets/rabbitmqrole.go", ["rabbitmq"]),
+            ("config/crd/bases/secrets.obco.dev_rabbitmqconfigs.yaml", ["rabbitmq"]),
+            ("hack/lab/ownership/exercise.py", ["ownership"]),
+            ("config/crd/bases/identity.obco.dev_identitygroupmemberships.yaml", lab.IDENTITY + ["freeipa"]),
+            ("config/crd/bases/sys.obco.dev_passwordpolicies.yaml", ["ownership"]),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(lab.affected([path]), expected)
+                for profile in expected:
+                    self.assertEqual(lab.profiles("workflow_dispatch", profile), [profile])
 
     def test_schedule_and_dispatch(self):
-        self.assertEqual(len(lab.DEFAULT), 13)
+        self.assertEqual(len(lab.DEFAULT), 18)
         self.assertEqual(lab.profiles("schedule", ""), lab.DEFAULT)
         self.assertEqual(lab.profiles("workflow_dispatch", "all"), lab.DEFAULT)
         self.assertEqual(lab.profiles("workflow_dispatch", "ldap"), ["ldap"])

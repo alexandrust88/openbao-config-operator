@@ -52,6 +52,7 @@ func TestIntegrationBuiltinAuth(t *testing.T) {
 	t.Run("kubernetesauthrole", func(t *testing.T) { testKubernetesAuthRole(ctx, t, e) })
 	t.Run("jwtauthconfig", func(t *testing.T) { testJWTAuthConfig(ctx, t, e, pubPEM) })
 	t.Run("jwtauthrole", func(t *testing.T) { testJWTAuthRole(ctx, t, e) })
+	t.Run("oidc-role", func(t *testing.T) { testOIDCAuthRole(ctx, t, e) })
 	t.Run("jwtcelrole", func(t *testing.T) { testJWTCELRole(ctx, t, e) })
 	t.Run("policyrefs", func(t *testing.T) { testBuiltinAuthPolicyRefs(ctx, t, e) })
 	t.Run("defaults", func(t *testing.T) { testBuiltinAuthDefaults(ctx, t, e, caPEM, pubPEM) })
@@ -100,6 +101,15 @@ func testBuiltinAuthPolicyRefs(ctx context.Context, t *testing.T, e env) {
 	waitFor(t, "role written with the ACLPolicy name", func() error { return builtinAuthExpect(ctx, e.bao, path, want) })
 	waitFor(t, "role ready", func() error { return expectReady(ctx, e.k8s, role) })
 	expectNoWrites(t, "KubernetesAuthRole")
+
+	before := role.DeepCopy()
+	role.Spec.PolicyRefs = nil
+	if err := e.k8s.Patch(ctx, role, client.MergeFrom(before)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "referenced grant removed while literal policy remains", func() error {
+		return builtinAuthExpect(ctx, e.bao, path, map[string]any{authITTokenPolicies: []any{"literal"}})
+	})
 }
 
 // testBuiltinAuthDefaults creates each kind with only its required fields and proves that nothing is written at
@@ -305,6 +315,22 @@ func testKubernetesAuthRole(ctx context.Context, t *testing.T, e env) {
 	})
 	expectNoWrites(t, "KubernetesAuthRole")
 
+	before := role.DeepCopy()
+	role.Spec.BoundServiceAccountNamespaceSelector = nil
+	role.Spec.BoundServiceAccountNamespaces = []string{"theta"}
+	role.Spec.BoundServiceAccountNames = []string{taclAppSA}
+	role.Spec.Audience = authITOpenbao
+	role.Spec.TokenPolicies = []string{authITRead}
+	if err := e.k8s.Patch(ctx, role, client.MergeFrom(before)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "only the named ServiceAccount remains and the alternate namespace selector is cleared", func() error {
+		return builtinAuthExpect(ctx, e.bao, path, map[string]any{
+			authITBoundServiceAccountNamespaceSelector: "", "bound_service_account_namespaces": []any{"theta"},
+			authITBoundServiceAccountNames: []any{taclAppSA}, "audience": authITOpenbao, authITTokenPolicies: []any{authITRead},
+		})
+	})
+
 	if err := e.k8s.Delete(ctx, role); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +390,8 @@ func testJWTAuthRole(ctx context.Context, t *testing.T, e env) {
 	mustCreate(ctx, t, e.k8s, role)
 	want := map[string]any{
 		"role_type": authITJWT, "user_claim": authITSub, authITBoundAudiences: []any{authITOpenbao, "ci"},
-		"bound_claims": map[string]any{authITProject: []any{"a", "b"}}, authITExpirationLeeway: -1, "not_before_leeway": 120,
+		"bound_claims": map[string]any{authITProject: []any{"a", "b"}}, "claim_mappings": map[string]any{authITProject: authITProject},
+		authITExpirationLeeway: -1, "not_before_leeway": 120,
 		"max_age": 3600, authITTokenPolicies: []any{"ci"},
 	}
 	waitFor(t, "role written", func() error { return builtinAuthExpect(ctx, e.bao, path, want) })
@@ -379,11 +406,73 @@ func testJWTAuthRole(ctx context.Context, t *testing.T, e env) {
 	})
 	expectNoWrites(t, "JWTAuthRole")
 
+	before := role.DeepCopy()
+	role.Spec.BoundAudiences = []string{authITOpenbao}
+	role.Spec.BoundClaims = map[string][]string{authITProject: {"a"}}
+	role.Spec.BoundSubject = "falcon"
+	role.Spec.ClaimMappings = nil
+	if err := e.k8s.Patch(ctx, role, client.MergeFrom(before)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "JWT audience and project narrowed and old metadata mapping removed", func() error {
+		return builtinAuthExpect(ctx, e.bao, path, map[string]any{
+			authITBoundAudiences: []any{authITOpenbao}, "bound_subject": "falcon",
+			"bound_claims": map[string]any{authITProject: []any{"a"}}, "claim_mappings": map[string]any{},
+		})
+	})
+
 	if err := e.k8s.Delete(ctx, role); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "role deleted", func() error { return expectAbsent(ctx, e.bao, path) })
 	waitFor(t, "role resource gone", func() error { return expectGone(ctx, e.k8s, role) })
+}
+
+func testOIDCAuthRole(ctx context.Context, t *testing.T, e env) {
+	const (
+		path    = "auth/jwt/role/falcon-oidc"
+		active  = "https://alpha.example.test/callback"
+		retired = "https://theta.example.test/callback"
+	)
+	role := &authv1alpha1.JWTAuthRole{
+		ObjectMeta: metav1.ObjectMeta{Name: "falcon-oidc", Namespace: namespace},
+		Spec: authv1alpha1.JWTAuthRoleSpec{
+			ResourceSpec: builtinAuthDeleteSpec(), RoleType: authv1alpha1.JWTRoleTypeOIDC,
+			UserClaim: authITSub, GroupsClaim: "groups", OIDCScopes: []string{"profile", "groups"},
+			AllowedRedirectURIs: []string{active, retired}, OIDCDisableConfirmation: new(true),
+			OAuth2Metadata: []authv1alpha1.OAuth2MetadataName{"id_token"},
+		},
+	}
+	mustCreate(ctx, t, e.k8s, role)
+	waitFor(t, "OIDC role ready", func() error { return expectReady(ctx, e.k8s, role) })
+	waitFor(t, "both OIDC callbacks configured", func() error {
+		return builtinAuthExpect(ctx, e.bao, path, map[string]any{
+			"role_type": "oidc", "user_claim": authITSub, "groups_claim": "groups",
+			"allowed_redirect_uris": []any{active, retired}, "oidc_scopes": []any{"profile", "groups"},
+			"oauth2_metadata": []any{"id_token"}, "oidc_disable_confirmation": true,
+		})
+	})
+
+	before := role.DeepCopy()
+	role.Spec.AllowedRedirectURIs = []string{active}
+	role.Spec.OIDCScopes = []string{"profile"}
+	role.Spec.GroupsClaim = ""
+	role.Spec.OAuth2Metadata = nil
+	role.Spec.OIDCDisableConfirmation = nil
+	if err := e.k8s.Patch(ctx, role, client.MergeFrom(before)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "retired callback and metadata removed and confirmation restored", func() error {
+		return builtinAuthExpect(ctx, e.bao, path, map[string]any{
+			"role_type": "oidc", "user_claim": authITSub, "groups_claim": "",
+			"allowed_redirect_uris": []any{active}, "oidc_scopes": []any{"profile"},
+			"oauth2_metadata": []any{}, "oidc_disable_confirmation": false,
+		})
+	})
+	if err := e.k8s.Delete(ctx, role); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "OIDC role deleted", func() error { return expectAbsent(ctx, e.bao, path) })
 }
 
 func testJWTCELRole(ctx context.Context, t *testing.T, e env) {
@@ -415,6 +504,25 @@ func testJWTCELRole(ctx context.Context, t *testing.T, e env) {
 	mustWrite(ctx, t, e.bao, path, map[string]any{"cel_program": map[string]any{authITExpression: authITTrue}})
 	waitFor(t, "out-of-band replace repaired", func() error { return builtinAuthExpect(ctx, e.bao, path, want) })
 	expectNoWrites(t, "JWTCELRole")
+
+	before := role.DeepCopy()
+	skew, expiry, start := intstr.FromString("15s"), intstr.FromInt32(25), intstr.FromString("35s")
+	role.Spec.JWTLeeways = authv1alpha1.JWTLeeways{
+		ClockSkewLeeway: &skew, ExpirationLeeway: &expiry, NotBeforeLeeway: &start,
+	}
+	if err := e.k8s.Patch(ctx, role, client.MergeFrom(before)); err != nil {
+		t.Fatal(err)
+	}
+	want["clock_skew_leeway"], want[authITExpirationLeeway], want["not_before_leeway"] = 15, 25, 35
+	waitFor(t, "CEL role applies independent time bounds", func() error { return builtinAuthExpect(ctx, e.bao, path, want) })
+
+	before = role.DeepCopy()
+	role.Spec.JWTLeeways = authv1alpha1.JWTLeeways{}
+	if err := e.k8s.Patch(ctx, role, client.MergeFrom(before)); err != nil {
+		t.Fatal(err)
+	}
+	want["clock_skew_leeway"], want[authITExpirationLeeway], want["not_before_leeway"] = 60, 150, 150
+	waitFor(t, "CEL role restores defaults after removal", func() error { return builtinAuthExpect(ctx, e.bao, path, want) })
 
 	if err := e.k8s.Delete(ctx, role); err != nil {
 		t.Fatal(err)

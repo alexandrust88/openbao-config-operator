@@ -1,0 +1,45 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata: {name: lab-ldap-secrets}
+spec:
+  connectionRef: {name: lab-openbao}
+  type: lab-secrets-ldap
+  path: lab-ldap-secrets
+  pluginRef: {name: lab-secrets-ldap}
+  deletionPolicy: Orphan
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: PasswordPolicy
+metadata: {name: lab-ldap-passwords}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-passwords
+  policy: |
+    length = 32
+    rule "charset" {
+      charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+      min-chars = 32
+    }
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: LDAPSecretsConfig
+metadata: {name: lab-ldap-config}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: lab-ldap-secrets
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  url: ldaps://lab-ldap.obco-lab-identity.svc:6360
+  bindDN: cn=admin,dc=example,dc=org
+  bindPassSecretRef: {name: lab-ldap-bind, key: password}
+  userDN: ou=services,dc=example,dc=org
+  userAttr: uid
+  schema: openldap
+  passwordPolicy: ldap-passwords
+  skipStaticRoleImportRotation: false
+  insecureTLS: false
+  startTLS: false
+  tlsMinVersion: tls12
+  tlsMaxVersion: tls13
+  connectionTimeout: 10s
+  requestTimeout: 30s

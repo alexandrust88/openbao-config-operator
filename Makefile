@@ -613,7 +613,7 @@ define gomodver
 $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' $(1) 2>/dev/null)
 endef
 
-.PHONY: lab-up lab-identity lab-authentik lab-zitadel lab-transit lab-database lab-eso lab-pki lab-argocd lab-flux
+.PHONY: lab-up lab-identity lab-authentik lab-zitadel lab-transit lab-database lab-eso lab-pki lab-ldap lab-ldap-test lab-freeipa lab-audit lab-groups lab-groups-test lab-ownership lab-rabbitmq lab-argocd lab-flux
 lab-up: ## Create the disposable kind lab with TLS raft OpenBao and the operator.
 	hack/lab/up.sh $(or $(LAB_PROFILE),raft)
 
@@ -636,9 +636,44 @@ lab-eso: yq ## Exercise tenant secret delivery and rotation through ESO.
 	hack/lab/eso-up.sh
 	hack/lab/eso-test.sh
 
-lab-pki: ## Issue and verify localhost certificates through cert-manager and operator PKI CRDs.
+lab-ldap: yq ## Exercise LDAP login, credentials and Keycloak federation in the kind lab.
+	npm ci --ignore-scripts --prefix hack/lab/browser
+	$(MAKE) lab-ldap-test
+
+lab-ldap-test: yq
+	hack/lab/plugins/up.sh
+	hack/lab/plugins/test.sh
+	source hack/lab/common.sh && python3 -B hack/lab/combined/exercise.py
+	hack/lab/federation/test.sh
+	source hack/lab/common.sh && python3 -B hack/lab/kind_coverage.py ldap
+
+lab-freeipa: yq ## Exercise FreeIPA groups, tenant PKI and Transit with rootless Podman.
+	hack/lab/freeipa/up.sh
+	hack/lab/plugins/build-image.sh
+	source hack/lab/common.sh && python3 -B hack/lab/plugins/rollout.py
+	source hack/lab/common.sh && python3 -B hack/lab/freeipa/freeipa_operator.py
+
+lab-groups: yq ## Exercise large Keycloak group claims and nested identity policies.
+	npm ci --ignore-scripts --prefix hack/lab/browser
+	$(MAKE) lab-groups-test
+
+lab-groups-test: yq
+	source hack/lab/common.sh && python3 -B hack/lab/groups/exercise.py
+	source hack/lab/common.sh && python3 -B hack/lab/kind_coverage.py groups
+
+lab-rabbitmq: yq ## Verify leased broker credentials, topic permissions and revocation.
+	source hack/lab/common.sh && bash hack/lab/rabbitmq/run.sh
+
+lab-ownership: yq ## Test conflicting claims and handoff in root and child namespaces.
+	source hack/lab/common.sh && python3 -B hack/lab/ownership/exercise.py
+
+lab-audit: yq ## Verify operator-managed audit devices in the disposable lab.
+	source hack/lab/common.sh && python3 -B hack/lab/audit/exercise.py
+
+lab-pki: yq ## Issue and verify localhost certificates through cert-manager and operator PKI CRDs.
 	hack/lab/pki-up.sh
 	hack/lab/pki-test.sh
+	source hack/lab/common.sh && python3 -B hack/lab/kind_coverage.py pki
 
 lab-argocd: ## Test Argo CD app-of-apps delivery and OpenBao reconciliation in fresh kind.
 	hack/lab/gitops/run.sh argocd

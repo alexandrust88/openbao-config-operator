@@ -941,16 +941,29 @@ func TestV2SingletonIsAdopted(t *testing.T) {
 }
 
 func TestAnnotationChangedPredicate(t *testing.T) {
-	p := annotationChanged(commonv1alpha1.AnnotationPaused)
-	old := newResource(testName)
-	changed := v2Paused(newResource(testName))
-	if !p.Update(event.UpdateEvent{ObjectOld: old, ObjectNew: changed}) {
-		t.Fatal("pause annotation change filtered")
-	}
-	other := newResource(testName)
-	other.Annotations = map[string]string{"unrelated": "x"}
-	if p.Update(event.UpdateEvent{ObjectOld: old, ObjectNew: other}) {
-		t.Fatal("unrelated annotation passed")
+	const extra = "example.test/approval"
+	p := annotationChanged(extra)
+	for _, key := range []string{commonv1alpha1.AnnotationPaused, commonv1alpha1.AnnotationAllowDestructiveDelete, extra} {
+		old := newResource(testName)
+		for _, value := range []string{"true", "false", "true", ""} {
+			next := newResource(testName)
+			if value != "" {
+				next.Annotations = map[string]string{key: value}
+			}
+			update := event.UpdateEvent{ObjectOld: old, ObjectNew: next}
+			if !p.Update(update) {
+				t.Errorf("filtered update of %s to %q", key, value)
+			}
+			if key == extra && annotationChanged().Update(update) {
+				t.Error("kind-specific approval affected unrelated kinds")
+			}
+			old = next
+		}
+		next := newResource(testName)
+		next.Annotations = map[string]string{"unrelated": "x"}
+		if p.Update(event.UpdateEvent{ObjectOld: old, ObjectNew: next}) {
+			t.Fatal("unrelated annotation passed")
+		}
 	}
 }
 

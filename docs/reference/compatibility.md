@@ -119,15 +119,16 @@ A deprecated field's description in the [API reference](api/index.md) starts wit
 
 Each kind in the [kind catalogue](../kinds.md) has an availability class.
 
-| class | meaning | default | verified on a running OpenBao |
+| class | meaning | default | runtime checks |
 |-------|---------|---------|----------|
 | `builtin` | the object is compiled into OpenBao 2.7 (core or the built-in plugin registry) | enabled | yes; server prerequisites vary by kind (for example, RaftAutopilot requires raft storage). See the [catalogue](../kinds.md) |
-| `external-plugin` | needs a plugin from openbao-plugins or a third party, registered with `Plugin` | disabled: the controllers run only with `--enable-plugin-kinds` (chart `pluginKinds.enabled: true`), and the chart installs their CRDs only then | the [LDAP lab](../project/verification.md#user-and-workload-integration-lab) exercises three LDAP auth kinds. The other kinds have payload tests |
+| `external-plugin` | needs a plugin from openbao-plugins or a third party, registered with `Plugin` | disabled: the controllers run only with `--enable-plugin-kinds` (chart `pluginKinds.enabled: true`), and the chart installs their CRDs only then | the [LDAP lab](../project/labs/ldap-pki.md#ldap-and-browser-login) exercises the six LDAP auth and secrets kinds. The other kinds have payload tests |
 
 An external-plugin kind reports `Unsupported` until its plugin is mounted. The catalogue marks
 paths taken from documentation without source confirmation with `(u)`.
 
 The 52 external-plugin kinds are experimental and outside the support statements on this page. The typed
 share in [API coverage](../api-coverage.md) for OpenBao 2.7.2 counts no plugin-kind path; the 2.6 figure counts
-LDAP, Kerberos and RADIUS paths, which 2.6 still builds in. The LDAP lab exercises an external
-plugin on 2.7 and does not establish runtime compatibility with 2.6.
+LDAP, Kerberos and RADIUS paths, which 2.6 still builds in. The OpenLDAP lab uses both LDAP plugins on 2.7.
+The FreeIPA profile checks LDAP authentication and group mapping. Neither profile
+establishes runtime compatibility with 2.6.

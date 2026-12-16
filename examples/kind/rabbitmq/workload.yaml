@@ -1,0 +1,40 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata: {name: comet-root, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  path: comet-k8s
+  type: kubernetes
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: KubernetesAuthConfig
+metadata: {name: comet-root, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: comet-k8s
+  kubernetesHost: https://kubernetes.default.svc:443
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: comet-root, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: comet-pilot
+  policy: |
+    path "comet/creds/pilot" { capabilities = ["read"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: KubernetesAuthRole
+metadata: {name: comet-root, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: comet-k8s
+  name: pilot
+  boundServiceAccountNames: [comet-root]
+  boundServiceAccountNamespaces: [obco-lab]
+  audience: openbao
+  tokenPolicies: [comet-pilot]
+  tokenTTL: 15m
+  tokenMaxTTL: 20m
+  tokenNoDefaultPolicy: true

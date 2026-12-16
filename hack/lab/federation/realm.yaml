@@ -1,0 +1,94 @@
+realm: obco-lab
+enabled: true
+sslRequired: none
+registrationAllowed: false
+clients:
+  - clientId: openbao
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    secret: "${OIDC_CLIENT_SECRET}"
+    redirectUris: [http://127.0.0.1:8250/oidc/callback]
+    protocolMappers:
+      - name: groups
+        protocol: openid-connect
+        protocolMapper: oidc-group-membership-mapper
+        config:
+          claim.name: groups
+          full.path: "false"
+          id.token.claim: "true"
+          access.token.claim: "true"
+          userinfo.token.claim: "true"
+      - name: directory uid
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-property-mapper
+        config:
+          user.attribute: username
+          claim.name: directory_uid
+          jsonType.label: String
+          id.token.claim: "true"
+          access.token.claim: "true"
+          userinfo.token.claim: "true"
+components:
+  org.keycloak.storage.UserStorageProvider:
+    - name: directory
+      providerId: ldap
+      config:
+        enabled: ["true"]
+        priority: ["0"]
+        vendor: [other]
+        editMode: [READ_ONLY]
+        importEnabled: ["true"]
+        syncRegistrations: ["false"]
+        connectionUrl: ["ldaps://lab-ldap.obco-lab-identity.svc:6360"]
+        useTruststoreSpi: [always]
+        authType: [simple]
+        bindDn: ["uid=federation,ou=services,dc=example,dc=org"]
+        bindCredential: ["${LDAP_BIND_CREDENTIAL}"]
+        usersDn: ["ou=people,dc=example,dc=org"]
+        usernameLDAPAttribute: [uid]
+        rdnLDAPAttribute: [uid]
+        uuidLDAPAttribute: [entryUUID]
+        userObjectClasses: [inetOrgPerson]
+        searchScope: ["1"]
+      subComponents:
+        org.keycloak.storage.ldap.mappers.LDAPStorageMapper:
+          - name: username
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [username]
+              ldap.attribute: [uid]
+              read.only: ["true"]
+              is.mandatory.in.ldap: ["true"]
+          - name: first name
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [firstName]
+              ldap.attribute: [givenName]
+              read.only: ["true"]
+          - name: last name
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [lastName]
+              ldap.attribute: [sn]
+              read.only: ["true"]
+          - name: email
+            providerId: user-attribute-ldap-mapper
+            config:
+              user.model.attribute: [email]
+              ldap.attribute: [mail]
+              read.only: ["true"]
+          - name: groups
+            providerId: group-ldap-mapper
+            config:
+              groups.dn: ["ou=groups,dc=example,dc=org"]
+              group.name.ldap.attribute: [cn]
+              group.object.classes: [groupOfNames]
+              membership.ldap.attribute: [member]
+              membership.attribute.type: [DN]
+              membership.user.ldap.attribute: [uid]
+              user.roles.retrieve.strategy: [LOAD_GROUPS_BY_MEMBER_ATTRIBUTE]
+              preserve.group.inheritance: ["false"]
+              mode: [READ_ONLY]

@@ -44,10 +44,14 @@ class KubectlError(RuntimeError):
         self.stderr = stderr
 
 
-def kube(*args, data=None):
-    if not CONTEXT.startswith("kind-"):
+def kubectl_command(*args):
+    if not re.fullmatch(r"kind-[a-z0-9][a-z0-9-]*", CONTEXT):
         raise RuntimeError("identity lab requires an explicitly named kind context")
-    result = subprocess.run(["kubectl", "--context", CONTEXT, *args], input=data,
+    return ["kubectl", "--context", CONTEXT, *args]
+
+
+def kube(*args, data=None):
+    result = subprocess.run(kubectl_command(*args), input=data,
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
     if result.returncode:
         # kubectl errors can echo Secret patches; do not include its output here.
@@ -216,8 +220,8 @@ def up():
 
 @contextlib.contextmanager
 def forward(namespace, service, port):
-    proc = subprocess.Popen(["kubectl", "--context", CONTEXT, "-n", namespace, "port-forward", "svc/" + service,
-                             ":" + str(port)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    command = kubectl_command("-n", namespace, "port-forward", "--address=127.0.0.1", "svc/" + service, ":" + str(port))
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     found = []
     event = threading.Event()
     def drain():
@@ -226,10 +230,11 @@ def forward(namespace, service, port):
             if match and not found:
                 found.append(int(match.group(1)))
                 event.set()
+        event.set()
     thread = threading.Thread(target=drain, daemon=True)
     thread.start()
     try:
-        if not event.wait(30):
+        if not event.wait(30) or not found or proc.poll() is not None:
             raise RuntimeError("port-forward did not start for " + service)
         yield found[0]
     finally:
@@ -247,8 +252,8 @@ class RouteHTTP(urllib.request.HTTPHandler):
         super().__init__()
         self.routes = routes
 
-    def http_open(self, req):
-        if req.host not in self.routes:
+    def default_open(self, req):
+        if req.type != "http" or req.host not in self.routes:
             raise RuntimeError("unexpected identity redirect host")
         address = self.routes[req.host]
         return self.do_open(lambda host, **kw: http.client.HTTPConnection(address, **kw), req)

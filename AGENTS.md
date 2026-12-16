@@ -111,6 +111,14 @@ and directory under the root and can write unrelated CRDs into `config/crd/bases
 for the whole tree; use it when you own the whole change. CI runs `make verify-generated` and
 fails on any diff or untracked generated file.
 
+## Lab naming
+
+Use varied aviation names (falcon, comet, concorde) and Greek labels
+(alpha, beta, gamma, theta) for new disposable fixtures. Seed random choices
+for reproducible assertions. Keep shared namespace IDs and API paths stable.
+For ownership and isolation tests, reuse the exact same target name across
+contenders and scopes.
+
 ## Verification
 
 Run the narrowest check that proves the change first, then widen. Report the exact commands and

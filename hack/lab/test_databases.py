@@ -12,6 +12,9 @@ from databases import cassandra, common, influxdb, mariadb, mysql, postgresql, s
 
 
 class DatabaseTests(unittest.TestCase):
+    def test_influxql_user_management_needs_influxdb_one(self):
+        self.assertRegex(influxdb.IMAGE, r'^influxdb:1\.')
+
     def test_sql_manifests_pin_images_and_enforce_tls_without_static_credentials(self):
         for provider in (postgresql, mysql, mariadb):
             with self.subTest(provider=provider.NAME):

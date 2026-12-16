@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Enable the published LDAP binary on every disposable raft pod before registering it.
+# Enable the published LDAP binaries on every disposable raft pod before registering them.
 set -euo pipefail
 # shellcheck source=hack/lab/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../common.sh"

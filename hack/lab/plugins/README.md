@@ -1,65 +1,48 @@
-# Real LDAP plugin profile
+# Test LDAP access and credential rotation in kind
 
-This disposable profile runs OpenBao's published LDAP authentication plugin against
-LLDAP over TLS. It exercises `Plugin`, `AuthMount`, `LDAPAuthConfig`, `LDAPAuthGroup`
-and `LDAPAuthUser`, then logs in through LDAP and checks the resulting policy
-boundaries. It is separate from the small binary-protocol fixture used by the live
-kit and does not claim coverage of the other external-plugin controllers.
-
-The [official auth-ldap v0.2.0 release](https://github.com/openbao/openbao-plugins/releases/tag/auth-ldap-v0.2.0)
-provides Linux amd64 and arm64 binaries. The build helper verifies the pinned
-archive SHA-256 before extracting the executable and computing its catalog hash.
-The directory image is [LLDAP v0.6.3](https://github.com/lldap/lldap/releases/tag/v0.6.3),
-pinned by OCI digest. The [upstream Vault integration example](https://github.com/lldap/lldap/blob/v0.6.3/example_configs/hashicorp-vault.md)
-defines the directory filters used here.
-
-## Prepare
-
-Start the common lab first. The `lab-openbao` connection must target the root
-OpenBao namespace and allow the profile's paths. Install the operator chart with
-`pluginKinds.enabled=true`; this installs external CRDs and starts their controllers.
-
-The setup command downloads the pinned plugin archive, builds and loads a derived
-OpenBao image, configures `/plugins` without replacing the raft or TLS settings,
-rolls out the three pods, and installs the LDAP chart. Existing binaries in the
-base image are retained. Image labels record the source image, verified plugin and
-license checksums, so repeating setup reuses the existing image without restarting
-unchanged OpenBao pods. Run it while no other lab test is using OpenBao:
+Run from the repository root with Docker and the [local lab prerequisites](../../../docs/tutorials/local-lab.md).
 
 ```sh
-export LAB_CONTEXT=kind-openbao-config-operator-lab
-hack/lab/plugins/up.sh
-hack/lab/plugins/test.sh
+make lab-up
+make lab-ldap
 ```
 
-The test command creates a temporary localhost port-forward, trusts the cluster's
-public CA, runs the access checks, and removes the forward and temporary CA file.
-The image and executable checksum remain under `.tmp/lab/plugins/`. Never copy
-this profile's credentials or ephemeral directory configuration into production.
+The lab adds the [LDAP auth plugin](https://github.com/openbao/openbao-plugins/releases/tag/auth-ldap-v0.2.0)
+and [LDAP secrets plugin](https://github.com/openbao/openbao-plugins/releases/tag/secrets-ldap-v0.1.1)
+to every OpenBao raft pod. It verifies the release archives against [plugins.sha256](plugins.sha256)
+before extraction. The operator registers the resulting binaries through two `Plugin` resources.
 
-Optional environment settings are `LAB_NAMESPACE` (default `obco-lab`),
-`LAB_IDENTITY_NAMESPACE` (default `obco-lab-identity`), `LAB_CONNECTION`
-(default `lab-openbao`) and `LAB_LDAP_SHA_FILE` (default
-`.tmp/lab/plugins/sha256`). The directory chart values can be inspected with
-`helm show values hack/lab/plugins/chart`.
+The installer deploys one disposable OpenLDAP directory over LDAPS. It generates certificates
+and credentials at runtime, then renders the following examples for the root namespace,
+`lab-alpha` and `lab-beta`. The examples require those generated inputs.
 
-The config uses `CreateOrAdopt` because the LDAP plugin exposes its default config
-as soon as the auth mount starts. A 30-second drift interval lets initially missing
-mount dependencies converge during installation.
+- [Direct login](../../../examples/kind/ldap/simple/) maps LDAP groups to policies. A developer
+  also receives a direct user policy and an additional group through `LDAPAuthUser`.
+- [Temporary and static accounts](../../../examples/kind/ldap/advanced/) provisions leased
+  accounts and rotates a separate backup account in each scope.
+- [Keycloak federation](../../../examples/kind/ldap/oidc/) uses a read-only directory account
+  to search the same users and groups.
 
-Installation generates random directory credentials and a seven-day LDAPS
-certificate, stores credentials only in Kubernetes Secrets, and retains existing
-Secrets on repeat runs. The directory uses an ephemeral database: this is a test
-profile, not a directory backup or persistence test. Verification rejects a wrong
-password, checks both real group membership and the explicit user mapping, checks
-allowed read capabilities, reads both seeded group/user secrets, and rejects reads
-of a seeded forbidden secret and an admin request, and revokes its token.
-It does not issue cloud credentials or prove production LDAP failover.
+## Expected access in each namespace
 
-## Update dependency pins
+| Group | Issue temporary credentials | Read backup credentials | Rotate backup password |
+| --- | --- | --- | --- |
+| admin | Yes | Yes | Yes |
+| subadmin | Yes | No | No |
+| namespace-admin | No | Yes | No |
+| developer | No | No | No |
 
-Renovate tracks the LLDAP image. Update the LDAP plugin release manually: change the
-release URL, both architecture-specific archive checksums in `build-image.sh`, and
-the catalogue version in `chart/values.yaml` together. Verify the release assets
-and rerun this profile before merging; changing only the version would leave the
-verified executable and catalogue metadata inconsistent.
+The tests check allowed and denied reads, incorrect passwords and foreign groups. They bind
+to OpenLDAP with issued credentials and verify that revocation and rotation invalidate old
+passwords. Removing the alpha developer group mapping must remove its grant on the next login
+while preserving the direct user grant. The test restores the mapping and checks access again.
+
+This fixture tests OpenLDAP over LDAPS. It does not exercise Active Directory UPNs, RACF
+or StartTLS negotiation. The directory uses ephemeral storage and a pinned legacy image
+for this isolated lab only. Recreate the lab if the directory pod is replaced.
+
+Delete the default disposable cluster when finished.
+
+```sh
+bin/kind delete cluster --name openbao-config-operator-lab
+```

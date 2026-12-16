@@ -67,10 +67,9 @@ no reconcile triggers a rotation, issue or other one-shot action.
 
 ## BL-005: External-plugin kinds
 
-Status: open
-
-Goal: typed kinds for the cloud auth methods and secrets engines, LDAP, Kerberos and RADIUS,
-which OpenBao ships as external plugins.
+The plugin kinds are implemented and disabled by default. The [directory labs](labs/ldap-pki.md)
+exercise LDAP with OpenLDAP and FreeIPA. The [per-plugin verification work](tech-debt.md#td-004-unconfirmed-paths-and-external-plugin-kinds)
+remains open for cloud services and other external backends.
 
 Acceptance criteria: each kind reports `Unsupported` until its plugin is registered and mounted,
 and is verified as described in TD-004 before release.

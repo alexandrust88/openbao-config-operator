@@ -16,6 +16,18 @@ def credentials():
 
 
 class KeycloakOIDCTests(unittest.TestCase):
+    def test_identity_client_only_contacts_forwarded_keycloak(self):
+        client = identity.identity_client(12345)
+        for url in ("https://other.example.test/login", "http://other.example.test/login",
+                    "file:///nonexistent", "https://keycloak.obco-lab-identity.svc:8080/login"):
+            with self.subTest(url=url), self.assertRaisesRegex(RuntimeError, "unexpected identity"):
+                client.open(url, timeout=1)
+        with patch.object(identity.RouteHTTP, "do_open") as route:
+            route.return_value.code = 200
+            client.open(identity.ISSUER)
+            connection = route.call_args.args[0]("ignored")
+            self.assertEqual((connection.host, connection.port), ("127.0.0.1", 12345))
+
     def test_browser_image_matches_locked_playwright(self):
         browser = identity.ROOT / "hack/lab/browser"
         version = json.loads((browser / "package.json").read_text())["dependencies"]["playwright"]

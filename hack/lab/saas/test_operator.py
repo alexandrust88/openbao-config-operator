@@ -356,6 +356,17 @@ class GroupChangeTests(unittest.TestCase):
 
 
 class BrowserTests(unittest.TestCase):
+    def test_mount_is_used_for_both_browser_requests(self):
+        state = fixture()
+        with patch.object(lab, "Bao") as bao, patch.object(lab.subprocess, "run") as browser:
+            bao.request.side_effect = [(200, {"data": {"auth_url": state["issuer"] + "?state=test"}}), (200, {})]
+            browser.return_value.returncode = 0
+            browser.return_value.stdout = json.dumps({"state": "test", "code": "demo"})
+            lab.browser_auth(bao, state, "root", "admin", state["users"][0], mount="ldap-oidc")
+            self.assertEqual([c.args[2].split("?")[0] for c in bao.request.call_args_list],
+                             ["auth/ldap-oidc/oidc/auth_url", "auth/ldap-oidc/oidc/callback"])
+
+
     def test_matrix_runs_all_roles_wrong_groups_and_wrong_tenants(self):
         state = fixture()
         with patch.object(lab, "browser_login") as login, patch("builtins.print"):

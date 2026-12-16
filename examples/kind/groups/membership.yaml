@@ -1,0 +1,39 @@
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroup
+metadata:
+  name: root-g300
+  namespace: obco-lab
+  labels: {obco.dev/group-scope: root}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: root-g300
+  type: external
+  policies: [probe-last]
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroupAlias
+metadata: {name: root-g300, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  aliasName: root-g300
+  mountPath: team-groups
+  groupRef: {name: root-g300}
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroup
+metadata: {name: root-parent, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  type: internal
+  name: root-parent
+  policies: [probe-shared]
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroupMembership
+metadata: {name: root-parent, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Delete
+  groupRef: {name: root-parent}
+  memberGroupSelector:
+    matchLabels: {obco.dev/group-scope: root}

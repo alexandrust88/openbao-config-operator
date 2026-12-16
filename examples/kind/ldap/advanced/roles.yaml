@@ -1,0 +1,37 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: LDAPSecretsDynamicRole
+metadata: {name: lab-ldap-temporary}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: lab-ldap-secrets
+  name: temporary
+  deletionPolicy: Delete
+  usernameTemplate: 'root-{{.RoleName}}-{{random 12}}'
+  defaultTTL: 5m
+  maxTTL: 15m
+  creationLDIF: |
+    dn: uid={{.Username}},ou=dynamic,dc=example,dc=org
+    objectClass: inetOrgPerson
+    uid: {{.Username}}
+    cn: {{.Username}}
+    sn: temporary
+    userPassword: {{.Password}}
+  deletionLDIF: |
+    dn: uid={{.Username}},ou=dynamic,dc=example,dc=org
+    changetype: delete
+  rollbackLDIF: |
+    dn: uid={{.Username}},ou=dynamic,dc=example,dc=org
+    changetype: delete
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: LDAPSecretsStaticRole
+metadata: {name: lab-ldap-backup}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: lab-ldap-secrets
+  name: backup
+  deletionPolicy: Delete
+  username: root-backup
+  dn: uid=root-backup,ou=services,dc=example,dc=org
+  rotationPeriod: 24h
+  skipImportRotation: false

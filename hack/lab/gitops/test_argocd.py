@@ -11,6 +11,14 @@ import argocd
 
 
 class ArgoTests(unittest.TestCase):
+    def test_wait_does_not_mutate_pending_applications(self):
+        apps = [{'metadata': {'name': name}} for name in ('gitops-openbao', 'gitops-operator')]
+        with patch.object(argocd.time, 'monotonic', side_effect=[0, 1, 601]), patch.object(argocd.time, 'sleep'), \
+                patch.object(argocd.common.Harness, 'kubectl', return_value=json.dumps({'items': apps})) as kube:
+            with self.assertRaisesRegex(RuntimeError, 'did not converge'):
+                argocd.wait(object.__new__(argocd.common.Harness), 'a' * 40)
+            kube.assert_called_once_with('-n', 'argocd', 'get', 'applications', '-o', 'json')
+
     def test_checked_in_applications_reference_public_charts_and_git(self):
         rendered = subprocess.run(['kubectl', 'kustomize', str(argocd.EXAMPLES / 'applications')],
                                   text=True, capture_output=True, check=True).stdout

@@ -1,0 +1,33 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKICELRole
+metadata:
+  name: demo-cel
+  namespace: obco-lab
+spec:
+  connectionRef: {kind: BaoConnection, name: lab-openbao}
+  managementPolicy: Manage
+  driftDetection: Enabled
+  driftInterval: 30m
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Delete
+  mountPath: demo-issuing
+  name: workload
+  celProgram:
+    expression: 'allowed ? output : "workload identity or lifetime denied"'
+    variables:
+      - name: allowed
+        expression: >-
+          request.common_name == "api.apps.example.test" &&
+          duration(request.ttl) > duration("0s") &&
+          duration(request.ttl) <= duration("15m")
+      - name: cert
+        expression: >-
+          CertTemplate{
+            Subject: PKIX.Name{CommonName: request.common_name},
+            DNSNames: [request.common_name],
+            NotBefore: now, NotAfter: now + duration(request.ttl)
+          }
+      - name: output
+        expression: >-
+          ValidationOutput{template: cert, issuer_ref: "default",
+          key_type: "ec", key_bits: 256u}

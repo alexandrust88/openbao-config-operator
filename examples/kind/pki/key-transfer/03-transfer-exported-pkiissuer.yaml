@@ -1,0 +1,20 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIIssuer
+metadata:
+  name: transfer-exported
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: transfer-exported
+  name: transfer-exported
+  type: root
+  key:
+    source: existing
+    existing:
+      keyRef: {name: transfer-exported}
+  certificate:
+    commonName: Disposable exported CA
+    ttl: 720h
+    maxPathLength: 0

@@ -473,8 +473,8 @@ def browser_failure(stderr):
     return "hosted browser login failed; verify dedicated test app credentials and MFA/CAPTCHA/consent policy"
 
 
-def browser_auth(bao, state, tenant, role, user):
-    mount = prefix(state) + "-oidc"
+def browser_auth(bao, state, tenant, role, user, *, mount=None):
+    mount = mount or prefix(state) + "-oidc"
     nonce = secrets.token_urlsafe(32)
     status, body = bao.request(tenant, "POST", f"auth/{mount}/oidc/auth_url",
                                {"role": role, "redirect_uri": CALLBACK, "client_nonce": nonce})

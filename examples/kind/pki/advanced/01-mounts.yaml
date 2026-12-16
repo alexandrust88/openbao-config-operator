@@ -1,0 +1,26 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: demo-ca
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  path: demo-ca
+  type: pki
+  maxLeaseTTL: 8760h
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: demo-issuing
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  path: demo-issuing
+  type: pki
+  maxLeaseTTL: 720h
+  allowedResponseHeaders: [Last-Modified, Replay-Nonce, Link, Location]

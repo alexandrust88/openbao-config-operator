@@ -36,8 +36,10 @@ class API:
                                                   urllib.request.HTTPSHandler(context=self.tls))
         self.token = identity.read_secret('openbao-e2e', 'openbao')['token']
 
-    def raw(self, path, data=None, content_type='application/json'):
+    def raw(self, path, data=None, content_type='application/json', *, namespace=''):
         headers = {'X-Vault-Token': self.token, 'Content-Type': content_type}
+        if namespace:
+            headers['X-Vault-Namespace'] = namespace
         request = urllib.request.Request(self.base + path, headers=headers, data=data)
         try:
             with self.opener.open(request, timeout=30) as response:
@@ -300,10 +302,49 @@ def step_intermediate(api):
     print('PASS: upstream step container signs Bao internal-key intermediate; imported chain issues valid TLS certificates')
 
 
-def test_protocols():
+def check_tenant_crls(chains, retired, crls):
+    with tempfile.TemporaryDirectory(prefix='obco-tenant-crl-') as tmp:
+        directory = Path(tmp)
+        for tenant, (ca, bundle) in chains.items():
+            leaf, end, chain = bundle.partition(b'-----END CERTIFICATE-----')
+            (directory / 'ca').write_bytes(ca)
+            (directory / 'chain').write_bytes(chain)
+            (directory / 'current').write_bytes(leaf + end + b'\n')
+            (directory / 'retired').write_bytes(retired[tenant])
+            verify = ('openssl', 'verify', '-no-CApath', '-CAfile', 'ca', '-untrusted', 'chain',
+                      '-crl_check', '-CRLfile', 'crl')
+            for issuer in lab.TENANTS:
+                (directory / 'crl').write_bytes(crls[issuer])
+                result = subprocess.run([*verify, 'current'], cwd=tmp, capture_output=True, timeout=30)
+                if (result.returncode == 0) != (tenant == issuer):
+                    raise RuntimeError(f'Unexpected CRL trust for {tenant} leaf against {issuer} CRL')
+            (directory / 'crl').write_bytes(crls[tenant])
+            result = subprocess.run([*verify, 'retired'], cwd=tmp, capture_output=True, timeout=30)
+            if result.returncode == 0 or b'certificate revoked' not in result.stderr:
+                raise RuntimeError(f'{tenant} CRL did not reject the retired cert-manager leaf as revoked')
+
+
+def revoke_retired_leaves(api, chains, retired):
+    if set(chains) != set(lab.TENANTS) or set(retired) != set(lab.TENANTS):
+        raise RuntimeError('Incomplete cert-manager revocation matrix')
+    crls = {}
+    for tenant, namespace in lab.TENANTS.items():
+        certificate = retired[tenant]
+        serial = subprocess.run(['openssl', 'x509', '-noout', '-serial'], input=certificate,
+                                check=True, capture_output=True, timeout=30).stdout.decode().strip()
+        payload = {'serial_number': bytes.fromhex(serial.removeprefix('serial=')).hex(':')}
+        api.raw('pki-intermediate/revoke', json.dumps(payload).encode(), namespace=namespace)
+        api.raw('pki-intermediate/crl/rotate', namespace=namespace)
+        crls[tenant] = api.raw('pki-intermediate/crl/pem', namespace=namespace)
+    check_tenant_crls(chains, retired, crls)
+    print('PASS: each tenant CRL rejects the retired cert-manager leaf and accepts its replacement')
+
+
+def test_protocols(chains, retired):
     lab.select_tenant('root')
     with identity.forward('openbao', 'openbao-active', 8200) as port:
         api = API(port)
+        revoke_retired_leaves(api, chains, retired)
         trust_rotation(api)
         acme(api)
         revocation(api)

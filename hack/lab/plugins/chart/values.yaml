@@ -1,12 +1,11 @@
 configNamespace: obco-lab
 connection: lab-openbao
 directory:
-  # renovate: datasource=docker depName=ghcr.io/lldap/lldap
-  image: ghcr.io/lldap/lldap:v0.6.4@sha256:e788c81d3533c9af927d0ec077103f36c298b542223366da965d39ad3af89703
-  credentialsSecret: lab-ldap-credentials
-  tlsSecret: lab-ldap-tls
-  certificate: ""
-plugin:
-  command: openbao-plugin-auth-ldap
+  # renovate: datasource=docker depName=docker.io/bitnamilegacy/openldap
+  image: docker.io/bitnamilegacy/openldap:2.6.10-debian-12-r0@sha256:64d997b7b3a08410972f484afc7415a8e8c1f4684ebed0cc46543278c777571f
+auth:
   version: v0.2.0
+  sha256: ""
+secrets:
+  version: v0.1.1
   sha256: ""

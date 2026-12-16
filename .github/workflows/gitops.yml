@@ -16,10 +16,6 @@ on:
       - 'gitops/**'
       - 'hack/lab/identity.py'
       - 'hack/e2e/tls.sh'
-      - 'docs/how-to/argocd-lab.md'
-      - 'docs/how-to/flux-lab.md'
-      - 'docs/guides/argocd*'
-      - 'docs/guides/flux.md'
   schedule:
     - cron: '17 5 * * 3'
 

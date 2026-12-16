@@ -71,6 +71,7 @@ jobs:
         run: |
           python3 -m unittest discover -s hack/lab/hsm -p 'test_*.py'
           python3 -m unittest discover -s hack/lab/nethsm -p 'test_*.py'
+          make yq
           python3 -m unittest discover -s hack/lab/pki -p 'test_*.py'
           shellcheck -x hack/lab/hsm/*.sh hack/lab/nethsm/*.sh hack/lab/pki-up.sh hack/lab/pki-test.sh
       - name: Install lab tools
@@ -86,8 +87,7 @@ jobs:
               bouncyhsm|softhsm) hack/lab/hsm/run.sh "$PROFILE" ;;
               nethsm) hack/lab/nethsm/run.sh ;;
               pki)
-                hack/lab/pki-up.sh
-                hack/lab/pki-test.sh
+                make lab-pki
                 ;;
               *) echo "Unknown crypto profile" >&2; exit 2 ;;
             esac

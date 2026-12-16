@@ -128,4 +128,5 @@ bao write transit/encrypt/app plaintext=$(printf 'hello' | base64)
   [SecretsMount](../reference/api/sys.md#secretsmount).
 - [Encrypt application data](../tutorials/application-encryption.md): give a workload encrypt and
   decrypt access through Kubernetes authentication.
+- [Test a key version change with LDAP and FreeIPA](../project/labs/ldap-pki.md#follow-an-identity-from-login-to-certificate-encryption).
 - [Keep transit keys non-exportable](../security/transit-key-policy.md).

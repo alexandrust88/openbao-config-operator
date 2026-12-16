@@ -47,12 +47,15 @@ def install(h):
 
 
 def ready(resource):
-    return any(c.get('type') == 'Ready' and c.get('status') == 'True' and
-               c.get('observedGeneration') == resource.get('metadata', {}).get('generation')
-               for c in resource.get('status', {}).get('conditions', []))
+    generation = resource.get('metadata', {}).get('generation')
+    return generation is not None and any(
+        c.get('type') == 'Ready' and c.get('status') == 'True' and c.get('observedGeneration') == generation
+        for c in resource.get('status', {}).get('conditions', []))
 
 
 def wait(h, revision, phase='all'):
+    if phase not in ('all', 'infrastructure'):
+        raise ValueError('Unknown Flux wait phase')
     names = ['openbao', 'operator'] + (['config'] if phase == 'all' else [])
     def converged():
         source = h.get('gitrepositories.source.toolkit.fluxcd.io', SOURCE, NAMESPACE, missing_ok=True)

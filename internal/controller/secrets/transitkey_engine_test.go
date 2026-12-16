@@ -90,6 +90,7 @@ func TestTransitKeyDeleteNeedsAnnotation(t *testing.T) {
 	k := fullTransitKey()
 	k.Spec.ConnectionRef = pkiConnection().ConnectionRef
 	k.Spec.DeletionPolicy = commonv1alpha1.DeletionPolicyDelete
+	k.Annotations = map[string]string{commonv1alpha1.AnnotationAllowDestructiveDelete: "true"}
 	k.Finalizers = []string{engine.DefaultFinalizer}
 	k.Status.Acquired, k.Status.Path = commonv1alpha1.AcquiredCreated, "transit/keys/app"
 	k.Status.ServerID = engine.ConnectionKey(k.Namespace, k.Spec.ConnectionRef)
@@ -100,7 +101,17 @@ func TestTransitKeyDeleteNeedsAnnotation(t *testing.T) {
 		return reconcileOnce(k8s, scheme, namespacedStubClient{bao}, TransitKeyAdapter{}, req,
 			func() *secretsv1alpha1.TransitKey { return &secretsv1alpha1.TransitKey{} })
 	}
-	if err := k8s.Delete(context.Background(), k); err != nil {
+	if err := reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	if err := k8s.Get(t.Context(), req.NamespacedName, k); err != nil {
+		t.Fatal(err)
+	}
+	delete(k.Annotations, commonv1alpha1.AnnotationAllowDestructiveDelete)
+	if err := k8s.Update(t.Context(), k); err != nil {
+		t.Fatal(err)
+	}
+	if err := k8s.Delete(t.Context(), k); err != nil {
 		t.Fatal(err)
 	}
 

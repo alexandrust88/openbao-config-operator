@@ -16,6 +16,11 @@ on:
           - eso
           - pki
           - ldap
+          - freeipa
+          - audit
+          - groups
+          - ownership
+          - rabbitmq
           - db-postgresql
           - db-mysql
           - db-mariadb
@@ -24,6 +29,19 @@ on:
           - db-valkey
   pull_request:
     paths:
+      - 'Makefile'
+      - 'hack/e2e/openbao.yaml'
+      - 'internal/engine/**'
+      - 'examples/kind/groups/**'
+      - 'examples/kind/ownership/**'
+      - 'examples/kind/rabbitmq/**'
+      - 'api/secrets/*/rabbitmq*.go'
+      - 'internal/controller/secrets/rabbitmq*.go'
+      - 'config/crd/bases/*_rabbitmq*.yaml'
+      - 'config/crd/bases/identity.obco.dev_*.yaml'
+      - 'api/sys/*/passwordpolic*.go'
+      - 'internal/controller/sys/passwordpolic*.go'
+      - 'config/crd/bases/*_passwordpolic*.yaml'
       - '.github/workflows/lab.yml'
       - 'hack/ci/lab-profiles*.py'
       - '.github/actions/browser-deps/**'
@@ -35,6 +53,25 @@ on:
       - 'hack/lab/saas/operator_lab.py'
       - 'hack/lab/saas/jwt_*.py'
       - 'hack/lab/saas/browser.mjs'
+      - 'examples/kind/combined/**'
+      - 'examples/kind/freeipa/**'
+      - 'examples/kind/audit/**'
+      - 'api/sys/*/audit*.go'
+      - 'internal/controller/sys/audit*.go'
+      - 'api/sys/*/aclpolicy*.go'
+      - 'internal/controller/sys/aclpolicy*.go'
+      - 'config/crd/bases/*_audit*.yaml'
+      - 'config/crd/bases/*_aclpolic*.yaml'
+      - 'examples/kind/ldap/**'
+      - 'examples/kind/pki/**'
+      - 'config/crd/bases/*_ldap*.yaml'
+      - 'config/crd/bases/*_pki*.yaml'
+      - 'config/crd/bases/*_jwt*.yaml'
+      - 'config/crd/bases/*_transit*.yaml'
+      - 'config/crd/bases/*_database*.yaml'
+      - 'config/crd/bases/*_kubernetesauth*.yaml'
+      - 'api/auth/*/kubernetesauth*.go'
+      - 'internal/controller/auth/kubernetesauth*.go'
       - 'examples/apps/transit/**'
       - 'examples/recipes/generated-credentials/**'
       - 'gitops/databases/chart/**'
@@ -56,7 +93,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: lab-${{ github.ref }}
+  group: lab-${{ github.ref }}-${{ inputs.profile || github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -103,17 +140,35 @@ jobs:
           build-profile: manager
           tool-set: kind-helm
       - name: Check browser image and lockfile before cluster setup
-        if: matrix.profile == 'identity' || matrix.profile == 'authentik' || matrix.profile == 'zitadel'
+        if: matrix.profile == 'identity' || matrix.profile == 'authentik' || matrix.profile == 'zitadel' || matrix.profile == 'ldap' || matrix.profile == 'groups'
         run: python3 -B hack/lab/test_keycloak_oidc.py KeycloakOIDCTests.test_browser_image_matches_locked_playwright
-      - name: Validate PKI harness
-        if: matrix.profile == 'pki'
-        run: python3 -B -m unittest discover -s hack/lab/pki -p 'test_*.py'
       - name: Install lab tools
         run: |
           make kind helm
+          case "$PROFILE" in ldap|pki|audit|freeipa|groups|ownership|rabbitmq) make yq ;; esac
           echo "$PWD/bin" >> "$GITHUB_PATH"
-      - if: matrix.profile == 'identity' || matrix.profile == 'authentik' || matrix.profile == 'zitadel'
+      - name: Validate PKI harness
+        if: matrix.profile == 'pki'
+        run: python3 -B -m unittest discover -s hack/lab/pki -p 'test_*.py'
+      - if: matrix.profile == 'identity' || matrix.profile == 'authentik' || matrix.profile == 'zitadel' || matrix.profile == 'ldap' || matrix.profile == 'groups'
         uses: ./.github/actions/browser-deps # zizmor: ignore[self-repository]
+      - name: Validate selected lab harness
+        if: matrix.profile == 'groups' || matrix.profile == 'ownership' || matrix.profile == 'rabbitmq'
+        run: python3 -B -m unittest discover -s "hack/lab/$PROFILE"
+      - name: Validate audit harness
+        if: matrix.profile == 'audit'
+        run: python3 -B -m unittest discover -s hack/lab/audit
+      - name: Validate directory and combined tenant harnesses
+        if: matrix.profile == 'ldap' || matrix.profile == 'freeipa'
+        run: |
+          python3 -B -m unittest discover -s hack/lab/plugins
+          python3 -B -m unittest discover -s hack/lab/combined
+          if [[ "$PROFILE" == ldap ]]; then
+            python3 -B -m unittest discover -s hack/lab/federation
+          else
+            python3 -B -m unittest discover -s hack/lab/freeipa
+            podman --version
+          fi
       - name: Deploy and exercise the selected profile
         run: |
           set -o pipefail
@@ -142,12 +197,15 @@ jobs:
                 hack/lab/eso-test.sh
                 ;;
               pki)
-                hack/lab/pki-up.sh
-                hack/lab/pki-test.sh
+                make lab-pki
                 ;;
+              groups) make lab-groups-test ;;
+              ownership) make lab-ownership ;;
+              rabbitmq) make lab-rabbitmq ;;
+              audit) make lab-audit ;;
+              freeipa) make lab-freeipa ;;
               ldap)
-                hack/lab/plugins/up.sh
-                hack/lab/plugins/test.sh
+                make lab-ldap-test
                 ;;
               *) exit 2 ;;
             esac
@@ -169,6 +227,9 @@ jobs:
             ${{ runner.temp }}/lab-pods.txt
           retention-days: 7
           if-no-files-found: warn
+      - name: Delete the FreeIPA container
+        if: always() && matrix.profile == 'freeipa'
+        run: hack/lab/freeipa/down.sh
       - name: Delete the disposable cluster
         if: always()
         run: |

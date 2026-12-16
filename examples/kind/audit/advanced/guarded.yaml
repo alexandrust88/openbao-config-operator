@@ -1,0 +1,22 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: Audit
+metadata:
+  name: lab-file-guarded
+  namespace: obco-lab
+spec:
+  connectionRef: {kind: BaoConnection, name: lab-openbao}
+  creationPolicy: Create
+  deletionPolicy: Delete
+  managementPolicy: Manage
+  driftDetection: Enabled
+  driftInterval: 1m
+  type: file
+  path: lab-secondary
+  description: Local JSON audit trail with guarded deletion
+  local: true
+  options:
+    file_path: /tmp/lab-secondary.jsonl
+    format: json
+    log_raw: "false"
+  optionsSecretRefs:
+    mode: {name: lab-audit-format, key: mode}

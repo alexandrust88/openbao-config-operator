@@ -2,7 +2,7 @@
 """Disposable real-controller GitOps regression; Git contains configuration, never credentials."""
 import argparse
 import base64
-import importlib
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -55,6 +55,7 @@ def fixtures():
                            str(ROOT / 'gitops/config/root.yaml'), str(ROOT / 'gitops/config/child.yaml')]))
 
 
+@cache
 def policy():
     return next(obj['spec']['policy'] for obj in fixtures() if obj['metadata']['name'] == 'root-reader')
 
@@ -62,7 +63,7 @@ def policy():
 class Harness:
     def __init__(self):
         self.context = os.environ['LAB_CONTEXT']
-        if not self.context.startswith('kind-'):
+        if not re.fullmatch(r'kind-[a-z0-9][a-z0-9-]*', self.context):
             raise ValueError('Only disposable kind contexts are allowed')
         self.namespace = NAMESPACE
         self.public_url = os.environ.get('GITOPS_REPOSITORY', 'https://github.com/alexandrust88/openbao-config-operator.git')
@@ -215,9 +216,11 @@ def main():
     h.bootstrap()
     print('Private bootstrap material ready', flush=True)
     if args.provider == 'argocd':
+        import argocd as provider
         import database_regression
         database_regression.prepare(h)
-    provider = importlib.import_module(args.provider)
+    else:
+        import flux as provider
     provider.install(h)
     provider.wait(h, h.revision, phase='infrastructure')
     eventually(lambda: statefulset_ready(h.get('statefulset', 'openbao', 'openbao')),

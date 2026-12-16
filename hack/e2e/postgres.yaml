@@ -56,9 +56,6 @@ spec:
                 secretKeyRef:
                   name: postgres-auth
                   key: password
-            # A subdirectory, so initdb owns it and can set its mode; it cannot chmod the emptyDir root.
-            - name: PGDATA
-              value: /var/lib/postgresql/data/pgdata
           ports:
             - name: postgres
               containerPort: 5432
@@ -80,7 +77,8 @@ spec:
                 - ALL
           volumeMounts:
             - name: data
-              mountPath: /var/lib/postgresql/data
+              # PostgreSQL 18 initializes its own versioned PGDATA below this writable volume.
+              mountPath: /var/lib/postgresql
             - name: run
               mountPath: /var/run/postgresql
             - name: tmp

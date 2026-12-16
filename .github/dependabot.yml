@@ -32,7 +32,9 @@ updates:
     commit-message:
       prefix: chore(deps)
   - package-ecosystem: pip
-    directory: /hack/docs
+    directories:
+      - /hack/docs
+      - /hack/lab/rabbitmq
     schedule:
       interval: weekly
     open-pull-requests-limit: 0

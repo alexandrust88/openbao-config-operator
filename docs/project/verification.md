@@ -8,7 +8,9 @@ This page is for contributors working in a clone. It says what each check proves
 not. Run the narrowest check that proves a change first, then widen. Report the commands you ran
 and their results; a skipped test is not a pass.
 
-For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/crypto-lab.md).
+[Choose an integration lab](../tutorials/local-lab.md#choose-a-scenario) for user and workload tests.
+For provider-backed keys, use the [crypto lab workflow](labs/crypto-lab.md).
+The [coverage ledger](labs/coverage-gaps.md) distinguishes field presence, adapter tests and live assertions.
 
 ## When checks run
 
@@ -17,7 +19,7 @@ For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/cryp
 | Push to a feature branch | Gitleaks audits the pushed commits, even without an open pull request. |
 | Pull request | Secret and dependency scanning, CodeQL, title validation and the checks selected below. The Pages and conformance jobs report whether they found work. |
 | Merge to `main` | Full core CI, kind e2e, conformance, CodeQL, OSV, secret scanning and release preparation. Workflow checks, chart compatibility and Pages builds depend on changed files. |
-| Nightly | Unit tests, namespaces, live kit, browser harness, kind e2e, integration with the race detector, full conformance, all 13 integration lab profiles, vulnerability checks, a full Git history scan for secrets and published release rescanning. |
+| Nightly | Unit tests, namespaces, live kit, browser harness, kind e2e, integration with the race detector, full conformance, all [integration lab profiles](../tutorials/local-lab.md#choose-a-scenario), vulnerability checks, a full Git history scan for secrets and published release rescanning. |
 | Weekly | HSM and PKI profiles, GitOps, fuzzing, load, Helm lifecycle and workflow audits, admission and SBOM ingestion. Hosted OIDC runs only when enabled on protected `main`. |
 | Signed release tag | Tag verification, core tests, integration, kind e2e, generated files, API and docs examples, chart checks, OSV, Govulncheck and Gitleaks before publication. The release omits the separate namespace, live-kit and browser suites. |
 | Published release | Independent signature, provenance and SBOM checks, chart installation on kind, admission tests and Pages publication. Daily rescans do not create a cluster. |
@@ -122,7 +124,8 @@ An example file alone does not count. `TestLiveInventory` currently classifies a
 
 The `Plugin` overlays build checksum-matched external auth and secrets fixture binaries, mount them and
 read their health endpoints. The kind run repeats these reads after replacing the active OpenBao pod.
-This proves that external plugin processes run, but does not cover the 52 backend-specific plugin CRDs.
+These fixture binaries prove that external plugin processes run. The separate
+[OpenLDAP profile](labs/ldap-pki.md) exercises six backend-specific CRDs with the LDAP plugins.
 URL CRLs must be fetched from the controlled server. Paused policy scenarios assert current `Synced=False/Paused`, no `Ready` condition, and no remote
 policy; their intentional non-Ready state remains visible in the report.
 The kit allows three minutes per OpenBao request for RSA-8192 generation under shared-runner CPU contention.
@@ -231,7 +234,7 @@ the time required to observe successive reconciles.
 
 [Run the local lab](../tutorials/local-lab.md) runs real user OIDC, user and machine JWT,
 internal/external group membership, tenant-scoped ESO delivery, cert-manager PKI and an external
-LDAP plugin. `make lab-identity`, `make lab-authentik`, `make lab-zitadel`, `make lab-eso` and
+LDAP directory. `make lab-identity`, `make lab-authentik`, `make lab-zitadel`, `make lab-eso` and
 `make lab-pki` exercise their respective profiles after `make lab-up`. The ESO profile also
 checks generated-credential rotation, projection ownership/recovery and retained-value adoption.
 `make lab-transit` runs application encryption, rewrap and cross-key migration with Kubernetes
@@ -239,11 +242,17 @@ workload identities in root and a child namespace, plus all 15 software-backed k
 version floors, denied access and destructive-delete guards. It does not cover external-key
 providers or wait for scheduled automatic rotation.
 
-The `ldap` profile registers the LDAP plugin with `Plugin`, mounts it through
-`AuthMount.spec.pluginRef` and applies `LDAPAuthConfig`, `LDAPAuthGroup` and `LDAPAuthUser`.
-It checks login and policy boundaries against an LLDAP directory over TLS. To run it after
-`make lab-up`, use `hack/lab/plugins/up.sh` followed by `hack/lab/plugins/test.sh`.
-This profile does not exercise the other plugin-gated kinds. Details: [Run the application labs](labs/application-labs.md).
+The [RabbitMQ profile](labs/coverage-gaps.md#rabbitmq-lease-lifecycle) adds a real
+broker to the configuration checks. Look for topic denials and a failed reconnect
+after revocation in all three OpenBao namespaces.
+
+The [LDAP and PKI labs](labs/ldap-pki.md) use the manifests in `examples/kind`.
+On a fresh lab, `make lab-ldap` registers the LDAP auth and secrets plugins and checks
+directory login, group and user mappings, leased and static accounts, and browser login
+through Keycloak. The PKI job checks all eight PKI kinds in root and two child namespaces.
+The LDAP, groups and PKI jobs report spec fields on current, reconciled objects.
+The groups job checks 300 Keycloak group IDs per user and policy changes.
+The ownership job checks contention, adoption and deletion across two connections.
 
 The `integration lab` workflow selects affected profiles on pull requests. It runs all profiles
 nightly, including PKI and LDAP, with up to three disposable kind clusters at a time.
@@ -288,8 +297,9 @@ checked-in `gitops/` examples. Argo CD is installed from its Helm repository wit
 Flux uses Flux Operator. Both read the public GitHub repository and install published OpenBao
 and operator Helm charts. Neither requires Git credentials or a private Git service.
 
-The `GitOps regression` workflow runs these commands on relevant pull requests, weekly and on
-manual dispatch. CI pins Git sources to the pull request's public head commit. The chart versions
+The `GitOps regression` workflow runs these commands on changes to the deployment
+examples or lab harness, weekly and on manual dispatch. Guide-only edits use
+offline checks without starting either GitOps cluster. CI pins Git sources to the pull request's public head commit. The chart versions
 are pinned separately: this verifies released-chart deployment, not an unpublished manager build.
 The ordinary operator e2e suite continues to test the current source build.
 
@@ -346,7 +356,7 @@ Generate with controller-gen scoped to your group, as described in [AGENTS.md](.
 The `integration lab` workflow accepts a `profile` for manual runs. Select `db-mysql`, for
 example, to diagnose that fixture without scheduling the whole matrix. For pull requests, `hack/ci/lab-profiles.py`
 selects profiles from changed paths. For example, a change to `hack/lab/databases/mysql.py`
-selects `db-mysql`, while a change to `hack/lab/up.sh` selects all 13 profiles.
+selects `db-mysql`, while a change to `hack/lab/up.sh` selects every profile.
 
 ```bash
 gh workflow run lab.yml --ref "$(git branch --show-current)" -f profile=db-mysql

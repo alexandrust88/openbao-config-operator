@@ -4,24 +4,46 @@ description: "Understand how OpenBao Config Operator reconciles Kubernetes resou
 
 # Architecture
 
-The OpenBao Config Operator keeps the configuration of an existing OpenBao server in the state that
-Kubernetes custom resources declare. One custom resource is one object at one API path, such as a
-policy, an auth role, a mount or an entity. The operator does not deploy, initialise, unseal or
-upgrade the server.
+OpenBao Config Operator reconciles Kubernetes custom resources against an existing OpenBao
+server. A platform team controls the server address and which Kubernetes namespaces may
+use it. A tenant declares configuration through a connection whose OpenBao policies limit
+what the operator can change.
 
-This is the design and the reasons behind it. What is planned, and in which release, is in the
-[roadmap](maintainers/roadmap.md); exact timings and limits are in [constants and timings](reference/constants.md);
-what does not work yet is in the [known limitations](reference/limitations.md).
+```mermaid
+flowchart TD
+    git["GitOps controller or kubectl"] --> api["Kubernetes API and CRD validation"]
+    api -->|watch| engine["Reconcile engine and kind adapter"]
+    engine -->|connectionRef| resolver["Connection resolver"]
+    resolver -->|serverRef| server["BaoServer and namespace rules"]
+    resolver -->|credentials| pool["Authenticated client per connection"]
+    engine -->|desired and observed state| pool
+    pool -->|scoped requests| bao["OpenBao namespace and API path"]
+    engine -->|conditions and status| api
+```
+
+For example, an `ACLPolicy` in Kubernetes namespace `payments` can use a
+`BaoConnection` based in OpenBao namespace `team-a`. With
+`spec.openbaoNamespace: staging` and `spec.name: reader`, the operator manages
+`sys/policies/acl/reader` in `team-a/staging`. The Kubernetes namespace controls
+which references are available. The [connection](#connections-and-the-tenant-boundary)
+and the relative namespace determine where the request goes.
 
 ## Scope
 
-- In scope: the common configuration objects (sys, auth, secrets engines, identity, OIDC), one
-  raw `BaoEndpoint` kind for every other path, and multiple tenants on one server.
-- OpenBao only, minimum 2.6, CI target 2.7.3 ([ADR 0009](adr/0009-openbao-only-target.md)). No flavour
-  detection; features OpenBao does not have get no kind.
-- Out of scope: server lifecycle (OpenBao Helm chart, KubeBao operator, self-init), syncing secret
-  values into Kubernetes Secrets (External Secrets Operator, [ADR 0007](adr/0007-no-secret-sync.md)),
-  and one-off actions such as a login, a PKI sign or creating a token.
+Most managed resources describe one object at one API path. [Access models](#access-models)
+can manage several objects, and [membership resources](#ownership) manage relationships.
+The [kind catalogue](kinds.md) lists the typed APIs. [BaoEndpoint](#baoendpoint-the-escape-hatch)
+handles configuration paths that lack a typed kind.
+
+The operator does not deploy, initialise, unseal or upgrade the server. Applications
+log in, request certificates and use encryption keys directly. For example, the
+operator configures a PKI role and cert-manager uses it to obtain a certificate.
+For ongoing delivery of secrets to applications, use a separate controller such as
+External Secrets Operator ([ADR 0007](adr/0007-no-secret-sync.md)).
+
+See [compatibility](reference/compatibility.md) for the OpenBao versions targeted by CI
+and those verified on a running server, [constants and timings](reference/constants.md)
+for defaults and [known limitations](reference/limitations.md) for gaps.
 
 ## Design rules
 
@@ -29,43 +51,43 @@ These rules describe the design contract. The numbers are stable because other p
 Rule 3 is not enforced yet, so it is listed under [Not yet enforced](#not-yet-enforced) and the list
 below skips from 2 to 4.
 
-- **1. Steady-state reconcile reads and does not write.** `obco_writes_total` is zero at rest.
-- **2. One cached client per connection.** The operator logs in once and renews. Logging in on every
-  reconcile would grow entities, aliases and leases without bound; `obco_logins_total` makes
-  this visible. A new login follows only a 401 or a 403 whose lookup-self fails (see
-  [client cache](#client-cache)).
-- **4. One path has one owner.** A second CR on the same server, namespace and path gets `Conflict`
-  and never writes.
+- **1. A settled resource should need no OpenBao writes.** Watch for an increase in
+  `obco_writes_total` while the spec, inputs and remote configuration are unchanged.
+- **2. One cached client per connection.** The operator reuses the authenticated
+  client and renews renewable tokens. [Client cache](#client-cache) explains when
+  credential changes, token expiry and failed requests trigger another login.
+- **4. One owner per managed path.** A second claim on the same server, OpenBao
+  namespace and path reports `Conflict`, even through a different connection.
+  [Ownership](#ownership) describes the exceptions for shared paths.
 - **5. Create by default, adopt on request.** `creationPolicy` defaults to `Create`.
 - **6. Retain by default.** `deletionPolicy` defaults to `Orphan`; `Delete` is opt-in and only then
   is a finalizer added. Destructive kinds need a second explicit guard, the annotation
   `obco.dev/allow-destructive-delete`: mounts, namespaces, KV data, audit devices, key material
   (`TransitKey`, `PKIIssuer`, `PKIKey`, `SSHCA`, `TOTPKey`), MFA methods, entities and `BaoEndpoint`. The
   human access of `AccessLayout` has its own guard, the annotation `obco.dev/allow-disruptive-update`.
-- **7. Secrets only by reference.** Secret material comes from `SecretKeySelector` references. Nothing
-  secret appears in a spec, status, event or log.
-- **8. A tenant acts only as itself.** A namespaced connection never uses the operator's identity,
-  files or network position. The address comes only from the platform's `BaoServer`.
-- **9. No root token at runtime.** OpenBao self-init creates the operator's auth role and policy at
-  first boot and revokes the transient root token. The [self-init guide](guides/self-init.md) has an
-  example.
-- **10. `Ready` and `Synced` conditions with typed reasons and `observedGeneration` on every kind**,
-  so Argo CD and Flux health checks and sync waves work. The [Argo CD guide](guides/argocd.md) ships an Argo
-  CD health check.
+- **7. Secrets by reference.** Supply sensitive values through Secret references.
+  Keep them out of free-form fields such as `BaoEndpoint.spec.data`. Use
+  `dataSecretRef` for sensitive payloads.
+- **8. A tenant acts through its authorised connection.** A `BaoConnection` cannot
+  select the operator's own credentials or supply a server address.
+- **9. Use a scoped identity at runtime.** The [self-init example](guides/self-init.md)
+  creates the operator's auth role and policy at first boot and revokes the transient
+  root token. The operator also accepts static tokens. The administrator controls
+  their privileges.
+- **10. Check conditions for the current generation.** Managed kinds and `AccessLevel`
+  report `Ready` and `Synced`. Servers and connections report `Ready` only. See
+  [status and events](reference/status-and-events.md) and the [Argo CD](guides/argocd.md)
+  and [Flux](guides/flux.md) health checks.
 
 ### Not yet enforced
 
-- **3. The spec is the whole desired state.** The operator compares every typed field of a kind, and an
-  omitted optional field means the OpenBao default for that field, so removing a field from the spec writes the
-  default back ([ADR 0011](adr/0011-full-field-comparison.md)). Every kind is written to follow the rule, but
-  nothing enforces it yet:
-    - nothing yet checks that each kind covers every field of its CRD schema
-      ([known limitations](reference/limitations.md)), so a field a kind leaves out is not unset;
-    - some fields cannot return to a default because OpenBao keeps the stored value, such as a pinned mount
-      `plugin_version`, and some kinds need a clustered or sealed OpenBao rather than a development server.
-
-Typed kinds give validation, references and accurate status; `BaoEndpoint` covers any path without a
-typed kind ([ADR 0006](adr/0006-endpoint-escape-hatch.md)).
+- **3. The spec is the whole desired state.** The design calls for every typed field to
+  participate in comparison and for removed fields to return to their defaults
+  ([ADR 0011](adr/0011-full-field-comparison.md)). The [field inventory](project/labs/coverage-gaps.md)
+  records evidence per field, but presence in a fixture or a reconciled resource
+  cannot establish that the adapter sends, compares and resets it correctly.
+  Some endpoints retain omitted values, including a pinned mount `plugin_version`.
+  [Known limitations](reference/limitations.md) lists the exceptions.
 
 ## API groups
 
@@ -80,15 +102,14 @@ example `aclpolicies.sys.obco.dev`, in scripts.
 | `core.obco.dev` | `BaoServer`, `BaoConnection`, `ClusterBaoConnection`, `BaoEndpoint` |
 | `sys.obco.dev` | `ACLPolicy`, `PasswordPolicy`, `BaoNamespace`, `AuthMount`, `SecretsMount`, `Audit`, `AuditRequestHeader`, `RateLimitQuota`, `QuotaConfig`, `Plugin`, `CORSConfig`, `UIHeader`, `Logger`, `KeyRotationConfig`, `RaftAutopilot`, `BaoWorkflow` |
 | `auth.obco.dev` | `KubernetesAuthConfig`, `KubernetesAuthRole`, `JWTAuthConfig`, `JWTAuthRole`, `JWTCELRole`, `AppRole`, `AppRoleSecretID`, `TokenRole`, `CertAuthConfig`, `CertAuthRole`, `CertAuthCRL`, `UserpassUser` |
-| `secrets.obco.dev` | `KVSecret`, `KVConfig`, `KVSecretMetadata`, `RandomSecret`, `DatabaseConnection`, `DatabaseRole`, `DatabaseStaticRole`, `PKIIssuer`, `PKIKey`, `PKIRole`, `PKICELRole`, `PKIKeyConfig`, `PKIConfig`, `PKIACMEConfig`, `PKIAutoTidy`, `TransitKey`, `TransitCacheConfig`, `TransitKeyConfig`, `SSHCA`, `SSHRole`, `KubernetesSecretsConfig`, `KubernetesSecretsRole`, `RabbitMQConfig`, `RabbitMQRole`, `TOTPKey` |
+| `secrets.obco.dev` | `KVSecret`, `KVConfig`, `KVSecretMetadata`, `RandomSecret`, `DatabaseConnection`, `DatabaseRole`, `DatabaseStaticRole`, `PKIIssuer`, `PKIKey`, `PKIRole`, `PKICELRole`, `PKIKeyConfig`, `PKIConfig`, `PKIACMEConfig`, `PKIAutoTidy`, `TransitKey`, `TransitCacheConfig`, `TransitKeyConfig`, `SSHCA`, `SSHRole`, `SSHZeroAddressConfig`, `KubernetesSecretsConfig`, `KubernetesSecretsRole`, `RabbitMQConfig`, `RabbitMQRole`, `TOTPKey` |
 | `identity.obco.dev` | `IdentityEntity`, `IdentityEntityAlias`, `IdentityGroup`, `IdentityGroupAlias`, `IdentityGroupMembership`, `OIDCConfig`, `OIDCProvider`, `OIDCClient`, `OIDCKey`, `OIDCRole`, `OIDCScope`, `OIDCAssignment`, `MFAMethod`, `MFALoginEnforcement` |
 | `access.obco.dev` | `AccessLevel`, `AccessGrant`, `AccessLayout` |
 
-The `auth` and `secrets` groups also hold 52 experimental external-plugin kinds (LDAP, Kerberos, RADIUS, the
-cloud methods and engines, and others). They stay in the code but are disabled by default behind
-`--enable-plugin-kinds` (chart `pluginKinds.enabled`), are not run against a server, and count towards no
-coverage figure, until [plugin support](#plugin-support) works end to end. The [kind catalogue](kinds.md) lists every kind
-with its status.
+The six groups contain **75 built-in kinds**. The `auth` and `secrets` groups also
+include **52 experimental plugin kinds**. The default Helm installation leaves
+those CRDs and controllers disabled. See [plugin support](#plugin-support) for
+the difference between enabling a controller and installing a server plugin.
 
 Kinds are not prefixed, with three exceptions. The connection kinds, `BaoServer`, `BaoNamespace` and
 `BaoEndpoint` take `Bao`, because their bare names would collide with core Kubernetes kinds. `ACLPolicy` and
@@ -97,16 +118,13 @@ OpenBao's `identity/` prefix (`IdentityEntity`, `IdentityGroup` and their aliase
 
 ### Coverage policy
 
-- **Any path:** `BaoEndpoint` reaches every OpenBao API.
-- **Built-in kinds first:** every object compiled into OpenBao gets a typed kind, listed in the
-  [Kind catalogue](kinds.md).
-- **Plugin kinds after plugin support:** kinds for external plugins stay gated until a plugin can be
-  registered and exercised end to end, and are then enabled one backend at a time
-  ([roadmap](maintainers/roadmap.md)). Until the plugin is mounted, a plugin kind reports `Unsupported` and
-  re-checks at the drift interval.
-- **Not typed:** features OpenBao does not have (Sentinel, KMIP, Transform, managed keys,
-  replication) and one-off actions. Values OpenBao generates once, such as a secret-id or a client secret, go to
-  a Kubernetes Secret through `writeSecretRef`.
+- The [API coverage report](api-coverage.md) classifies configuration separately
+  from actions such as login, issuance and rotation. In the OpenBao 2.7.2 snapshot,
+  107 of 115 configuration paths have typed kinds. The other eight use `BaoEndpoint`.
+  The snapshot excludes external plugins.
+- Some kinds deliver generated outputs to an owned Secret through
+  `writeSecretRef`. [References](#references) explains recovery when delivery fails.
+
 - **Root only:** nine sys kinds exist only in the root namespace and are refused elsewhere with
   `RootOnlyKind` (see [namespace scope](#namespace-scope)).
 - **No generated types:** CRD types are written by hand with an explicit `Desired` per kind. The
@@ -219,19 +237,21 @@ is. Both statuses are written only when they change.
 A resource's effective OpenBao namespace is the connection's `openbaoNamespace` joined with its own
 `spec.openbaoNamespace`, which is relative and cannot climb out: CEL rejects a leading `/` and `.`/`..`
 segments, and the engine (`openbao.ValidateNamespace`) refuses them again with `InvalidSpec`. Two
-login patterns follow:
+login locations are common. The login namespace selects the auth mount. It does
+not widen the connection's target namespace.
 
-| pattern | connection | reaches |
-|---------|------------|---------|
-| log in at the root | `openbaoNamespace` unset, or `openbaoNamespace: team-a` with `openbaoAuthNamespace: ""` | the root and every child namespace the token's policy allows |
-| log in in a child | `openbaoNamespace: team-a`, `openbaoAuthNamespace` unset, auth mount inside `team-a` | `team-a` and its descendants only; a parent or sibling answers 403, reported as `PermissionDenied` with nothing written |
+| `openbaoNamespace` | `openbaoAuthNamespace` | Login namespace | Possible targets, subject to OpenBao policy |
+|---|---|---|---|
+| unset | unset | root | root and descendants |
+| `team-a` | `""` | root | `team-a` and descendants |
+| `team-a` | unset | `team-a` | `team-a` and descendants |
 
-Every built-in kind works in any namespace except the root-only kinds `Audit`, `AuditRequestHeader`,
-`RateLimitQuota`, `QuotaConfig`, `Plugin`, `CORSConfig`, `UIHeader`, `Logger` and `RaftAutopilot`:
+The root-only kinds are `Audit`, `AuditRequestHeader`,
+`RateLimitQuota`, `QuotaConfig`, `Plugin`, `CORSConfig`, `UIHeader`, `Logger` and `RaftAutopilot`.
 OpenBao 2.7.2 answers 400 ("operation only available in root namespace", "operation unavailable in
 namespaces") or 404 (plugin catalog) for them in a child. Their adapters implement `engine.RootOnly`,
 and the engine stops such a resource whose effective namespace is not the root with `Ready=False`
-reason `RootOnlyKind`, before any OpenBao call. `KeyRotationConfig` needs the root or a sealable
+reason `RootOnlyKind`, before reading or writing its target path. `KeyRotationConfig` needs the root or a sealable
 namespace and reports `Unsupported` elsewhere.
 
 ### Client cache
@@ -268,7 +288,7 @@ The renewal points, the re-login floor and the retry counts are in
 
 ### Common spec
 
-Every kind embeds `common.ResourceSpec` inline:
+Kinds managed by the generic engine embed `common.ResourceSpec` inline. The server, connections and `AccessLevel` have their own schemas.
 
 | field | default | meaning |
 |-------|---------|---------|
@@ -287,18 +307,20 @@ setting to its default.
 
 ### Common status
 
-Every kind embeds `common.ResourceStatus`: the conditions `Ready` and `Synced`, `observedGeneration`, the full
+The corresponding `common.ResourceStatus` includes the conditions `Ready` and `Synced`, `observedGeneration`, the full
 OpenBao `path`, the absolute `openbaoNamespace`, the `serverID` the object was acquired on, `acquired`, `writeOnlyHash`,
 `id` and `rotationNonce`. Each field is defined in
 [status and events](reference/status-and-events.md#common-to-every-managed-kind); the rules below are why they
 exist.
 
-Observing never acquires, transfers, relinquishes or preserves ownership: under `managementPolicy:
-Observe` the engine leaves `acquired`, `path`, `openbaoNamespace` and claims as they are, and `serverID`
-too while the resource holds a path. A resource that never held a path records in `serverID` the
-server its observed `id` came from, which references check. `path` is canonical: leading and
-trailing slashes are dropped, as OpenBao ignores them, so `sys/policies/acl/foo/` and
-`sys/policies/acl/foo` are one path for the ownership index, the create lock and the request.
+Under `managementPolicy: Observe`, the path index excludes the resource.
+The engine leaves existing acquisition data in status. Switching back to `Manage`
+makes those recorded paths visible to the index again. A resource with no recorded
+path can still store the `serverID` associated with an observed `id` so referrers
+can check its origin.
+
+The index, create lock and request use a canonical path. Leading and trailing slashes
+are dropped, so `sys/policies/acl/foo/` and `sys/policies/acl/foo` identify the same object.
 
 A resource counts as settled (the drift check may be skipped) only while `Ready` and `Synced` are
 both `True` for its current generation (`engine.Reconciled`); a failed pass leaves an earlier `Ready`
@@ -344,7 +366,7 @@ with a type assertion, so a kind pays only for what it uses.
 | `ReadBackSkipper` | skips the read after a write for objects that cannot be read back |
 | `SharedPath` | writes to a path another resource owns on purpose (`IdentityGroupMembership`, claim-only edge kinds); left out of the path index and the marker |
 | `Singleton` | marks configuration that always exists with defaults; adopted whatever the `creationPolicy` |
-| `RootOnly` (`rootonly.go`) | refuses a child namespace with `RootOnlyKind` before any OpenBao call |
+| `RootOnly` (`rootonly.go`) | refuses a child namespace with `RootOnlyKind` before reading or writing its target path |
 | `ReferenceWatcher` (`references.go`) | names the referenced kinds, which the engine watches to re-queue referrers |
 | `SecretReferencer` (`secretindex.go`) | names the Secrets the resource reads, for the metadata-only Secret watch |
 
@@ -403,8 +425,10 @@ pass with a condition and a requeue:
 9. **Path index.** Resolve and validate the path; an older resource that owns the same absolute path on the same
    server means `Conflict`.
 10. **Read.** A 404 means absent; a 404 "namespace not found" and a missing referent stall with
-    `ReferenceNotReady`; 403 is `PermissionDenied`; a 400 is never treated as absent. Under `Observe` the pass
-    reports `Observed` or `Drifted` here and stops.
+    `ReferenceNotReady`. A 403 is `PermissionDenied`. The default reader treats HTTP 400 as
+    an error. Individual adapters recognise specific absence responses such as
+    `no such CRL` for `CertAuthCRL`. Under `Observe` the pass
+    reports `Observed`, `Drifted` or `NotFound` here and stops.
 11. **Create lock.** Before a create, take the per-server, per-path lock and read again, so of two resources
     only the first creates.
 12. **Live owner check.** Before a create or an adoption, read the claims on the path from the API server
@@ -432,12 +456,18 @@ is deleted.
 
 ### Ownership
 
-In order ([ADR 0012](adr/0012-ownership-path-index-and-marker.md)):
+The ownership key combines the **OpenBao server, effective namespace and canonical
+path**. Changing the Kubernetes object name or using another connection to the same
+server does not give a second writer a separate target. The engine checks other
+claims, the recorded path and server, and any remote marker
+([ADR 0012](adr/0012-ownership-path-index-and-marker.md)).
+`IdentityEntity`, `IdentityGroup`, `BaoNamespace` and `KVSecretMetadata` store a
+managed-by marker, cluster ID and resource UID in OpenBao metadata.
 
-1. server-side marker (managed-by, cluster id and CR UID) where the object has metadata: entities,
-   groups and namespaces;
-2. status: `acquired` set and `status.path` matching;
-3. the path index finds other claims on the same path.
+Two adapters deliberately share paths. `IdentityGroupMembership` tracks the members
+it adds to an existing group. Deleting a membership with `deletionPolicy: Delete`
+removes those members while leaving the group in place. `AppRoleSecretID` manages
+an individual secret ID through the role's shared generation endpoint.
 
 The path index is a field index on the absolute OpenBao path only. Claims on another server are filtered out
 afterwards, by the recorded `serverID` or, before one is recorded, by the server behind the claimant's
@@ -496,6 +526,9 @@ purpose, release it: clear its status (`kubectl patch <kind> <name> --subresourc
 - `KVSecret` and `RandomSecret` retain KV v2 metadata. For an operator-created path with destructive
   deletion allowed, the adapter checkpoints `status.purgeThroughVersion`, then destroys only versions
   up to that bound in batches of 64; retries never widen it ([ADR 0024](adr/0024-bounded-kv-history-cleanup.md)).
+- Deleting `KVSecretMetadata` with `Delete` and the destructive annotation removes
+  the metadata **and all versions**. The bounded cleanup above applies only to
+  `KVSecret` and `RandomSecret`.
 - `AccessLayout` keeps its human-access guard; `AccessLevel` cannot be deleted while cited.
 
 ### References
@@ -511,9 +544,10 @@ purpose, release it: clear its status (`kubectl patch <kind> <name> --subresourc
   `status.id`, and have been reconciled on the referrer's server (`status.serverID`) and OpenBao
   namespace. A referent change re-queues the referrer at once only for the kinds whose adapter implements
   `ReferenceWatcher` (`ACLPolicy`, `AuthMount`, `SecretsMount`) and for `AccessGrant` and `AccessLayout`, which watch
-  `AccessLevel`; every other referrer picks the change up at its next `ReferenceNotReady` retry.
+  `AccessLevel`. Other referrers resolve references again on their next reconcile,
+  including a retry after `ReferenceNotReady` or a scheduled drift check.
 - One-time outputs use `writeSecretRef: {name}`. The operator writes the Secret only if it is
-  absent or already owned by the CR, and sets itself as owner; it refuses any other Secret.
+  absent or already owned by the CR, and sets the CR as owner; it refuses any other Secret.
   Every `OutputWriter` adapter also implements `OutputSecretNamer`, so that refusal comes before
   anything is generated in OpenBao.
 - The engine watches the output Secrets it owns (`Owns`, metadata only), so a deleted or edited Secret
@@ -665,7 +699,10 @@ Horizontal read scaling (2.5) and namespace sealing (2.6) are not used yet; the
   budget lives in process memory, so a restart starts a fresh window.
 - **Pause** ([ADR 0019](adr/0019-pause-annotation.md)). `obco.dev/paused: "true"` on an object, its
   Kubernetes namespace or its `BaoServer` stops reconciling (no reads, writes or deletes; a deletion keeps
-  the finalizer) with reason `Paused`.
+  the finalizer) with reason `Paused`. The primary watch also handles changes to pause
+  and destructive-delete approval on the resource itself. Only `AccessLayout` adds
+  `obco.dev/allow-disruptive-update` to that watch. Unrelated annotation edits
+  do not enqueue the layout through its primary watch.
 - **CRD versioning without webhooks** ([ADR 0020](adr/0020-crd-versioning-without-webhooks.md)). Version bumps
   stay schema-compatible (additive; storage version migration with kube-storage-version-migrator). A conversion
   webhook only if a breaking change is unavoidable.
@@ -681,14 +718,21 @@ Horizontal read scaling (2.5) and namespace sealing (2.6) are not used yet; the
 
 ## Plugin support
 
-The server configuration downloads a plugin binary; that is lifecycle, outside the operator. `Plugin` owns the
-catalog entry (name, type, version, sha256; adopts an auto-registered one) and reports the version in status.
-`AuthMount` and `SecretsMount` take `pluginRef` and wait for the `Plugin` to be `Ready`. A missing plugin gives
-`Ready=False` with reason `PluginNotRegistered`, re-checked at the drift interval without a loop. A version
-change on `Plugin` re-registers and reloads; mounts are not recreated.
+Three independent steps make an external backend usable.
 
-The plugin-backed kinds are experimental and gated until their plugin and backend are verified end to end; the
-[roadmap](maintainers/roadmap.md) orders them. `RabbitMQConfig` and `RabbitMQRole` are built into 2.7.2.
+1. The server administrator supplies the executable or OCI plugin to OpenBao.
+2. The built-in `Plugin` controller manages the catalogue entry, including the
+   name, type, version and checksum. A mount using `pluginRef` waits for the
+   referenced resource with `ReferenceNotReady`. If OpenBao rejects mount
+   enablement because the plugin is missing, the mount reports
+   `PluginNotRegistered`.
+3. To manage backend-specific resources, enable `pluginKinds.enabled` in the
+   Helm chart. It installs the experimental CRDs and enables their controllers
+   with `--enable-plugin-kinds`. This setting alone installs no plugin on the server.
+
+The [directory labs](project/labs/ldap-pki.md) exercise six LDAP kinds with
+OpenLDAP. A separate FreeIPA scenario uses the LDAP auth plugin. These tests
+do not establish support for all 52 experimental kinds.
 
 ## Observability
 
@@ -713,18 +757,37 @@ contain tokens, secret values or OpenBao response bodies.
 
 ## Verification { #ci-gates }
 
-The OpenBao versions the operator is verified against are in [compatibility](reference/compatibility.md).
-Remaining gaps, including runtime verification on every supported OpenBao minor and field-level API
-coverage, are in the [known limitations](reference/limitations.md#verification).
+The [verification guide](project/verification.md) describes the checks selected
+for a pull request, the nightly matrix and the release gates. The
+[API report](api-coverage.md) measures path coverage. The [field inventory](project/labs/coverage-gaps.md)
+records what evidence exists for each spec field. Neither establishes that an
+application can use the resulting configuration.
+
+The [kind integration labs](project/labs/ldap-pki.md) check behaviour on disposable
+clusters. Each profile tests a different boundary.
+
+| Profile | What the test checks |
+|---|---|
+| [`rabbitmq`](project/labs/coverage-gaps.md#rabbitmq-lease-lifecycle) | A workload authenticates through Kubernetes, obtains two broker accounts and checks topic isolation and independent revocation. |
+| `ownership` | Two connections compete for one password policy. The owner repairs drift, the contender reports `Conflict`, and an orphan can be adopted. |
+| `groups` | Keycloak login resolves 300 external groups per user. Removing an internal membership revokes inherited access while preserving direct grants. |
+| `ldap`, `freeipa` | A directory identity can use its own KV folders, sign permitted CSRs and decrypt authorised Transit ciphertext. Other tenants cannot use those grants. |
+| `pki` | cert-manager obtains certificates in root and two child namespaces. Signed revocation lists distinguish retired certificates from their replacements. |
+| `audit` | Root audit devices record requests with distinct HMACs. The lab checks permissions, retention and guarded deletion. |
+
+For runtime version evidence and remaining gaps, see [compatibility](reference/compatibility.md)
+and [known limitations](reference/limitations.md#verification).
 
 ## Delivery
 
-- Images are multi-arch (amd64, arm64) and distroless, published to ghcr.io and tagged by version
-  and digest.
-- A `v*` tag publishes a GitHub release with the image, the Helm chart (OCI) and `install.yaml`,
-  signed with keyless cosign and carrying an SBOM attestation and build provenance (forms and SLSA levels in
-  [verify the release](security/hardening.md#verify-the-release)). The chart package is also signed
-  with the project's GPG key (Helm provenance, a `.prov` file), which `helm install --verify` checks.
+The [release workflow](maintainers/release-process.md) checks that a new protected
+version tag has an authorised signature. A manual run performs a dry run and publishes
+nothing. Each release uses the same version for the multi-architecture image
+(`linux/amd64` and `linux/arm64`), OCI Helm chart, `install.yaml` and `crds.yaml`.
+
+[Verify the release](security/hardening.md#verify-the-release) describes the signatures,
+SBOMs and build provenance for each artifact. The chart package also has Helm
+provenance in a `.prov` file for `helm install --verify`.
 
 ## Related
 

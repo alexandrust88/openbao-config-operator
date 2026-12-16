@@ -1,0 +1,22 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIRole
+metadata:
+  name: demo-pki-localhost
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Delete
+  mountPath: demo-pki
+  name: localhost
+  issuer:
+    issuerRef: {name: demo-pki-root}
+  allowedDomains: [localhost]
+  allowBareDomains: true
+  allowLocalhost: true
+  allowIPSANs: false
+  allowWildcardCertificates: false
+  keyType: ec
+  keyBits: 256
+  ttl: 15m
+  maxTTL: 30m

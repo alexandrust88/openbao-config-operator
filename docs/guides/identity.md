@@ -109,9 +109,13 @@ identity, its ID and everything that refers to it. The example with
 
 An `IdentityEntityAlias` ties a login name on one auth mount to an entity. Apply it before the first login
 of that identity; otherwise the first login creates its own alias with the same name and the
-resource reports `Conflict`. If you already logged in with the role (step 4 of
-[Configure AppRole authentication](approle.md)), add `creationPolicy: CreateOrAdopt` under `spec` to
-take over the alias that login created. Save this as `entity-alias.yaml`:
+resource reports `Conflict`. If you already logged in with the role in
+[step 4 of the AppRole guide](approle.md), first verify the mount accessor,
+alias name and existing entity. Adopting an alias can move the login to a different
+entity and change its permissions. Use `creationPolicy: Adopt` only after confirming
+the mapping and checking that no other resource owns it.
+
+Save this as `entity-alias.yaml`:
 
 ```yaml
 apiVersion: identity.obco.dev/v1alpha1
@@ -180,6 +184,12 @@ kubectl apply -f group-alias.yaml
 kubectl -n openbao-config wait identitygroup/idp-admins --for=condition=Ready --timeout=2m
 kubectl -n openbao-config wait identitygroupalias/idp-admins --for=condition=Ready --timeout=2m
 ```
+
+An external group gets its members from the identity provider. To share permissions
+across several external groups, create an internal parent and use
+`IdentityGroupMembership.memberGroupSelector` to select the external groups.
+The [large-group lab](../project/labs/ldap-pki.md#large-oidc-groups-and-permission-changes)
+checks the direct and inherited grants independently after each change.
 
 For human access without writing these objects by hand, use an `AccessLayout`
 ([Grant KV access with access levels, grants and layouts](access-model.md)).
@@ -306,7 +316,8 @@ keeps its last value while a write fails. The response lists the entity's `alias
 | symptom | check |
 |---------|-------|
 | an alias or membership reports `ReferenceNotReady` for up to about 30 seconds | it waits for the mount, entity or group it names and retries with a backoff from 2 seconds up to 30 seconds; each level of references can add up to 30 seconds when you apply everything at once |
-| `IdentityEntityAlias` reports `Conflict` | a login created the alias first: delete that alias in OpenBao, or adopt it with `creationPolicy: CreateOrAdopt` |
+| `IdentityEntityAlias` reports `Conflict` | check for an existing owner or a login-created alias before adopting it as described in step 2 |
+| Removing a membership leaves access in place | the default `Orphan` keeps the membership. With `Delete`, another selector can still include the same member. Check direct policies too. In step 1 both Alice and the developers group grant `app-read`. |
 | an OIDC user is not in the external group | the `IdentityGroupAlias` `aliasName` against the groups claim, and the role's `groupsClaim` |
 | `OIDCClient` reports `SecretNotOwned` | a Secret named in `writeSecretRef` exists and was not created by this resource |
 

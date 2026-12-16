@@ -6,11 +6,17 @@ from regression import CHECKS, CORE, RELEASE, plan, select, pin_jobs
 class Regression(unittest.TestCase):
     def test_isolated_changes(self):
         for path, expected in {
+            "hack/lab/plugins/chart/values.yaml": {"lint", "docs-examples", "manifests"},
+            "examples/kind/ldap/simple/config.yaml": {"lint", "docs-examples"},
             "hack/lab/databases/mariadb.yaml": {"lint", "docs-examples"},
             "hack/lab/authentik/values.yaml": {"lint", "docs-examples"},
             ".github/workflows/helm.yml": CHECKS | {"manifests"},
             "gitops/flux/operator/source.yaml": {"lint", "docs-examples", "manifests"},
+            "hack/ci/lab-profiles-test.py": {"lint", "actionlint"},
+            "hack/lab/test_kubectl.py": {"lint", "actionlint"},
             "hack/ci/local-image.sh": CHECKS | {"manifests", "e2e"},
+            "docs/guides/argocd.md": {"docs-examples", "actionlint", "lint"},
+            "docs/guides/flux.md": {"docs-examples", "actionlint", "lint"},
             "docs/guide.md": {"docs-examples", "actionlint"},
             "renovate.json": CHECKS,
             ".github/actions/setup-go/action.yml": CHECKS | {"test", "lint"},

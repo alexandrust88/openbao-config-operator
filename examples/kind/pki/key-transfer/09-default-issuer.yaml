@@ -1,0 +1,13 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIConfig
+metadata:
+  name: transfer-leaves
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: transfer-leaves
+  issuers:
+    default: {issuerName: transfer-issuer}
+    defaultFollowsLatestIssuer: false

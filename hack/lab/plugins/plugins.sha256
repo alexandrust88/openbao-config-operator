@@ -1,0 +1,4 @@
+def2ca548b4a09f0df753ecd19dc8e670a4be4044d57a7c0208528fc340786d8  openbao-plugin-auth-ldap_linux_amd64_v1.tar.gz
+d8f5cdf5dd3b5ed72c342473335717dc705fa1c9801b9dcfe4e2cdeece7121f0  openbao-plugin-secrets-ldap_linux_amd64_v1.tar.gz
+acc7c8a36cc60bdbbf5c4cd7d82fe397013ee430a8b06f0605fb47359d61f7c3  openbao-plugin-auth-ldap_linux_arm64_v8.tar.gz
+713e64f99b1a62a6295a6881bcb4c22de1073fc60b7fa408791bc057c63d0a0d  openbao-plugin-secrets-ldap_linux_arm64_v8.tar.gz

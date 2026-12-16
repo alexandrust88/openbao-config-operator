@@ -1,0 +1,55 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: ldap-oidc-root
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  path: ldap-oidc-kv
+  type: kv
+  options: {version: "2"}
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: KVSecret
+metadata:
+  name: ldap-oidc-root
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  mountPath: ldap-oidc-kv
+  path: shared/config
+  dataFrom:
+    - secretRef: {name: ldap-oidc-root}
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: ldap-oidc-root-session
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: ldap-oidc-session
+  accessorRefs:
+    keycloak:
+      authMountRef: {name: ldap-oidc-root}
+  policy: |
+    path "lab-ldap-data/data/people/{{identity.entity.aliases.${accessor:keycloak}.metadata.ldap_uid}}/marker" {
+      capabilities = ["read"]
+    }
+    path "ldap-oidc-kv/data/shared/config" { capabilities = ["read"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroup
+metadata:
+  name: ldap-oidc-root-session
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: ldap-oidc-session
+  type: internal
+  policies: [ldap-oidc-session]

@@ -40,7 +40,8 @@ intermediate.
     `pki-root/issuer/+/sign-intermediate`. Add `delete` on `<mount>/issuer/*` and `<mount>/key/*`
     only for issuers with `deletionPolicy: Delete`.
 
-- The `bao` CLI, with `BAO_ADDR` and a token that can read the paths in the last step.
+- For the issuance check, set `BAO_ADDR` and use a separate `bao` CLI token with
+  `update` on `pki-int/issue/web`. The operator does not need this permission.
 
 ## 1. Enable two PKI mounts
 
@@ -238,13 +239,15 @@ kubectl -n openbao-config wait pkiissuer/root-2026 pkiissuer/int-2026 pkiconfig/
   pkirole/web --for=condition=Ready --timeout=2m
 ```
 
-OpenBao issues a certificate from the role:
+Request a test certificate and display only the public leaf certificate.
 
 ```bash
-bao write pki-int/issue/web common_name=app.example.com ttl=1h
+bao write -field=certificate pki-int/issue/web common_name=app.example.com ttl=1h
 ```
 
-OpenBao returns a certificate signed by the intermediate, with the root in its chain.
+Expect a PEM certificate signed by the intermediate. This check discards the private key.
+For an application that needs to keep the key and renew the certificate, follow the
+[cert-manager lab](../tutorials/local-lab.md).
 
 ## Troubleshooting
 
@@ -258,8 +261,11 @@ OpenBao returns a certificate signed by the intermediate, with the root in its c
 
 - API reference: [PKIIssuer](../reference/api/secrets.md#pkiissuer),
   [PKIKey](../reference/api/secrets.md#pkikey),
+  [PKIKeyConfig](../reference/api/secrets-pkikeyconfig.md),
   [PKIConfig](../reference/api/secrets.md#pkiconfig),
+  [PKICELRole](../reference/api/secrets-pkicelrole.md),
   [PKIRole](../reference/api/secrets.md#pkirole),
   [PKIAutoTidy](../reference/api/secrets.md#pkiautotidy),
   [PKIACMEConfig](../reference/api/secrets.md#pkiacmeconfig).
 - [SecretsMount](../reference/api/sys.md#secretsmount).
+- [Verify issuance, revocation and trust across namespaces](../project/labs/ldap-pki.md#pki-from-one-issuer-to-a-chain).

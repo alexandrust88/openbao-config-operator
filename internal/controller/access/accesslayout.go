@@ -7,8 +7,6 @@ import (
 
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
-	"sigs.k8s.io/controller-runtime/pkg/handler"
-	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	accessv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/access/v1alpha1"
 	"github.com/alexandrust88/openbao-config-operator/internal/engine"
@@ -23,6 +21,7 @@ import (
 
 // SetupAccessLayout registers the AccessLayout controller with the manager.
 func SetupAccessLayout(mgr ctrl.Manager, conns engine.Connections, opts engine.Options) error {
+	opts.AdditionalAnnotations = []string{accessv1alpha1.AllowDisruptiveUpdateAnnotation}
 	r := engine.New[*accessv1alpha1.AccessLayout](
 		mgr.GetClient(),
 		mgr.GetScheme(),
@@ -34,9 +33,6 @@ func SetupAccessLayout(mgr ctrl.Manager, conns engine.Connections, opts engine.O
 	)
 	return r.SetupWithManager(mgr, func(b *builder.Builder) {
 		b.Watches(&accessv1alpha1.AccessLevel{}, enqueueCiters(mgr.GetClient(), layoutsCiting))
-		// The generation predicate of the engine hides annotation changes, which unblock removals.
-		b.Watches(&accessv1alpha1.AccessLayout{}, &handler.EnqueueRequestForObject{},
-			builder.WithPredicates(predicate.AnnotationChangedPredicate{}))
 	})
 }
 

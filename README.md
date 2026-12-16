@@ -43,10 +43,18 @@ separately. For synchronising application secrets into Kubernetes, see
 | Configure OIDC login, JWT roles and group mappings | [JWT and OIDC authentication](docs/guides/jwt-oidc-auth.md) |
 | Adopt configuration already present in OpenBao | [Import and observe mode](docs/guides/import.md) |
 
-For contributors, from a clone: the [Argo CD lab](docs/how-to/argocd-lab.md) and the [Flux lab](docs/how-to/flux-lab.md)
-test deployment and drift repair from Git, the [OIDC permissions showcase](docs/tutorials/oidc-showcase.md) tests
-user groups, ACL denials and changes to access, and the [local lab](docs/tutorials/local-lab.md) tests identity
-providers, ESO and cert-manager with OpenBao.
+## Explore the integration labs
+
+[Choose a scenario](docs/tutorials/local-lab.md#choose-a-scenario) to run in GitHub Actions or on a disposable kind cluster.
+Each profile starts from the source revision under test. Check the job log for the result on that revision.
+
+| Question | Scenario |
+| --- | --- |
+| What if two resources manage the same OpenBao path? | [Competing policies](docs/project/labs/ldap-pki.md#when-two-resources-claim-one-openbao-path) test conflict, drift repair and adoption across two connections. |
+| Which permissions survive a group change? | [Keycloak and ZITADEL](docs/project/labs/ldap-pki.md#large-oidc-groups-and-permission-changes) check fresh logins after membership or role changes. |
+| Can a directory user sign a certificate and encrypt it? | [LDAP and FreeIPA](docs/project/labs/ldap-pki.md#follow-an-identity-from-login-to-certificate-encryption) combine identity templates, PKI and Transit in root and two child namespaces. |
+| Can a tenant trust another tenant's certificate? | [cert-manager and OpenBao](docs/project/labs/ldap-pki.md#pki-from-one-issuer-to-a-chain) check independent issuers, renewal and revocation. |
+| How does GitOps recover from drift? | [Argo CD](docs/how-to/argocd-lab.md) and [Flux](docs/how-to/flux-lab.md) deploy and reconcile configuration from Git. |
 
 ## Architecture
 
@@ -74,23 +82,26 @@ flowchart LR
   yaml --> gitops --> crs
   crs --> engine
   engine --> adapters
+  crs -- "connectionRef" --> conn
+  engine --> cache
   conn --> cache
   server --> cache
   sa -. "TokenRequest" .-> cache
   sec -. "by reference" .-> engine
-  cache -- "login as the tenant, then read, compare, write only on drift" --> bao
+  cache -- "authenticate and call the OpenBao API" --> bao
 ```
 
-One generic reconciler owns connections, finalizers, creation and deletion policy, conditions, events, metrics and
-requeues; each kind contributes a small adapter with its path, payload and comparison rules
-([ADR 0002](docs/adr/0002-generic-engine-with-adapters.md)). The full design is in
-[docs/architecture.md](docs/architecture.md).
+The [reconciliation engine](docs/architecture.md) resolves the connection, checks ownership,
+compares the desired configuration with OpenBao and reports the result in Kubernetes.
+[Kind adapters](docs/adr/0002-generic-engine-with-adapters.md) define the API path, payload and comparison rules.
+Check [both conditions](docs/reference/status-and-events.md#observedgeneration) against the current generation
+before treating an update as applied.
 
 ## Security model
 
 The platform team controls server addresses, trust roots and allowed tenant namespaces through `BaoServer`.
 Each tenant connection authenticates with its own identity; OpenBao ACLs limit the configuration it can change.
-Credentials are supplied by Secret reference. Resources default to leaving their OpenBao objects in place on
+Keep Secret references and ServiceAccounts in the tenant’s Kubernetes namespace. Resources default to leaving their OpenBao objects in place on
 Kubernetes deletion, with an additional opt-in for destructive deletes.
 
 The default installation watches the whole cluster and needs access to Secrets.
@@ -113,8 +124,9 @@ and [how to enforce signed images](docs/security/release-admission.md).
 - **`BaoEndpoint` escape hatch** for every path without a typed kind, with the same drift, ownership and
   delete-guard rules ([ADR 0006](docs/adr/0006-endpoint-escape-hatch.md)).
 - **Tenants act as themselves.** The platform team declares a cluster-scoped `BaoServer` (address, CA, allowed
-  namespaces and token audiences). A tenant's `BaoConnection` logs in as a ServiceAccount of its own namespace
-  through TokenRequest, never as the operator, so the tenant's OpenBao policy is the limit
+  namespaces and token audiences). A namespaced [`BaoConnection`](docs/reference/connections.md)
+  uses a local ServiceAccount for Kubernetes or JWT login, or a local Secret for token or AppRole login.
+  The resulting OpenBao policies limit the tenant's access
   ([ADR 0003](docs/adr/0003-connections-and-tenant-boundary.md),
   [ADR 0010](docs/adr/0010-openbaoserver-owns-address-and-audiences.md)). The [e2e tests](test/e2e) exercise
   tenant connections and a [two-tenant isolation test](test/e2e/isolation_test.go); the

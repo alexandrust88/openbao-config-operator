@@ -54,7 +54,7 @@ jobs:
           build=true
           if [[ -n "$BASE" && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]]; then
             changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
-            grep -qE '^(\.github/artifacthub-repo\.yml|\.github/pgp-public-key\.asc|\.github/workflows/pages\.yml|README\.md|charts/openbao-config-operator/values|config/crd/bases/|docs/|examples/|examples-generated/|gitops/|hack/docs/|hack/release/check-version\.sh|mkdocs\.yml)' <<<"$changed" ||
+            grep -qE '^(\.github/artifacthub-repo\.yml|\.github/pgp-public-key\.asc|\.github/workflows/(pages|lab)\.yml|README\.md|charts/openbao-config-operator/values|config/crd/bases/|docs/|examples/|examples-generated/|gitops/|hack/coverage-evidence/spec-fields\.csv|hack/docs/|hack/release/check-version\.sh|mkdocs\.yml)' <<<"$changed" ||
               build=false
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"

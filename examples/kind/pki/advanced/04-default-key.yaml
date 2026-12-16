@@ -1,0 +1,14 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIKeyConfig
+metadata:
+  name: demo-default-key
+  namespace: obco-lab
+spec:
+  connectionRef: {kind: BaoConnection, name: lab-openbao}
+  managementPolicy: Manage
+  driftDetection: Enabled
+  driftInterval: 30m
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: demo-issuing
+  defaultKey: signing-key

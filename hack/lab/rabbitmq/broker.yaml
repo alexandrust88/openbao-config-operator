@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: comet}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: comet}
+  template:
+    metadata:
+      labels: {app: comet}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: rabbitmq
+          image: docker.io/library/rabbitmq:4.4.2-management-alpine@sha256:53c360f1f7622315f4c38615bc3b6f52a4cbfe331f248049083e5a80a73be38a
+          ports:
+            - {name: management, containerPort: 15672}
+            - {name: amqp, containerPort: 5672}
+          env:
+            - {name: RABBITMQ_DEFAULT_USER, value: comet-admin}
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef: {name: comet-admin, key: password}
+          startupProbe:
+            tcpSocket: {port: management}
+            periodSeconds: 3
+            failureThreshold: 70
+          readinessProbe:
+            tcpSocket: {port: amqp}
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/rabbitmq}
+            - {name: logs, mountPath: /var/log/rabbitmq}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: data, emptyDir: {}}
+        - {name: logs, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: comet}
+spec:
+  selector: {app: comet}
+  ports:
+    - {name: amqp, port: 5672}
+    - {name: management, port: 15672}

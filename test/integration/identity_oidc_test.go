@@ -83,7 +83,10 @@ func testOIDCProviderChain(ctx context.Context, t *testing.T, e env) {
 			Algorithm: "ES256", AllowedClientIDs: []string{"*"}}}
 	mustCreate(ctx, t, e.k8s, key)
 	waitFor(t, "key ready", func() error { return expectReady(ctx, e.k8s, key) })
-	if err := oidcExpect(ctx, e.bao, keyPath, map[string]any{"algorithm": "ES256", "rotation_period": "43200"}); err != nil {
+	if err := oidcExpect(ctx, e.bao, keyPath, map[string]any{"algorithm": "ES256", "rotation_period": "43200", "verification_ttl": "21600"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := oidcExpectLists(ctx, e.bao, keyPath, map[string][]string{"allowed_client_ids": {"*"}}); err != nil {
 		t.Fatal(err)
 	}
 	mustWrite(ctx, t, e.bao, keyPath, map[string]any{"rotation_period": "1h"})
@@ -95,7 +98,9 @@ func testOIDCProviderChain(ctx context.Context, t *testing.T, e env) {
 	mustCreate(ctx, t, e.k8s, role)
 	waitFor(t, "role ready with client id", func() error { return oidcExpectID(ctx, e.k8s, role) })
 	mustWrite(ctx, t, e.bao, rolePath, map[string]any{"ttl": "30m"})
-	waitFor(t, "role repaired", func() error { return oidcExpect(ctx, e.bao, rolePath, map[string]any{"ttl": "3600"}) })
+	waitFor(t, "role repaired", func() error {
+		return oidcExpect(ctx, e.bao, rolePath, map[string]any{"ttl": "3600", "key": "itest-key", "template": role.Spec.Template, "client_id": role.Status.ID})
+	})
 
 	scope := &identityv1alpha1.OIDCScope{ObjectMeta: metav1.ObjectMeta{Name: "itest-scope", Namespace: namespace},
 		Spec: identityv1alpha1.OIDCScopeSpec{ResourceSpec: spec, Description: "groups",
@@ -103,7 +108,9 @@ func testOIDCProviderChain(ctx context.Context, t *testing.T, e env) {
 	mustCreate(ctx, t, e.k8s, scope)
 	waitFor(t, "scope ready", func() error { return expectReady(ctx, e.k8s, scope) })
 	mustWrite(ctx, t, e.bao, scopePath, map[string]any{"description": "tampered"})
-	waitFor(t, "scope repaired", func() error { return oidcExpect(ctx, e.bao, scopePath, map[string]any{"description": "groups"}) })
+	waitFor(t, "scope repaired", func() error {
+		return oidcExpect(ctx, e.bao, scopePath, map[string]any{"description": "groups", "template": scope.Spec.Template})
+	})
 
 	entity, err := e.bao.Write(ctx, "identity/entity", map[string]any{"name": "itest-alice"})
 	if err != nil {
@@ -162,6 +169,43 @@ func testOIDCProviderChain(ctx context.Context, t *testing.T, e env) {
 	mustWrite(ctx, t, e.bao, providerPath, map[string]any{"scopes_supported": []string{}})
 	waitFor(t, "provider repaired", func() error { return oidcExpectLists(ctx, e.bao, providerPath, wantProvider) })
 	oidcExpectNoWrites(t, "OIDCProvider")
+
+	if err := oidcExpect(ctx, e.bao, providerPath, map[string]any{"issuer": "https://bao.example.com:8200/v1/" + providerPath}); err != nil {
+		t.Fatal(err)
+	}
+	if err := oidcExpect(ctx, e.bao, clientPath, map[string]any{
+		"client_type": "confidential", "key": "itest-key", "access_token_ttl": "7200",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantClient := map[string][]string{
+		"redirect_uris": {"https://app.example.com/a", "https://app.example.com/b"}, "assignments": {"itest-assignment"},
+	}
+	if err := oidcExpectLists(ctx, e.bao, clientPath, wantClient); err != nil {
+		t.Fatal(err)
+	}
+
+	previousClient := oidcClient.DeepCopy()
+	oidcClient.Spec.RedirectURIs = []string{"https://app.example.com/a"}
+	if err := e.k8s.Patch(ctx, oidcClient, client.MergeFrom(previousClient)); err != nil {
+		t.Fatal(err)
+	}
+	wantClient["redirect_uris"] = []string{"https://app.example.com/a"}
+	waitFor(t, "client drops retired callback and keeps assignment", func() error {
+		return oidcExpectLists(ctx, e.bao, clientPath, wantClient)
+	})
+	previousProvider := provider.DeepCopy()
+	provider.Spec.AllowedClients = nil
+	provider.Spec.ScopesSupported = nil
+	if err := e.k8s.Patch(ctx, provider, client.MergeFrom(previousProvider)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "provider removes all clients and scopes without deleting the client", func() error {
+		if err := oidcExpectLists(ctx, e.bao, providerPath, map[string][]string{"allowed_client_ids": {}, "scopes_supported": {}}); err != nil {
+			return err
+		}
+		return oidcExpect(ctx, e.bao, clientPath, map[string]any{"client_id": oidcClient.Status.ID})
+	})
 
 	for _, step := range []struct {
 		obj  client.Object
@@ -299,7 +343,11 @@ func oidcExpectLists(ctx context.Context, bao openbao.Client, path string, want 
 		return err
 	}
 	for key, values := range want {
-		raw, _ := data[key].([]any)
+		value, found := data[key]
+		raw, ok := value.([]any)
+		if !found || (!ok && value != nil) {
+			return fmt.Errorf("%s %s: missing or invalid list", path, key)
+		}
 		got := make([]string, 0, len(raw))
 		for _, v := range raw {
 			got = append(got, fmt.Sprint(v))

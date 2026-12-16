@@ -1,0 +1,36 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata: {name: root-markers, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  path: group-markers
+  type: kv
+  options: {version: "2"}
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: root-shared, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: probe-shared
+  policy: |
+    path "group-markers/data/shared" { capabilities = ["create", "update"] }
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: root-first, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: probe-first
+  policy: |
+    path "group-markers/data/first" { capabilities = ["create", "update"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: root-last, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: probe-last
+  policy: |
+    path "group-markers/data/last" { capabilities = ["create", "update"] }

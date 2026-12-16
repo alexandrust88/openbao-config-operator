@@ -53,6 +53,7 @@ func TestIntegrationAuthCredentials(t *testing.T) {
 
 	t.Run(authITApprole, func(t *testing.T) { testAuthCredAppRole(ctx, t, e) })
 	t.Run("tokenrole", func(t *testing.T) { testAuthCredTokenRole(ctx, t, e) })
+	t.Run("token-policy-boundaries", func(t *testing.T) { testTokenPolicyBoundaries(ctx, t, e) })
 	t.Run("cert", func(t *testing.T) { testAuthCredCert(ctx, t, e) })
 	t.Run("userpass", func(t *testing.T) { testAuthCredUserpass(ctx, t, e) })
 	t.Run("defaults", func(t *testing.T) { testAuthCredDefaults(ctx, t, e) })
@@ -311,6 +312,89 @@ func testAuthCredTokenRole(ctx context.Context, t *testing.T, e env) {
 	}
 	waitFor(t, "token role deleted", func() error { return expectAbsent(ctx, e.bao, path) })
 	waitFor(t, "token role resource gone", func() error { return expectGone(ctx, e.k8s, role) })
+}
+
+func testTokenPolicyBoundaries(ctx context.Context, t *testing.T, e env) {
+	const child = "token-theta"
+	const name = "falcon-issuer"
+	mustWrite(ctx, t, e.bao, "sys/namespaces/"+child, nil)
+	for _, ns := range []string{"", child} {
+		team := "gamma"
+		if ns != "" {
+			team = "theta"
+		}
+		t.Run(team, func(t *testing.T) {
+			bao := e.bao.WithNamespace(ns)
+			spec := builtinAuthDeleteSpec()
+			spec.Namespace = ns
+			role := &authv1alpha1.TokenRole{
+				ObjectMeta: metav1.ObjectMeta{Name: name + "-" + team, Namespace: namespace},
+				Spec: authv1alpha1.TokenRoleSpec{
+					ResourceSpec: spec, Name: name,
+					AllowedPolicies:        []string{"falcon-read"},
+					AllowedPoliciesGlob:    []string{team + "-*"},
+					DisallowedPolicies:     []string{team + "-admin"},
+					DisallowedPoliciesGlob: []string{team + "-private-*"},
+					Renewable:              new(false), Orphan: new(true),
+					TokenBaseFields: authv1alpha1.TokenBaseFields{TokenNoDefaultPolicy: new(true)},
+				},
+			}
+			mustCreate(ctx, t, e.k8s, role)
+			waitFor(t, "scoped token role ready", func() error { return expectReady(ctx, e.k8s, role) })
+			path := "auth/token/roles/" + name
+			for key, want := range map[string]string{
+				"renewable": "false", "orphan": "true", "token_no_default_policy": "true",
+			} {
+				if err := authCredExpect(ctx, bao, path, key, want); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			issue := func(policy, denial string) {
+				t.Helper()
+				_, err := bao.Write(ctx, "auth/token/create/"+name, map[string]any{
+					"policies": []string{policy}, "ttl": "30s",
+				})
+				if denial == "" {
+					if err != nil {
+						t.Fatalf("permitted policy %s rejected: %v", policy, err)
+					}
+					return
+				}
+				var response *openbao.ResponseError
+				if !errors.As(err, &response) || response.StatusCode != 400 || !strings.Contains(response.Error(), denial) {
+					t.Fatalf("policy %s: expected role denial %q, got %v", policy, denial, err)
+				}
+			}
+			const outside = "must be subset of the role's allowed policies"
+			const denied = "is disallowed by this role"
+			issue("falcon-read", "")
+			issue(team+"-ops", "")
+			issue(team+"-admin", denied)
+			issue(team+"-private-read", denied)
+			issue("other-ops", outside)
+
+			role.Spec.AllowedPoliciesGlob = nil
+			if err := e.k8s.Update(ctx, role); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "removed token policy glob", func() error {
+				if err := expectReady(ctx, e.k8s, role); err != nil {
+					return err
+				}
+				if role.Status.ObservedGeneration != role.Generation {
+					return errors.New("waiting for token role update")
+				}
+				return nil
+			})
+			issue(team+"-ops", outside)
+			issue("falcon-read", "")
+			if err := e.k8s.Delete(ctx, role); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "scoped token role deleted", func() error { return expectAbsent(ctx, bao, path) })
+		})
+	}
 }
 
 func testAuthCredCert(ctx context.Context, t *testing.T, e env) {

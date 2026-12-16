@@ -11,14 +11,15 @@ Every typed kind, with links to its fields and YAML examples. The design is in t
 `RaftAutopilot` (raft storage), work only on a server that has them. Configuration paths without a typed kind are
 listed in [API coverage](api-coverage.md#endpoint-only-paths); use `BaoEndpoint` for them. The external-plugin
 kinds stay in the code but are disabled by default behind `--enable-plugin-kinds` (chart `pluginKinds.enabled`)
-until plugin support ([phase 5](maintainers/roadmap.md#phases)) works end to end.
+pending [per-plugin verification](project/tech-debt.md#td-004-unconfirmed-paths-and-external-plugin-kinds).
 
 !!! warning "Plugin kinds are experimental"
 
-    The 52 external-plugin kinds are experimental. They are not run against a server, and their paths marked
-    `(u)` come from documentation, not OpenBao source. No coverage claim counts on them: the
-    [API coverage](api-coverage.md) share for OpenBao 2.7.2, the figure this documentation cites, contains no
-    plugin-kind path.
+    The 52 plugin-gated kinds require separate plugins and backends. The
+    [OpenLDAP lab](project/labs/ldap-pki.md#ldap-and-browser-login) covers six LDAP kinds.
+    The [FreeIPA scenario](project/labs/ldap-pki.md#follow-an-identity-from-login-to-certificate-encryption)
+    uses the LDAP auth plugin. These tests do not establish support for other plugins.
+    The [OpenBao 2.7.2 API snapshot](api-coverage.md) excludes plugin paths.
 
 Counts: 127 rows, one per CRD in `config/crd/bases`: 75 built-in kinds and 52 plugin-gated kinds.
 The built-in kinds are `BaoServer`, the two connection kinds, `BaoEndpoint` and 71 typed
@@ -47,8 +48,8 @@ Destructive kinds delete only with the annotation `obco.dev/allow-destructive-de
 - **status**:
     - `implemented`: types, adapter and unit coverage; wired into the manager.
     - `integration-tested`: implemented, and verified against a running OpenBao server.
-    - `plugin-gated`: experimental; implemented, but not verified against a server, because OpenBao
-      2.7.2 does not ship the plugin; disabled by default.
+    - `plugin-gated`: implemented, experimental and disabled by default. Check the plugin's
+      test prerequisites before enabling it.
     - `in progress`: being implemented now; not in the code yet.
     - `planned`: a later phase.
 - **evidence**: for contributors, the source files that verify the kind against OpenBao; `live` means it reached
@@ -108,9 +109,9 @@ adapter returns its full payload with declared defaults. Write-only fields (abse
 | [`CertAuthRole`](reference/api/auth-certauthrole.md) · [example](reference/examples/auth.md#certauthrole) | `auth/<b>/certs/<name>` | builtin | 7 | integration-tested | `auth_credentials_test.go`, live |  |
 | [`CertAuthCRL`](reference/api/auth-certauthcrl.md) · [example](reference/examples/auth.md#certauthcrl) | `auth/<b>/crls/<name>` | builtin | 7 | integration-tested | `secrets_gaps_test.go`, live | exactly one of `crl` (write-only PEM) or `url`; a missing CRL is HTTP 400 |
 | [`UserpassUser`](reference/api/auth-userpassuser.md) · [example](reference/examples/auth.md#userpassuser) | `auth/<b>/users/<name>` | builtin | 7 | integration-tested | `auth_credentials_test.go`, live | `password` write-only, from a Secret ref |
-| [`LDAPAuthConfig`](reference/api/auth-ldapauthconfig.md) · [example](reference/examples/auth.md#ldapauthconfig) | `auth/<b>/config` | external-plugin | 6 | plugin-gated | - | `bindpass` write-only (u) |
-| [`LDAPAuthGroup`](reference/api/auth-ldapauthgroup.md) · [example](reference/examples/auth.md#ldapauthgroup) | `auth/<b>/groups/<name>` | external-plugin | 6 | plugin-gated | - |  |
-| [`LDAPAuthUser`](reference/api/auth-ldapauthuser.md) · [example](reference/examples/auth.md#ldapauthuser) | `auth/<b>/users/<name>` | external-plugin | 6 | plugin-gated | - |  |
+| [`LDAPAuthConfig`](reference/api/auth-ldapauthconfig.md) · [example](reference/examples/auth.md#ldapauthconfig) | `auth/<b>/config` | external-plugin | 6 | plugin-gated | [LDAP lab](project/labs/ldap-pki.md) | `bindpass` write-only (u) |
+| [`LDAPAuthGroup`](reference/api/auth-ldapauthgroup.md) · [example](reference/examples/auth.md#ldapauthgroup) | `auth/<b>/groups/<name>` | external-plugin | 6 | plugin-gated | [LDAP lab](project/labs/ldap-pki.md) |  |
+| [`LDAPAuthUser`](reference/api/auth-ldapauthuser.md) · [example](reference/examples/auth.md#ldapauthuser) | `auth/<b>/users/<name>` | external-plugin | 6 | plugin-gated | [LDAP lab](project/labs/ldap-pki.md) |  |
 | [`KerberosAuthConfig`](reference/api/auth-kerberosauthconfig.md) · [example](reference/examples/auth.md#kerberosauthconfig) | `auth/<b>/config` | external-plugin | 6 | plugin-gated | - | keytab write-only (u) |
 | [`KerberosAuthLDAPConfig`](reference/api/auth-kerberosauthldapconfig.md) · [example](reference/examples/auth.md#kerberosauthldapconfig) | `auth/<b>/config/ldap` | external-plugin | 6 | plugin-gated | - |  |
 | [`KerberosAuthGroup`](reference/api/auth-kerberosauthgroup.md) · [example](reference/examples/auth.md#kerberosauthgroup) | `auth/<b>/groups/<name>` | external-plugin | 6 | plugin-gated | - |  |
@@ -167,9 +168,9 @@ adapter returns its full payload with declared defaults. Write-only fields (abse
 | [`RabbitMQConfig`](reference/api/secrets-rabbitmqconfig.md) · [example](reference/examples/secrets.md#rabbitmqconfig) | `<m>/config/connection`, `<m>/config/lease` | builtin | 6 | integration-tested | `secrets_credentials_test.go`, live | `password` write-only; two writes (`Writer`); built into 2.7.2; listed under phase 6 pending an [open question](maintainers/roadmap.md#open-questions) |
 | [`RabbitMQRole`](reference/api/secrets-rabbitmqrole.md) · [example](reference/examples/secrets.md#rabbitmqrole) | `<m>/roles/<name>` | builtin | 6 | integration-tested | `secrets_credentials_test.go`, live |  |
 | [`TOTPKey`](reference/api/secrets-totpkey.md) · [example](reference/examples/secrets.md#totpkey) | `<m>/keys/<name>` | builtin | 4 | integration-tested | `secrets_engines_test.go`, live | with `generate=true` the barcode and URL are returned once; destructive ([ADR 0013](adr/0013-destructive-delete-guard.md)) |
-| [`LDAPSecretsConfig`](reference/api/secrets-ldapsecretsconfig.md) · [example](reference/examples/secrets.md#ldapsecretsconfig) | `<m>/config` | external-plugin | 6 | plugin-gated | - | `bindpass` write-only |
-| [`LDAPSecretsDynamicRole`](reference/api/secrets-ldapsecretsdynamicrole.md) · [example](reference/examples/secrets.md#ldapsecretsdynamicrole) | `<m>/role/<name>` | external-plugin | 6 | plugin-gated | - |  |
-| [`LDAPSecretsStaticRole`](reference/api/secrets-ldapsecretsstaticrole.md) · [example](reference/examples/secrets.md#ldapsecretsstaticrole) | `<m>/static-role/<name>` | external-plugin | 6 | plugin-gated | - |  |
+| [`LDAPSecretsConfig`](reference/api/secrets-ldapsecretsconfig.md) · [example](reference/examples/secrets.md#ldapsecretsconfig) | `<m>/config` | external-plugin | 6 | plugin-gated | [LDAP lab](project/labs/ldap-pki.md) | `bindpass` write-only |
+| [`LDAPSecretsDynamicRole`](reference/api/secrets-ldapsecretsdynamicrole.md) · [example](reference/examples/secrets.md#ldapsecretsdynamicrole) | `<m>/role/<name>` | external-plugin | 6 | plugin-gated | [LDAP lab](project/labs/ldap-pki.md) |  |
+| [`LDAPSecretsStaticRole`](reference/api/secrets-ldapsecretsstaticrole.md) · [example](reference/examples/secrets.md#ldapsecretsstaticrole) | `<m>/static-role/<name>` | external-plugin | 6 | plugin-gated | [LDAP lab](project/labs/ldap-pki.md) |  |
 | [`AWSSecretsConfig`](reference/api/secrets-awssecretsconfig.md) · [example](reference/examples/secrets.md#awssecretsconfig) | `<m>/config/root`, `<m>/config/lease` | external-plugin (u) | after 6 | plugin-gated | - | secret key write-only |
 | [`AWSSecretsRole`](reference/api/secrets-awssecretsrole.md) · [example](reference/examples/secrets.md#awssecretsrole) | `<m>/roles/<name>` | external-plugin (u) | after 6 | plugin-gated | - |  |
 | [`AzureSecretsConfig`](reference/api/secrets-azuresecretsconfig.md) · [example](reference/examples/secrets.md#azuresecretsconfig) | `<m>/config` | external-plugin (u) | after 6 | plugin-gated | - |  |

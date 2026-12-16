@@ -13,6 +13,7 @@ For contributors working in a clone, this page runs the in-cluster ZITADEL profi
 - Nine human users and nine service users (`admin`, `read`, `ops` × root/alpha/beta)
 - Browser OIDC; human ID tokens on JWT discovery and JWKS mounts; machine client-credentials JWTs
 - Complement Token Action emitting a `groups` array OpenBao can consume
+- In each namespace, demote the admin to reader, check admin denial and reader access on fresh logins, then restore and verify admin access
 - Wrong-role, wrong-tenant, wrong-audience, wrong-issuer and bad-signature rejection
 
 ## Prerequisites
@@ -37,7 +38,8 @@ npm ci --ignore-scripts --prefix hack/lab/browser
 hack/lab/provider-test.sh zitadel
 ```
 
-Repeat only the tests:
+To repeat only the tests, use the same disposable lab within the bootstrap token’s one-day lifetime.
+Recreate older fixtures that lack the user grant IDs required to restore permissions.
 
 ```bash
 source hack/lab/common.sh

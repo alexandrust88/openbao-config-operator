@@ -16,6 +16,7 @@ import urllib.request
 from bootstrap import apply, connection, kubectl, namespace
 from identity import NoBaoRedirect
 
+TENANTS = {"root": "", "child": "lab-pki", "child2": "lab-pki-2"}
 APP_NAMESPACE = "obco-lab-pki"
 BAO_NAMESPACE = "lab-pki"
 PREFIX = ""
@@ -24,8 +25,12 @@ PREFIX = ""
 def select_tenant(tenant):
     global APP_NAMESPACE, BAO_NAMESPACE, PREFIX
     APP_NAMESPACE = "obco-lab-pki-" + tenant
-    BAO_NAMESPACE = "" if tenant == "root" else "lab-pki"
+    BAO_NAMESPACE = TENANTS[tenant]
     PREFIX = tenant + "-"
+
+
+def service_host(app_namespace):
+    return "service." + app_namespace + ".svc"
 
 
 LABEL = {"lab.obco.dev/profile": "pki"}
@@ -36,7 +41,7 @@ def resource(group, kind, name, spec):
     def references(value):
         if isinstance(value, dict):
             for key, child in value.items():
-                if key in ("issuerRef", "policyRefs"):
+                if key in ("issuerRef", "keyRef", "policyRefs"):
                     for ref in child if isinstance(child, list) else [child]:
                         ref["name"] = PREFIX + ref["name"]
                 else:
@@ -93,8 +98,8 @@ def up():
     resource("secrets", "PKIRole", "pki-localhost", {
         "mountPath": "pki-intermediate", "name": "localhost",
         "issuer": {"issuerRef": {"name": "pki-intermediate"}},
-        "allowedDomains": ["localhost"], "allowLocalhost": True,
-        "allowBareDomains": True, "allowSubdomains": True,
+        "allowedDomains": ["localhost", "app.localhost", service_host(APP_NAMESPACE)], "allowLocalhost": True,
+        "allowBareDomains": True, "allowSubdomains": False,
         "allowIPSANs": False, "allowWildcardCertificates": False,
         "keyType": "ec", "keyBits": 256, "maxTTL": "24h", "ttl": "1h"})
     resource("sys", "AuthMount", "pki-kubernetes", {"path": "cert-manager", "type": "kubernetes"})
@@ -126,7 +131,7 @@ def up():
                                  "serviceAccountRef": {"name": "cert-manager-issuer"}}}}}})
     wait_ready("issuer", "openbao", APP_NAMESPACE)
     apply({"apiVersion": "cert-manager.io/v1", "kind": "Certificate", "metadata": {"name": "localhost", "namespace": APP_NAMESPACE}, "spec": {
-        "secretName": "localhost-tls", "commonName": "localhost", "dnsNames": ["localhost", "app.localhost"],
+        "secretName": "localhost-tls", "commonName": "localhost", "dnsNames": ["localhost", "app.localhost", service_host(APP_NAMESPACE)],
         "duration": "1h", "renewBefore": "20m", "privateKey": {"algorithm": "ECDSA", "size": 256, "rotationPolicy": "Always"},
         "issuerRef": {"name": "openbao"}}})
     wait_ready("certificate", "localhost", APP_NAMESPACE)
@@ -137,7 +142,7 @@ def get_tls():
     return json.loads(kubectl("-n", APP_NAMESPACE, "get", "secret", "localhost-tls", "-o", "json"))["data"]
 
 
-def check_tls(data, expected_root, expected_intermediate):
+def check_tls(data, expected_root, expected_intermediate, extra_hosts=()):
     with tempfile.TemporaryDirectory(prefix="obco-pki-") as tmp:
         files = {key: base64.b64decode(data[key]) for key in ("tls.crt", "tls.key")}
         _, separator, delivered_chain = files["tls.crt"].partition(b"-----END CERTIFICATE-----")
@@ -154,7 +159,7 @@ def check_tls(data, expected_root, expected_intermediate):
         subprocess.run(["openssl", "x509", "-in", tmp + "/tls.crt", "-out", tmp + "/leaf.crt"], check=True)
         subprocess.run(["openssl", "verify", "-CAfile", tmp + "/root.crt", "-no-CApath",
                         tmp + "/intermediate.crt"], check=True, stdout=subprocess.DEVNULL)
-        for host in ("localhost", "app.localhost"):
+        for host in ("localhost", "app.localhost", *extra_hosts):
             subprocess.run(["openssl", "verify", "-CAfile", tmp + "/root.crt", "-no-CApath",
                             "-untrusted", tmp + "/delivered-chain.crt", "-verify_hostname", host,
                             tmp + "/leaf.crt"], check=True, stdout=subprocess.DEVNULL)
@@ -164,6 +169,54 @@ def check_tls(data, expected_root, expected_intermediate):
         private_key = subprocess.check_output(["openssl", "pkey", "-in", tmp + "/tls.key", "-pubout"])
         if cert_key != private_key:
             raise RuntimeError("Certificate and private key do not match")
+
+
+def check_denied_request(csr, forbidden):
+    obj = {"apiVersion": "cert-manager.io/v1", "kind": "CertificateRequest",
+           "metadata": {"generateName": "foreign-dns-", "namespace": APP_NAMESPACE},
+           "spec": {"issuerRef": {"name": "openbao"}, "duration": "1h",
+                    "request": base64.b64encode(csr.encode()).decode()}}
+    name = kubectl("create", "-f", "-", "-o", "name", data=obj).decode().strip()
+    try:
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            status = json.loads(kubectl("-n", APP_NAMESPACE, "get", name, "-o", "json")).get("status", {})
+            if status.get("certificate"):
+                raise RuntimeError("cert-manager issued a foreign service DNS certificate")
+            for condition in status.get("conditions", []):
+                if condition["type"] == "Ready" and condition.get("reason") == "Failed":
+                    message = condition.get("message", "")
+                    if condition["status"] == "False" and forbidden in message and "not allowed by this role" in message:
+                        return
+                    raise RuntimeError("cert-manager failed without the expected DNS rejection")
+            time.sleep(2)
+        raise RuntimeError("cert-manager did not reject the foreign DNS request")
+    finally:
+        kubectl("-n", APP_NAMESPACE, "delete", name, "--timeout=30s")
+
+
+def check_identity_boundaries(request, csr, token):
+    def denied_login(name, audience, target):
+        jwt = kubectl("-n", APP_NAMESPACE, "create", "token", name,
+                      "--audience=" + audience, "--duration=10m").decode().strip()
+        status, response = request("auth/cert-manager/login", {"role": "cert-manager", "jwt": jwt},
+                                   target_namespace=target)
+        if status not in (400, 403):
+            unexpected = (response or {}).get("auth", {}).get("client_token")
+            if unexpected:
+                request("auth/token/revoke-self", {}, unexpected, target)
+            raise RuntimeError(f"Unexpected ServiceAccount login response in {target or 'root'}: HTTP {status}")
+
+    denied_login("cert-manager-issuer", "wrong-audience", BAO_NAMESPACE)
+    denied_login("default", "vault://" + APP_NAMESPACE + "/openbao", BAO_NAMESPACE)
+    for tenant, other in TENANTS.items():
+        if other == BAO_NAMESPACE:
+            continue
+        status, _ = request("pki-intermediate/sign/localhost", {"csr": csr, "ttl": "1h"}, token, other)
+        if status != 403:
+            raise RuntimeError(f"Cross-tenant signing returned HTTP {status}, expected 403")
+        # A token with the target issuer's correct audience must still fail its namespace binding.
+        denied_login("cert-manager-issuer", f"vault://obco-lab-pki-{tenant}/openbao", other)
 
 
 def test_permissions():
@@ -224,19 +277,18 @@ def test_permissions():
         status, result = request("auth/cert-manager/login", {"role": "cert-manager", "jwt": jwt})
         if status != 200:
             raise RuntimeError(f"Issuer ServiceAccount login returned HTTP {status}")
-        wrong_jwt = kubectl("-n", APP_NAMESPACE, "create", "token", "cert-manager-issuer",
-                            "--audience=wrong-audience", "--duration=10m").decode().strip()
-        wrong_status, _ = request("auth/cert-manager/login", {"role": "cert-manager", "jwt": wrong_jwt})
-        if wrong_status not in (400, 403):
-            raise RuntimeError("Wrong-audience login was not denied")
         token = result["auth"]["client_token"]
         try:
             status, _ = request("pki-intermediate/sign/localhost", {"csr": csr, "ttl": "1h"}, token)
             if status != 200:
                 raise RuntimeError(f"Allowed CSR signing returned HTTP {status}")
+            check_identity_boundaries(request, csr, token)
+            other = next(key for key, ns in TENANTS.items() if ns != BAO_NAMESPACE)
+            forbidden = service_host("obco-lab-pki-" + other)
             with tempfile.TemporaryDirectory(prefix="obco-denied-csr-") as directory:
                 denied_csr = subprocess.run(["openssl", "req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
-                                             "-nodes", "-keyout", directory + "/key", "-subj", "/CN=forbidden.example.invalid"],
+                                             "-nodes", "-keyout", directory + "/key", "-subj", "/CN=" + forbidden,
+                                             "-addext", "subjectAltName=DNS:" + forbidden],
                                             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode()
                 status, _ = request("pki-intermediate/sign/localhost", {"csr": denied_csr, "ttl": "1h"}, token)
                 if status != 400:
@@ -244,13 +296,7 @@ def test_permissions():
             status, _ = request("sys/policies/acl/lab-forbidden", {"policy": 'path "*" { capabilities = ["deny"] }'}, token)
             if status != 403:
                 raise RuntimeError(f"Issuer policy mutation returned HTTP {status}, expected 403")
-            other = "lab-pki" if not BAO_NAMESPACE else ""
-            status, _ = request("pki-intermediate/sign/localhost", {"csr": csr, "ttl": "1h"}, token, other)
-            if status != 403:
-                raise RuntimeError(f"Cross-tenant signing returned HTTP {status}, expected 403")
-            foreign_status, _ = request("auth/cert-manager/login", {"role": "cert-manager", "jwt": jwt}, target_namespace=other)
-            if foreign_status not in (400, 403):
-                raise RuntimeError("Foreign tenant ServiceAccount login was not denied")
+            check_denied_request(denied_csr, forbidden)
             print("PASS: tenant-scoped signing, policy denial, audience and cross-tenant isolation")
         finally:
             status, _ = request("auth/token/revoke-self", {}, token)
@@ -266,7 +312,8 @@ def test():
     wait_ready("certificate", "localhost", APP_NAMESPACE)
     expected_root, expected_intermediate = test_permissions()
     original = get_tls()
-    check_tls(original, expected_root, expected_intermediate)
+    hosts = (service_host(APP_NAMESPACE),)
+    check_tls(original, expected_root, expected_intermediate, hosts)
     certificate = json.loads(kubectl("-n", APP_NAMESPACE, "get", "certificate", "localhost", "-o", "json"))
     conditions = [c for c in certificate["status"].get("conditions", []) if c["type"] != "Issuing"]
     conditions.append({"type": "Issuing", "status": "True", "reason": "ManuallyTriggered",
@@ -277,7 +324,7 @@ def test():
     while time.monotonic() < deadline:
         renewed = get_tls()
         if renewed["tls.crt"] != original["tls.crt"] and renewed["tls.key"] != original["tls.key"]:
-            check_tls(renewed, expected_root, expected_intermediate)
+            check_tls(renewed, expected_root, expected_intermediate, hosts)
             original = renewed
             break
         time.sleep(2)
@@ -292,19 +339,46 @@ def test():
         if result.strip():
             replacement = json.loads(result)["data"]
             if replacement["tls.crt"] != original["tls.crt"] and replacement["tls.key"] != original["tls.key"]:
-                check_tls(replacement, expected_root, expected_intermediate)
+                check_tls(replacement, expected_root, expected_intermediate, hosts)
                 wait_ready("certificate", "localhost", APP_NAMESPACE)
                 print("PASS: localhost SANs, trust chain, matching key, and TLS Secret recovery with key rotation")
-                return
+                return (expected_root, base64.b64decode(replacement["tls.crt"])), base64.b64decode(original["tls.crt"])
         time.sleep(2)
     raise RuntimeError("cert-manager did not replace the deleted TLS Secret within 180s")
 
 
+def verify_tenant_trust(chains):
+    if set(chains) != set(TENANTS):
+        raise RuntimeError("Incomplete cert-manager trust matrix")
+    with tempfile.TemporaryDirectory(prefix="obco-trust-") as directory:
+        for tenant, (_, bundle) in chains.items():
+            leaf, _, chain = bundle.partition(b"-----END CERTIFICATE-----")
+            with open(directory + "/chain", "wb") as stream:
+                stream.write(chain)
+            for issuer, (ca, _) in chains.items():
+                with open(directory + "/root", "wb") as stream:
+                    stream.write(ca)
+                result = subprocess.run(["openssl", "verify", "-no-CApath", "-CAfile", directory + "/root",
+                                         "-untrusted", directory + "/chain", "-verify_hostname", "localhost"],
+                                        input=leaf + b"-----END CERTIFICATE-----\n", capture_output=True)
+                if (result.returncode == 0) != (tenant == issuer):
+                    raise RuntimeError(f"Unexpected trust for {tenant} certificate against {issuer} root")
+
+
 if __name__ == "__main__":
-    for tenant in ("root", "child"):
+    chains, retired = {}, {}
+    for tenant in TENANTS:
         select_tenant(tenant)
-        {"up": up, "test": test}[sys.argv[1]]()
+        if sys.argv[1] == "up":
+            up()
+        elif sys.argv[1] == "test":
+            chains[tenant], retired[tenant] = test()
+        else:
+            raise SystemExit("Expected up or test")
     if sys.argv[1] == "test":
+        verify_tenant_trust(chains)
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "pki"))
+        from scenarios import test_examples
         from protocols import test_protocols
-        test_protocols()
+        test_examples()
+        test_protocols(chains, retired)

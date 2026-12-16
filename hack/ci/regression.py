@@ -32,11 +32,15 @@ def affected(path):
         return CHECKS
     if path in {"renovate.json", ".github/dependabot.yml"}:
         return CHECKS
+    if path in {"hack/ci/lab-profiles.py", "hack/ci/lab-profiles-test.py", "hack/lab/test_kubectl.py"}:
+        return {"lint", "actionlint"}
     if path.startswith(("hack/ci/", "hack/github/", "test/dependencies/")):
         return CORE | CHECKS
     if path.startswith(("hack/lab/browser/", "hack/lab/saas/")):
         return {"lint", "saas-browser-harness"}
-    if path.startswith(("hack/lab/", "gitops/")):
+    if path.startswith("hack/lab/plugins/chart/"):
+        return {"lint", "docs-examples", "manifests"}
+    if path.startswith(("hack/lab/", "gitops/", "examples/kind/")):
         return {"lint", "docs-examples"}
     if path.startswith(("hack/chart/", "charts/", "config/rbac/")):
         return {"manifests", "verify-generated", "e2e", "actionlint"}
@@ -48,6 +52,8 @@ def affected(path):
         return {"lint", "livekit", "e2e", "actionlint"}
     if path.startswith("test/integration/"):
         return {"lint", "integration-shard"}
+    if path in {"docs/guides/argocd.md", "docs/guides/argocd-cm-health.yaml", "docs/guides/flux.md"}:
+        return {"docs-examples", "actionlint", "lint"}
     if path.startswith(("test/docs/", "docs/", "hack/docs/")) or path in {"README.md", "mkdocs.yml"}:
         return {"docs-examples", "actionlint"}
     if path in {"Dockerfile", ".dockerignore"}:

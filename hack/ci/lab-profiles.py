@@ -6,8 +6,9 @@ import sys
 
 SQL = ["db-postgresql", "db-mysql", "db-mariadb"]
 DATABASES = SQL + ["db-cassandra", "db-influxdb", "db-valkey"]
-IDENTITY = ["identity", "authentik", "zitadel"]
-DEFAULT = IDENTITY + ["transit", "eso", "pki", "ldap"] + DATABASES
+IDENTITY = ["identity", "authentik", "zitadel", "ldap", "groups"]
+DIRECTORIES = ["ldap", "freeipa"]
+DEFAULT = IDENTITY + ["freeipa", "ownership", "audit", "rabbitmq", "transit", "eso", "pki"] + DATABASES
 DB_FILES = {
     "common.py": DATABASES,
     "provider_utils.py": DATABASES,
@@ -19,32 +20,49 @@ DB_FILES = {
 
 
 def for_path(path):
+    if path in ("hack/ci/lab-profiles-test.py", "hack/lab/test_kubectl.py"):
+        return []
+    if path in ("Makefile", "hack/e2e/openbao.yaml"):
+        return DEFAULT
+    if path.startswith(("internal/engine/", "hack/lab/ownership/", "examples/kind/ownership/")):
+        return ["ownership"]
+    if path.startswith(("hack/lab/groups/", "examples/kind/groups/")):
+        return ["groups"]
     if path in ("hack/lab/install-chart.sh", "hack/lab/charts.sha256", "hack/lab/test_chart_pins.py"):
         return ["authentik", "eso", "pki"]
     if path.startswith(("hack/lab/hsm/", "hack/lab/nethsm/", "hack/lab/gitops/")):
         return []
     if path.startswith("hack/lab/databases/"):
         return DB_FILES.get(path.removeprefix("hack/lab/databases/"), DEFAULT)
-    if path.startswith(("api/", "internal/controller/")):
-        name = path.rsplit("/", 1)[-1]
-        for prefix, profiles in (("jwt", IDENTITY), ("database", DATABASES), ("pki", ["pki"]),
-                                 ("ldap", ["ldap"]), ("transit", ["transit"])):
+    if path.startswith(("api/", "internal/controller/", "config/crd/bases/")):
+        name = path.rsplit("/", 1)[-1].split(".obco.dev_")[-1]
+        for prefix, profiles in (("kubernetesauth", ["rabbitmq", "transit", "eso", "pki"]),
+                                 ("rabbitmq", ["rabbitmq"]), ("jwt", IDENTITY), ("database", DATABASES), ("audit", ["audit"]),
+                                 ("pki", DIRECTORIES + ["pki"]), ("ldap", DIRECTORIES),
+                                 ("passwordpolic", ["ownership"]), ("aclpolic", DIRECTORIES + ["groups"]), ("transit", DIRECTORIES + ["transit"])):
             if name.startswith(prefix):
                 return profiles
-        return IDENTITY if "/identity/" in path else []
+        return IDENTITY + ["freeipa"] if "/identity/" in path or "/identity.obco.dev_" in path else []
     for patterns, profiles in (
         (("hack/lab/authentik.py", "hack/lab/authentik/*", "hack/lab/test_authentik.py"), ["authentik"]),
         (("hack/lab/zitadel.py", "hack/lab/zitadel/*", "hack/lab/test_zitadel.py"), ["zitadel"]),
-        (("hack/lab/provider-test.sh", "hack/lab/saas/operator_lab.py", "hack/lab/saas/jwt_*.py",
-          "hack/lab/saas/browser.mjs"), ["authentik", "zitadel"]),
+        (("hack/lab/provider-test.sh", "hack/lab/saas/jwt_*.py"), ["authentik", "zitadel"]),
+        (("hack/lab/saas/operator_lab.py", "hack/lab/saas/browser.mjs"), ["authentik", "zitadel", "ldap", "groups"]),
         (("hack/lab/saas/*",), []),
         (("hack/lab/browser/*", ".github/actions/browser-deps/*"), IDENTITY),
-        (("hack/lab/identity-up.sh", "hack/lab/keycloak.yaml"), ["identity", "eso"]),
+        (("hack/lab/identity-up.sh",), ["identity", "eso"]),
+        (("hack/lab/keycloak.yaml",), ["identity", "ldap", "groups", "eso"]),
         (("hack/lab/keycloak*", "hack/lab/test_keycloak*", "hack/lab/identity-*.sh"), ["identity"]),
+        (("hack/lab/rabbitmq/*", "examples/kind/rabbitmq/*"), ["rabbitmq"]),
+        (("hack/lab/audit/*", "examples/kind/audit/*"), ["audit"]),
+        (("hack/lab/freeipa/*", "examples/kind/freeipa/*"), ["freeipa"]),
+        (("hack/lab/combined/*", "examples/kind/combined/*", "examples/kind/ldap/simple/*",
+          "hack/lab/plugins/*"), DIRECTORIES),
         (("hack/lab/*transit*", "examples/apps/transit/*"), ["transit"]),
         (("hack/lab/eso*", "hack/lab/test_eso.py", "examples/recipes/generated-credentials/*"), ["eso"]),
-        (("hack/lab/pki*", "hack/lab/test_pki.py"), ["pki"]),
-        (("hack/lab/plugins/*",), ["ldap"]),
+        (("hack/lab/*kind_coverage.py",), ["ldap", "groups", "pki"]),
+        (("examples/kind/pki/*", "hack/lab/pki*", "hack/lab/test_pki.py"), ["pki"]),
+        (("examples/kind/ldap/*", "hack/lab/federation/*"), ["ldap"]),
         (("hack/lab/*database*", "hack/lab/test_postgresql*", "gitops/databases/chart/*"), DATABASES),
     ):
         if any(fnmatchcase(path, pattern) for pattern in patterns):
@@ -68,7 +86,14 @@ def profiles(event, requested):
         return [requested]
     if event == "pull_request":
         changed = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"])
-        return affected(changed.decode(errors="surrogateescape").split("\0")[:-1])
+        paths = changed.decode(errors="surrogateescape").split("\0")[:-1]
+        if "Makefile" in paths:
+            diff = subprocess.check_output(["git", "diff", "-U0", "HEAD^1", "HEAD", "--", "Makefile"])
+            if not any(b"lab-" in line or b"hack/lab/" in line for line in diff.splitlines()):
+                paths.remove("Makefile")
+                if not paths:
+                    return []
+        return affected(paths)
     return DEFAULT
 
 

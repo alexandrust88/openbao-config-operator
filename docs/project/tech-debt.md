@@ -22,7 +22,7 @@ repair, steady state and delete; a two-tenant e2e test (`test/e2e/isolation_test
 In the e2e workflow, `test/livekit/kind.sh` also applies the live kit (the overlay kinds, plus the database kinds
 against PostgreSQL) to a three-node Raft OpenBao with TLS and persistent volumes (`hack/e2e/openbao.yaml`), logged
 in with non-root tokens (Kubernetes auth, AppRole and an orphan token under an `admin` policy). The kit records exceptions in
-`test/livekit/coverage-exclusions.yaml`. The separate LDAP lab exercises three plugin-gated kinds. [Live CRD coverage](verification.md#live-crd-coverage)
+`test/livekit/coverage-exclusions.yaml`. The separate LDAP lab exercises six plugin-gated kinds. [Live CRD coverage](verification.md#live-crd-coverage)
 has the counts.
 
 Exit criteria: the per-kind tests run against a server with persistent storage, TLS and a
@@ -52,8 +52,8 @@ Status: open
 
 Rows marked `(u)` in the [kind catalogue](../kinds.md) take their path from documentation, not from
 OpenBao source. Golden payload tests check request construction for plugin-gated kinds.
-The [LDAP lab](verification.md#user-and-workload-integration-lab) exercises the three LDAP
-auth kinds on a running server. The remaining plugin-gated kinds lack equivalent live tests.
+The [LDAP lab](verification.md#user-and-workload-integration-lab) exercises the six LDAP auth and
+secrets kinds on a running server. The remaining plugin-gated kinds lack equivalent live tests.
 
 Exit criteria: before an external-plugin kind is un-gated ([phase 6](../maintainers/roadmap.md#phases)), confirm its path in the plugin source and run
 it once against a server with the plugin registered through `Plugin`; remove the `(u)` mark.
