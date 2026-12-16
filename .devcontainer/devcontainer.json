@@ -2,7 +2,7 @@
   "name": "Kubebuilder DevContainer",
   "image": "golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c",
   "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2.17.0@sha256:25b9f05705ffba7dbe503230ac76081419306f8c8bc88e0ce78c4ecd99a0c78c": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4.1.4@sha256:c3202a8024b7ccf5248b65c5574b5217149c77a1bec458e463ddb832a55362eb": {
       "moby": false,
       "dockerDefaultAddressPool": "base=172.30.0.0/16,size=24"
     },
