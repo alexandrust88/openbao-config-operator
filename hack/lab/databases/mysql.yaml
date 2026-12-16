@@ -37,7 +37,7 @@ items:
               type: RuntimeDefault
           initContainers:
             - name: prepare-tls
-              image: docker.io/library/mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+              image: docker.io/library/mysql:26.7.0@sha256:625f74ddf93652d9d0f8d4ea7d741b9189554a5e96d27bb770abd0902d89c6e3
               command:
                 - sh
                 - -ec
@@ -67,7 +67,7 @@ items:
                   mountPath: /tls
           containers:
             - name: mysql
-              image: docker.io/library/mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+              image: docker.io/library/mysql:26.7.0@sha256:625f74ddf93652d9d0f8d4ea7d741b9189554a5e96d27bb770abd0902d89c6e3
               args:
                 - --require-secure-transport=ON
                 - --ssl-ca=/etc/mysql/tls/ca.crt
