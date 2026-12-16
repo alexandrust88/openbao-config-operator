@@ -27,7 +27,7 @@ NAMESPACE = 'obco-lab-authentik'
 ORIGIN = 'http://authentik.obco-lab-authentik.svc:9000'
 ISSUER = ORIGIN + '/application/o/openbao/'
 # renovate: datasource=helm depName=authentik registryUrl=https://charts.goauthentik.io
-CHART_VERSION = '2026.8.5'
+CHART_VERSION = '2026.11.0'
 VALUES_FILE = identity.ROOT / 'hack/lab/authentik/values.yaml'
 # renovate: datasource=docker depName=docker.io/library/postgres
 POSTGRES = 'docker.io/library/postgres:16.16-alpine@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e'
