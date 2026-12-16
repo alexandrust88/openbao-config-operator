@@ -23,7 +23,7 @@ jobs:
   preview:
     name: Preview labels
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -41,7 +41,7 @@ jobs:
   sync:
     name: Sync labels
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.ref_protected
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read

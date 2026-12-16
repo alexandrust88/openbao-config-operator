@@ -19,7 +19,7 @@ jobs:
 
   # The nightly run catches advisories published since the last build.
   govulncheck-nightly:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -33,7 +33,7 @@ jobs:
       - run: make govulncheck
 
   renovate-dashboard:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       issues: read # look up the hosted Renovate dependency dashboard

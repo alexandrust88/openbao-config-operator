@@ -26,7 +26,7 @@ jobs:
   verify-tag:
     outputs:
       object: ${{ steps.signed.outputs.object }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -81,7 +81,7 @@ jobs:
 
   version:
     needs: [ci, e2e, secrets-check, osv]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -163,7 +163,7 @@ jobs:
 
   build-image:
     needs: version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -201,7 +201,7 @@ jobs:
   dry-run:
     if: github.event_name == 'workflow_dispatch'
     needs: [version, build-image]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -264,7 +264,7 @@ jobs:
   image:
     if: github.event_name == 'push'
     needs: [version, build-image]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     environment: release
     permissions:
@@ -427,7 +427,7 @@ jobs:
 
   chart:
     needs: [version, image, platform-provenance]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: release
     permissions:
@@ -550,7 +550,7 @@ jobs:
   # air-gapped mirrors (ocm transfer --copy-resources). Immutable, signed with the same identity as the rest.
   ocm:
     needs: [version, image, chart]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: release
     permissions:
@@ -631,7 +631,7 @@ jobs:
 
   assets:
     needs: [version, image, chart, ocm]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment: release
     permissions:
@@ -705,7 +705,7 @@ jobs:
   release:
     needs: [verify-tag, version, assets, slsa-watcher]
     environment: release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write # create the GitHub release and upload its assets
@@ -756,7 +756,7 @@ jobs:
     needs: [version, release]
     continue-on-error: true
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       pull-requests: write # relabel the merged release pull request

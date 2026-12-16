@@ -61,7 +61,7 @@ concurrency:
 
 jobs:
   select:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -82,7 +82,7 @@ jobs:
     needs: select
     if: needs.select.outputs.profiles != '[]'
     name: lab / ${{ matrix.profile }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:
       contents: read

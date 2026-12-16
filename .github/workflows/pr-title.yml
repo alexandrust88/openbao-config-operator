@@ -19,7 +19,7 @@ concurrency:
 jobs:
   conventional-commit:
     name: Conventional commit title
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 2
     permissions: {}
     steps:

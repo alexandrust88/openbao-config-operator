@@ -31,7 +31,7 @@ jobs:
     if: >-
       !cancelled() && (needs.scope.result != 'success' ||
       contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'renovate-config'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -69,7 +69,7 @@ jobs:
     if: >-
       !cancelled() && (needs.scope.result != 'success' ||
       contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'actionlint'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -107,7 +107,7 @@ jobs:
     if: >-
       !cancelled() && (needs.scope.result != 'success' ||
       contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'zizmor'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -141,7 +141,7 @@ jobs:
     if: >-
       !cancelled() && (needs.scope.result != 'success' ||
       contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'pinact'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -170,7 +170,7 @@ jobs:
     if: >-
       !cancelled() && (needs.scope.result != 'success' ||
       contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'poutine'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -197,7 +197,7 @@ jobs:
     name: gate / workflows
     if: always() && github.event_name == 'pull_request'
     needs: [scope, actionlint, zizmor, pinact, poutine, renovate-config]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
