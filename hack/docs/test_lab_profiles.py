@@ -25,6 +25,9 @@ class LabGuideTests(unittest.TestCase):
         guide = (ROOT / "docs/tutorials/local-lab.md").read_text()
         section = guide.split("## Choose a scenario\n", 1)[1].split("\n## ", 1)[0]
         rows = re.findall(r"^\| `([^`]+)` \| `([^`]+)` \|", section, re.M)
+        ci_only = re.findall(r"^\| `([^`]+)` \| GitHub Actions only \|", section, re.M)
+        for name in ci_only:
+            self.assertIn(f"gh workflow run lab.yml --ref \"$ref\" -f profile={name}", guide)
         targets = set(re.findall(r"^(lab-[a-z-]+):", (ROOT / "Makefile").read_text(), re.M))
         database = (ROOT / "docs/project/labs/database-lab.md").read_text().split("\n## ", 1)[0]
         profiles = set(re.findall(r"`(db-[a-z]+)`", database))
@@ -37,4 +40,4 @@ class LabGuideTests(unittest.TestCase):
             else:
                 self.assertEqual(target, "lab-" + name)
                 profiles.add(name)
-        self.assertCountEqual(["all", *profiles], choices)
+        self.assertCountEqual(["all", *ci_only, *profiles], choices)
