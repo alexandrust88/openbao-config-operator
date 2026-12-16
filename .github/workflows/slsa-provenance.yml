@@ -22,7 +22,8 @@ jobs:
           ATTESTER_VERSION: v0.1.2
           ATTESTER_SHA256: 4b931854d4062039293473aad5db3bd28ed7da3a14542ddc0d29a468f3533809
         run: |
-          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_PROTECTED" == true ]]
+          jq -e '.created == true' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$GH_WORKFLOW" == "$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" ]]
           curl -fsSL --retry 3 "https://github.com/slsa-framework/attester/releases/download/$ATTESTER_VERSION/slsa-attester-$ATTESTER_VERSION-linux-amd64" -o observer
           echo "$ATTESTER_SHA256  observer" | sha256sum --check

@@ -60,17 +60,13 @@ lab_kubectl -n openbao wait pod -l openbao-active=true --for=condition=Ready --t
 image=${LAB_OPERATOR_IMAGE:-example.com/openbao-config-operator:lab}
 if [[ -z ${LAB_OPERATOR_IMAGE:-} ]]; then
   make docker-build-host IMG="$image"
-  id=$(docker image inspect "$image" --format '{{.Id}}')
-  id=${id#sha256:}
-  immutable="${image%:*}:${id:0:12}"
-  docker tag "$image" "$immutable"
-  image=$immutable
 fi
+image=$(hack/ci/local-image.sh "$image")
 "$kind" load docker-image "$image" --name "$cluster"
 "$helm" upgrade --install openbao-config-operator charts/openbao-config-operator \
   --kube-context "$LAB_CONTEXT" --namespace openbao-config-operator-system --create-namespace \
   "${values[@]}" --set-string "image.repository=${image%:*}" --set-string "image.tag=${image##*:}" \
-  --set-string image.digest= --wait --timeout 5m
+  --set-string image.digest= --set image.pullPolicy=Never --wait --timeout 5m
 hack/lab/bootstrap.sh
 if [[ $profile == postgres ]]; then
   if ! lab_kubectl -n "$LAB_NAMESPACE" get secret live-db-root >/dev/null 2>&1; then

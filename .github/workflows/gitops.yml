@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/gitops.yml'
       - 'hack/lab/gitops/**'
+      - 'hack/lab/charts.sha256'
+      - 'hack/lab/install-chart.sh'
       - 'hack/lab/databases/common.py'
       - 'hack/lab/databases/sql_common.py'
       - 'hack/lab/databases/provider_utils.py'
@@ -53,6 +55,9 @@ jobs:
         with:
           tools-only: "true"
           tool-set: kind-helm
+      - name: Check Argo CD chart pins and guide before cluster setup
+        if: matrix.provider == 'argocd'
+        run: python3 -B -m unittest discover -s hack/lab -p test_chart_pins.py
       - name: Exercise the documented GitOps command
         run: |
           set -o pipefail

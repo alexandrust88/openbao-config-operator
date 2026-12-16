@@ -19,6 +19,8 @@ DB_FILES = {
 
 
 def for_path(path):
+    if path in ("hack/lab/install-chart.sh", "hack/lab/charts.sha256", "hack/lab/test_chart_pins.py"):
+        return ["authentik", "eso", "pki"]
     if path.startswith(("hack/lab/hsm/", "hack/lab/nethsm/", "hack/lab/gitops/")):
         return []
     if path.startswith("hack/lab/databases/"):

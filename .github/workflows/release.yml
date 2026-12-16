@@ -15,7 +15,7 @@ permissions: {}
 
 # One release at a time across all tags: parallel runs race on --latest and on the registry metadata pushes.
 concurrency:
-  group: release
+  group: ${{ github.event_name == 'push' && 'release' || 'release-dry-run' }}
   cancel-in-progress: false
 
 env:
@@ -24,6 +24,8 @@ env:
 
 jobs:
   verify-tag:
+    outputs:
+      object: ${{ steps.signed.outputs.object }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -43,10 +45,14 @@ jobs:
           test "$CREATED" = true
       - run: hack/release/verify-tag-test.sh
       - name: Require an authorized signed release tag
+        id: signed
         if: github.event_name == 'push'
         env:
           RELEASE_SSH_PUBLIC_KEY: ${{ vars.RELEASE_SSH_PUBLIC_KEY }}
-        run: hack/release/verify-tag.sh "$GITHUB_REF_NAME" "$(git rev-parse "$GITHUB_SHA^{commit}")"
+        run: |
+          hack/release/verify-tag.sh "$GITHUB_REF_NAME" "$(git rev-parse "$GITHUB_SHA^{commit}")"
+          object=$(git rev-parse --verify "refs/tags/$GITHUB_REF_NAME^{tag}")
+          echo "object=$object" >> "$GITHUB_OUTPUT"
 
   ci:
     needs: verify-tag
@@ -246,10 +252,12 @@ jobs:
         with:
           name: release-dryrun
           path: |
-            .tmp/release-dryrun
-            !.tmp/release-dryrun/oci
-            !.tmp/release-dryrun/*.tar
-            !.tmp/release-dryrun/keys/*.key
+            .tmp/release-dryrun/dist
+            .tmp/release-dryrun/sig
+            .tmp/release-dryrun/keys/dryrun.pub
+            .tmp/release-dryrun/keys/dryrun-helm.asc
+            .tmp/release-dryrun/provenance.json
+            .tmp/release-dryrun/release-notes.md
           retention-days: 7
           if-no-files-found: error
 
@@ -381,11 +389,13 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           docker buildx imagetools create --tag "$IMAGE:$TAG" --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
-          tagged=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{json .Manifest}}' | jq -r .digest)
-          if [ "$tagged" != "$DIGEST" ]; then
-            echo "::error::$IMAGE:$TAG resolves to $tagged, not $DIGEST"
-            exit 1
-          fi
+          for alias in "$TAG" "$VERSION"; do
+            tagged=$(bin/oras resolve "$IMAGE:$alias")
+            if [ "$tagged" != "$DIGEST" ]; then
+              echo "::error::$IMAGE:$alias resolves to $tagged, expected $DIGEST"
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-sbom
@@ -693,7 +703,7 @@ jobs:
 
   # pages.yml rebuilds the docs site and the Helm repository index after this workflow succeeds on a tag push.
   release:
-    needs: [version, assets, slsa-watcher]
+    needs: [verify-tag, version, assets, slsa-watcher]
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -709,22 +719,33 @@ jobs:
           name: dist
           path: release
       - name: Create the GitHub release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
+          VERIFIED_TAG_OBJECT: ${{ needs.verify-tag.outputs.object }}
         run: |
-          # Latest only for the highest stable version, so a backport release does not take it over.
+          # Only published stable releases count. A failed release can leave a newer tag behind.
           flags=(--latest=false)
           if [[ $TAG == *-* ]]; then
             flags+=(--prerelease)
             prev=$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)
           else
-            highest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+            versions=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+              --limit 1000 --json tagName --jq '.[].tagName | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))')
+            highest=$(printf '%s\n' "$versions" "$TAG" | sort -V | tail -n 1)
             [ "$highest" = "$TAG" ] && flags=(--latest)
             prev=$(git describe --tags --abbrev=0 --match 'v*' --exclude 'v*-*' "$TAG^" 2>/dev/null || true)
           fi
           [ -n "$prev" ] && flags+=(--notes-start-tag "$prev")
+          # Recheck the signed tag object after all approval and build delays.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+          [[ -n "$VERIFIED_TAG_OBJECT" && "$current" == "$VERIFIED_TAG_OBJECT" ]] || {
+            echo "::error::Release tag changed after signature verification"
+            exit 1
+          }
           cd release
+          (cd dist && sha256sum --check --strict sha256sums.txt)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
             --notes-file notes/release-notes.md --generate-notes "${flags[@]}" \
             dist/install.yaml dist/crds.yaml dist/*.tgz dist/*.tgz.prov dist/*.json dist/*.intoto.jsonl dist/ocm-component-descriptor.yaml \

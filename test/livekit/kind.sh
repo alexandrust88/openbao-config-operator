@@ -96,7 +96,7 @@ kubectl -n "$operator_ns" create secret generic livekit-token-file --from-file=t
 # The chart rolls out while OpenBao starts and the Secrets are created; conn-cluster-token-file reads the token file.
 "$helm" upgrade --install openbao-config-operator charts/openbao-config-operator \
   --namespace "$operator_ns" --create-namespace \
-  --set "image.repository=${E2E_IMG%:*}" --set "image.tag=${E2E_IMG##*:}" --set-string image.digest= \
+  --set "image.repository=${E2E_IMG%:*}" --set-string "image.tag=${E2E_IMG##*:}" --set-string image.digest= --set image.pullPolicy=Never \
   --set "extraArgs={--drift-interval-critical=1m,--drift-interval-standard=1m}" \
   --set-json 'extraVolumes=[{"name":"livekit-token-file","secret":{"secretName":"livekit-token-file"}}]' \
   --set-json 'extraVolumeMounts=[{"name":"livekit-token-file","mountPath":"/var/run/openbao","readOnly":true}]' \

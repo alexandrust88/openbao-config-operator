@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Chart lifecycle checks against a throwaway kind cluster: release packaging, fresh install, upgrade from the newest
+# Chart lifecycle checks against a throwaway kind cluster: release packaging, fresh install, upgrade from the pinned
 # released chart, rollback, uninstall with and without crds.keep, reinstall with crds.install=false and the
 # crds.install/crds.keep guard. Every step asserts cluster or release state, not only exit codes. The last step deletes
 # the operator's CRDs, so the script only runs against a kind-* context.
@@ -8,8 +8,6 @@
 #   IMAGE             manager image already loaded into the kind cluster, as repository:tag (required)
 #   KIND_CLUSTER      kind cluster name (default obco-helm); the script uses the context kind-$KIND_CLUSTER
 #   CHART_DIR         chart under test (default charts/openbao-config-operator)
-#   PREVIOUS_CHART    released chart to upgrade from (default oci://ghcr.io/alexandrust88/charts/openbao-config-operator)
-#   PREVIOUS_VERSION  released chart version (default: the newest version of PREVIOUS_CHART)
 #   NAMESPACE         release namespace (default openbao-config-operator)
 #   ARTIFACTS_DIR     where diagnostics are written on failure (default .tmp/helm-lifecycle)
 #   HELM, KUBECTL, YQ tool overrides (default helm, kubectl, yq from PATH); jq and git come from PATH
@@ -20,16 +18,12 @@ cd "$(dirname "$0")/../.."
 IMAGE=${IMAGE:-}
 KIND_CLUSTER=${KIND_CLUSTER:-obco-helm}
 CHART_DIR=${CHART_DIR:-charts/openbao-config-operator}
-PREVIOUS_CHART=${PREVIOUS_CHART:-oci://ghcr.io/alexandrust88/charts/openbao-config-operator}
-PREVIOUS_VERSION=${PREVIOUS_VERSION:-}
 NAMESPACE=${NAMESPACE:-openbao-config-operator}
 ARTIFACTS_DIR=${ARTIFACTS_DIR:-.tmp/helm-lifecycle}
 helm_bin=${HELM:-helm}
 kubectl_bin=${KUBECTL:-kubectl}
 yq_bin=${YQ:-yq}
 
-# Releases before 1.0.0 were withdrawn (ADR 0025 moved the API to obco.dev); upgrades are only checked from 1.0.0 on.
-min_previous_version=1.0.0
 release=openbao-config-operator
 nokeep_release=obco-nokeep
 nokeep_namespace=$NAMESPACE-nokeep
@@ -67,15 +61,14 @@ diagnostics() {
     h -n "$ns" history "$release" || true
     h -n "$ns" history "$nokeep_release" || true
     k -n "$ns" get deploy,rs,pods,lease -o wide || true
-    k -n "$ns" describe deploy || true
-    k -n "$ns" logs -l app.kubernetes.io/name=openbao-config-operator --all-containers --prefix --tail=300 || true
-    k -n "$ns" logs -l app.kubernetes.io/name=openbao-config-operator --all-containers --prefix --previous --tail=100 || true
   done
   k get pods -A -o wide || true
-  k get events -A --sort-by=.lastTimestamp | tail -n 150 || true
+  k get events -A --sort-by=.lastTimestamp \
+    -o custom-columns=NS:.metadata.namespace,OBJECT:.involvedObject.name,TYPE:.type,REASON:.reason |
+    tail -n 150 || true
   k get crd -o custom-columns='NAME:.metadata.name,RELEASE:.metadata.annotations.meta\.helm\.sh/release-name,POLICY:.metadata.annotations.helm\.sh/resource-policy,CHART:.metadata.labels.helm\.sh/chart' |
     grep -E 'NAME|obco\.dev' || true
-  k -n "$cr_namespace" get aclpolicies.sys.obco.dev -o yaml || true
+  k -n "$cr_namespace" get aclpolicies.sys.obco.dev -o name || true
 }
 
 on_exit() {
@@ -226,7 +219,7 @@ case ${IMAGE##*/} in
   *) fail "IMAGE must be repository:tag, got $IMAGE" ;;
 esac
 pr_image_args=(--set "image.repository=${IMAGE%:*}" --set-string "image.tag=${IMAGE##*:}" --set-string image.digest=
-  --set image.pullPolicy=IfNotPresent)
+  --set image.pullPolicy=Never)
 k config get-contexts "$context" >/dev/null 2>&1 || fail "no kube context $context; create the cluster with make setup-test-e2e KIND_CLUSTER=$KIND_CLUSTER"
 chart_version=$("$yq_bin" '.version' "$CHART_DIR/Chart.yaml")
 chart_name=$("$yq_bin" '.name' "$CHART_DIR/Chart.yaml")
@@ -262,35 +255,21 @@ plugin_installed=$(live_crds_json | jq -r --rawfile plugins hack/chart/plugin-cr
 [ -z "$plugin_installed" ] || fail "plugin CRDs installed without pluginKinds.enabled: $plugin_installed"
 assert_leader "$NAMESPACE" "$release"
 
-step "c. upgrade from the newest released chart to $pr_chart"
+step "c. upgrade from the pinned released chart to $pr_chart"
 h uninstall "$release" -n "$NAMESPACE" --wait --timeout "$helm_timeout"
 assert_no_release "$NAMESPACE" "$release"
 assert_crds keep
-if [ -z "$PREVIOUS_VERSION" ]; then
-  if PREVIOUS_VERSION=$("$helm_bin" show chart "$PREVIOUS_CHART" 2>"$work/show.err" | "$yq_bin" '.version'); then
-    echo "lifecycle: newest released chart: $PREVIOUS_CHART $PREVIOUS_VERSION"
-  else
-    echo "lifecycle: SKIP upgrade from a release: no chart at $PREVIOUS_CHART ($(cat "$work/show.err"))"
-    PREVIOUS_VERSION=
-  fi
-fi
-if [ -n "$PREVIOUS_VERSION" ] && [ "$(printf '%s\n%s\n' "$min_previous_version" "$PREVIOUS_VERSION" | sort -V | head -n1)" != "$min_previous_version" ]; then
-  echo "lifecycle: SKIP upgrade from $PREVIOUS_VERSION: released before $min_previous_version, on the withdrawn API"
-  PREVIOUS_VERSION=
-fi
-if [ -n "$PREVIOUS_VERSION" ]; then
-  h install "$release" "$PREVIOUS_CHART" --version "$PREVIOUS_VERSION" -n "$NAMESPACE" \
-    --set-string podAnnotations.obco-lifecycle/step=previous --wait --timeout "$helm_timeout"
-  previous_chart=$chart_name-$PREVIOUS_VERSION
-else
-  echo "lifecycle: no usable release; revision 1 is $pr_chart, so the upgrade and rollback cover $pr_chart -> $pr_chart only"
-  h install "$release" "$CHART_DIR" -n "$NAMESPACE" "${pr_image_args[@]}" \
-    --set-string podAnnotations.obco-lifecycle/step=previous --wait --timeout "$helm_timeout"
-  previous_chart=$pr_chart
-fi
+source_file=gitops/flux/operator/source.yaml
+previous_digest=$("$yq_bin" -e '.spec.ref.digest' "$source_file")
+[[ $previous_digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "invalid upgrade chart digest"
+previous_ref=$("$yq_bin" -e '.spec.url' "$source_file")@$previous_digest
+previous_chart=$chart_name-$("$yq_bin" -e '.spec.ref.tag' "$source_file")
+h install "$release" "$previous_ref" -n "$NAMESPACE" \
+  --set-string podAnnotations.obco-lifecycle/step=previous --wait --timeout "$helm_timeout"
 assert_revision "$NAMESPACE" "$release" 1 "$previous_chart"
 assert_available "$NAMESPACE" "$release"
 previous_image=$(deployment_image "$NAMESPACE" "$release")
+[[ $previous_image =~ @sha256:[0-9a-f]{64}$ ]] || fail "released chart must pin the manager by digest"
 k create namespace "$cr_namespace" --dry-run=client -o yaml | k apply -f -
 k apply -f - <<EOF
 apiVersion: sys.obco.dev/v1alpha1

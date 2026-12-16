@@ -62,8 +62,8 @@ class AuthentikTests(unittest.TestCase):
         values = json.loads(subprocess.check_output([yq, '-o=json', '.', str(authentik.VALUES_FILE)], text=True))
         image = values['global']['image']
         self.assertEqual(image['repository'], 'ghcr.io/goauthentik/server')
-        self.assertRegex(image['tag'], r'^\d+\.\d+\.\d+$')
-        self.assertRegex(image['digest'], r'^sha256:[0-9a-f]{64}$')
+        self.assertRegex(image['tag'], r'^\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$')
+        self.assertNotIn('digest', image, 'the chart appends this to the already pinned tag')
         self.assertEqual(values['authentik']['existingSecret']['secretName'], 'authentik-config')
         self.assertFalse(values['postgresql']['enabled'])
         for workload in ('server', 'worker'):
@@ -86,11 +86,12 @@ class AuthentikTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'Authentik Helm installation failed'):
                     authentik.up()
                 command = run.call_args.args[0]
-                self.assertEqual(command[0], expected)
+                self.assertEqual(command[0], str(authentik.identity.ROOT / 'hack/lab/install-chart.sh'))
+                self.assertEqual(command[1], expected)
                 self.assertEqual(command[command.index('--values') + 1], str(authentik.VALUES_FILE))
                 self.assertNotIn('input', run.call_args.kwargs)
                 self.assertIn('--kube-context', command)
-                self.assertIn('--version', command)
+                self.assertEqual(command[3:6], ['authentik', authentik.CHART_VERSION, 'authentik'])
                 self.assertNotIn('bootstrap-token', ' '.join(command))
 
     def test_api_error_is_sanitized_and_never_retries_mutations(self):

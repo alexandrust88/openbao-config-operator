@@ -7,7 +7,7 @@ import sys
 GATES = {
     "quality": ("lint", "verify-generated", "api-coverage"),
     "tests": ("test", "integration"),
-    "regression": ("namespaces", "livekit"),
+    "regression": ("namespaces", "livekit", "saas-browser-harness"),
     "helm": ("manifests",),
     "docs": ("docs-examples",),
     "security": ("govulncheck",),

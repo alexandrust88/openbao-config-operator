@@ -32,7 +32,7 @@ required_checks=(
   "Conventional commit title" pages
 )
 individual=(
-  lint test integration namespaces livekit verify-generated api-coverage govulncheck manifests docs-examples
+  lint test integration namespaces livekit verify-generated api-coverage govulncheck manifests docs-examples saas-browser-harness
   actionlint zizmor pinact poutine renovate-config
 )
 gates=(

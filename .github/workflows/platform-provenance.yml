@@ -24,7 +24,8 @@ jobs:
     steps:
       - name: Require the release workflow and a tag push
         run: |
-          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_PROTECTED" == true ]]
+          jq -e '.created == true' "$GITHUB_EVENT_PATH" >/dev/null
           [[ "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" ]]
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

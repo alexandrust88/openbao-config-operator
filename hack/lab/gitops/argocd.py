@@ -50,8 +50,8 @@ def install(h):
     helm = str(common.ROOT / 'bin/helm')
     common.run([helm, 'repo', 'add', 'argo', CHART_REPOSITORY, '--force-update'])
     common.run([helm, 'repo', 'update', 'argo'])
-    common.run([helm, 'upgrade', '--install', 'argocd', 'argo/argo-cd',
-                '--version', CHART_VERSION, '--kube-context', h.context,
+    common.run([str(common.ROOT / 'hack/lab/install-chart.sh'), helm, '', 'argo/argo-cd',
+                CHART_VERSION, 'argocd', '--kube-context', h.context,
                 '--namespace', NAMESPACE, '--create-namespace', '--values', str(EXAMPLES / 'values/argocd.yaml'),
                 '--wait', '--timeout', '10m'], timeout=660)
     for crd in ('applications.argoproj.io', 'appprojects.argoproj.io'):

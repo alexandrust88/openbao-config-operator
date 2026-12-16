@@ -190,12 +190,12 @@ list: empty.
 | Require signed commits | optional (`REQUIRE_SIGNED_COMMITS=true` in the script). Squash merges made in the GitHub UI are signed by GitHub, so this only constrains direct pushes to release branches |
 
 The settings script defines the following individual checks. The live ruleset can differ.
-On 15 December 2026 the `main` ruleset required 22 of these checks, excluding
-`docs-examples` and `renovate-config`. Compare the live list before applying settings.
+On 16 December 2026 the `main` ruleset required 22 of these checks, excluding
+`docs-examples`, `saas-browser-harness` and `renovate-config`. Compare the live list before applying settings.
 
 | Workflow | Check |
 |----------|-------|
-| `ci.yml` | `lint`, `test`, `integration`, `namespaces`, `livekit`, `verify-generated`, `api-coverage`, `govulncheck`, `manifests`, `docs-examples` |
+| `ci.yml` | `lint`, `test`, `integration`, `namespaces`, `livekit`, `verify-generated`, `api-coverage`, `govulncheck`, `manifests`, `docs-examples`, `saas-browser-harness` |
 | `e2e.yml` | `e2e` |
 | `conformance.yml` | `conformance` (runs on every pull request and measures only the kinds it touches, every kind of a group whose Go code changes, every kind when shared code changes, or reports "no kinds affected") |
 | `codeql.yml` | `analyze (go)`, `analyze (actions)` |
@@ -214,8 +214,8 @@ changes. A required workflow skipped by a path filter can block unrelated merges
 
 ### Migrate required checks in stages
 
-The settings script defaults to `CHECK_MODE=legacy`, the 24 individual checks listed
-above. The proposed migration replaces 15 of those checks with eight gates. The other
+The settings script defaults to `CHECK_MODE=legacy`, the 25 individual checks listed
+above. The proposed migration replaces 16 of those checks with eight gates. The other
 nine remain required in every mode. They are `e2e`, `conformance`, both CodeQL analyses,
 `dependency-review`, `gitleaks`, `osv-scanner`, `Conventional commit title` and `pages`.
 The separate code scanning rule stays active.
@@ -225,7 +225,7 @@ The separate code scanning rule stays active.
 | `gate / policy` | CI scope selection and its tests |
 | `gate / quality` | `lint`, `verify-generated`, `api-coverage` |
 | `gate / tests` | `test`, `integration` |
-| `gate / regression` | `namespaces`, `livekit` |
+| `gate / regression` | `namespaces`, `livekit`, `saas-browser-harness` |
 | `gate / helm` | `manifests` |
 | `gate / docs` | `docs-examples` |
 | `gate / security` | `govulncheck` |

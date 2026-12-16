@@ -61,12 +61,7 @@ jobs:
           { make setup-test-e2e && make helm kustomize yq; } >"$RUNNER_TEMP/setup.log" 2>&1 &
           setup_pid=$!
           make docker-build-host IMG="$E2E_IMG"
-          # A fixed tag does not change the pod spec when this commit's digest does, so the rollout keeps the old manager.
-          id="$(docker image inspect --format '{{.Id}}' "$E2E_IMG")"
-          hex="${id#sha256:}"
-          built="$E2E_IMG"
-          E2E_IMG="${built%:*}:${hex:0:12}"
-          docker tag "$built" "$E2E_IMG"
+          E2E_IMG=$(hack/ci/local-image.sh "$E2E_IMG")
           echo "E2E_IMG=$E2E_IMG" >> "$GITHUB_ENV"
           go test -tags=e2e -run='^$' ./test/e2e/
           setup_status=0

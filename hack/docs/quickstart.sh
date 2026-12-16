@@ -48,7 +48,7 @@ fi
 if [ -n "$IMAGE" ]; then
   case $IMAGE in
     *@sha256:*) image_args=(--set "image.repository=${IMAGE%@*}" --set "image.digest=${IMAGE#*@}") ;;
-    *:*) image_args=(--set "image.repository=${IMAGE%:*}" --set "image.tag=${IMAGE##*:}" --set image.digest=) ;;
+    *:*) image_args=(--set "image.repository=${IMAGE%:*}" --set-string "image.tag=${IMAGE##*:}" --set image.digest= --set image.pullPolicy=Never) ;;
     *) fail "IMAGE must be repository:tag or repository@sha256:digest" ;;
   esac
   # CI installs its own image; wrapping helm keeps the operator section exactly what readers paste.

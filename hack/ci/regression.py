@@ -16,6 +16,12 @@ NIGHTLY = {"test", "namespaces", "livekit", "e2e", "saas-browser-harness"}
 def affected(path):
     if path in {".github/workflows/ci.yml", ".github/workflows/regression-scope.yml"}:
         return CORE | CHECKS
+    if path == ".github/workflows/helm.yml":
+        return CHECKS | {"manifests"}
+    if path == "gitops/flux/operator/source.yaml":
+        return {"lint", "docs-examples", "manifests"}
+    if path == "hack/ci/local-image.sh":
+        return CHECKS | {"manifests", "e2e"}
     if path == ".github/workflows/e2e.yml":
         return CHECKS | {"e2e"}
     if path == ".github/actions/setup-go/action.yml":
@@ -70,6 +76,7 @@ def pin_jobs(diff):
         return {"lint", "test", "e2e", "govulncheck", "renovate-config"}
     for tool, repo, jobs in [
         ("SYFT", "anchore/syft", {"syft"}),
+        ("OCM", "open-component-model/ocm", {"ocm"}),
         ("HELM", "helm/helm", {"manifests"}),
         ("KUBECONFORM", "yannh/kubeconform", {"manifests"}),
     ]:

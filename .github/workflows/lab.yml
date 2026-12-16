@@ -102,6 +102,9 @@ jobs:
         with:
           build-profile: manager
           tool-set: kind-helm
+      - name: Check browser image and lockfile before cluster setup
+        if: matrix.profile == 'identity' || matrix.profile == 'authentik' || matrix.profile == 'zitadel'
+        run: python3 -B hack/lab/test_keycloak_oidc.py KeycloakOIDCTests.test_browser_image_matches_locked_playwright
       - name: Validate PKI harness
         if: matrix.profile == 'pki'
         run: python3 -B -m unittest discover -s hack/lab/pki -p 'test_*.py'

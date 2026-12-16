@@ -8,8 +8,13 @@ on:
       - 'hack/lab/nethsm/**'
       - 'hack/lab/gitops/diagnostics.py'
       - 'test/e2e/external_keys_test.go'
-      - 'api/**/externalkey*.go'
-      - 'internal/controller/**/externalkey*.go'
+      - 'test/integration/external_keys_test.go'
+      - 'api/secrets/*/pkikey_types.go'
+      - 'api/secrets/*/pkiissuer_types.go'
+      - 'api/secrets/*/transitkey_types.go'
+      - 'internal/controller/secrets/pkikey.go'
+      - 'internal/controller/secrets/pkiissuer.go'
+      - 'internal/controller/secrets/transitkey.go'
   workflow_dispatch:
     inputs:
       profile:

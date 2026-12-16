@@ -49,6 +49,8 @@ jobs:
           make kind helm
           echo "$PWD/bin" >> "$GITHUB_PATH"
           npm ci --ignore-scripts --prefix hack/lab/browser
+      - name: Check browser image and lockfile before provisioning
+        run: python3 -B hack/lab/test_keycloak_oidc.py KeycloakOIDCTests.test_browser_image_matches_locked_playwright
       - name: Load provisioning credential
         env:
           SAAS_CREDENTIALS_JSON: ${{ secrets.SAAS_CREDENTIALS_JSON }}

@@ -47,7 +47,7 @@ var _ = BeforeSuite(func() {
 		By("building the manager image")
 		mustRun("docker", "build", "-t", managerImage, ".")
 		builtImage := managerImage
-		managerImage = tagBuiltImage(managerImage)
+		managerImage = strings.TrimSpace(mustRun("hack/ci/local-image.sh", managerImage))
 		By("loading the manager image into kind")
 		// Keep the caller's tag available for a subsequent live-kit run.
 		mustRun(kindBinary, "load", "docker-image", builtImage, managerImage, "--name", kindCluster)
@@ -68,7 +68,8 @@ var _ = BeforeSuite(func() {
 	repo, tag := splitImage(managerImage)
 	mustRun(helmBinary, "upgrade", "--install", releaseName, "charts/openbao-config-operator",
 		"--namespace", operatorNamespace, "--create-namespace",
-		"--set", "image.repository="+repo, "--set", "image.tag="+tag, "--set-string", "image.digest=",
+		"--set", "image.repository="+repo, "--set-string", "image.tag="+tag, "--set-string", "image.digest=",
+		"--set", "image.pullPolicy=Never",
 		"--set", "crds.keep=false",
 		"--set", "extraArgs={--drift-interval-critical="+driftInterval.String()+",--drift-interval-standard="+driftInterval.String()+"}",
 		"--wait", "--timeout", "5m")
