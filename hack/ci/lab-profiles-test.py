@@ -26,6 +26,10 @@ class Profiles(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(lab.affected([path]), [profile])
 
+    def test_chart_verification(self):
+        for path in ("hack/lab/charts.sha256", "hack/lab/install-chart.sh"):
+            self.assertEqual(lab.affected([path]), ["authentik", "eso", "pki"])
+
     def test_postgres_update(self):
         paths = ["hack/e2e/postgres.yaml", "hack/lab/authentik.py",
                  "hack/lab/zitadel.py", "hack/lab/databases/postgresql.yaml"]

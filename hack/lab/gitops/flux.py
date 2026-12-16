@@ -5,11 +5,10 @@ import re
 
 import common
 
-# Update the operator chart version and CHART_DIGEST together after verification.
-OPERATOR_VERSION = '0.62.1'
-OPERATOR_DIGEST = 'sha256:1d09a3f96524d0895fb11e8072d84a3dd029cecdec0f869efa371be6b001469c'
-# Update the chart release and its verified OCI digest together.
-CHART_DIGEST = 'sha256:1135514a01cc11e206f5ff0b568ac30d9defd675022b7a9da88d4a3474fbdf13'
+# The operator image must bundle the distribution selected in flux-instance.yaml.
+OPERATOR_VERSION = '0.65.0'
+OPERATOR_DIGEST = 'sha256:5621f0e4df2aa9864ca3419ab60a288d7ccc413d546e72d21eb29d037bc2c464'
+CHART_DIGEST = 'sha256:dd38b33792591c23b44e12a1ec437b0ce964793d98533fb481fb83ff9cbc05be'
 NAMESPACE = 'flux-system'
 SOURCE = 'openbao-config-operator'
 EXAMPLES = common.ROOT / 'gitops/flux'
@@ -39,7 +38,9 @@ def install(h):
                 'oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator@' + CHART_DIGEST,
                 '--set-string', 'image.tag=v' + OPERATOR_VERSION + '@' + OPERATOR_DIGEST,
                 '--kube-context', h.context, '--namespace', NAMESPACE, '--create-namespace', '--wait', '--timeout', '3m'])
-    h.apply(load('flux-instance.yaml'))
+    instance = load('flux-instance.yaml')
+    print(f"Waiting for Flux {instance['spec']['distribution']['version']} bundled in operator {OPERATOR_VERSION}", flush=True)
+    h.apply(instance)
     h.kubectl('-n', NAMESPACE, 'wait', '--for=condition=Ready', 'fluxinstance/flux', '--timeout=300s')
     for resource in bootstrap(h):
         h.apply(resource)
@@ -68,8 +69,6 @@ def wait(h, revision, phase='all'):
                 return False
         return True
     common.eventually(converged, 'Flux ' + phase + ' health and exact Git revision', timeout=600)
-
-
 
 
 def matches_revision(actual, requested):

@@ -7,6 +7,8 @@ on:
       - config/crd/**
       - config/rbac/**
       - hack/chart/**
+      - hack/ci/local-image.sh
+      - gitops/flux/operator/source.yaml
       - hack/release/package-chart.sh
       - hack/release/check-version.sh
       - .github/workflows/helm.yml
@@ -19,6 +21,8 @@ on:
       - config/crd/**
       - config/rbac/**
       - hack/chart/**
+      - hack/ci/local-image.sh
+      - gitops/flux/operator/source.yaml
       - hack/release/package-chart.sh
       - hack/release/check-version.sh
       - .github/workflows/helm.yml
@@ -43,7 +47,7 @@ jobs:
 
   compatibility:
     needs: scope
-    if: "!contains(fromJSON(needs.scope.outputs.jobs), 'syft')"
+    if: github.event_name != 'pull_request' || contains(fromJSON(needs.scope.outputs.jobs), 'manifests')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -66,7 +70,9 @@ jobs:
         run: |
           tag=$(gh release view --json tagName,isImmutable --jq 'select(.isImmutable) | .tagName')
           hack/release/check-version.sh "$tag"
-          echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "ref=$sha" >> "$GITHUB_OUTPUT"
       - name: Check out the previous CRD definitions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,7 +97,7 @@ jobs:
 
   checkov:
     needs: scope
-    if: "!contains(fromJSON(needs.scope.outputs.jobs), 'syft')"
+    if: github.event_name != 'pull_request' || contains(fromJSON(needs.scope.outputs.jobs), 'manifests')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -112,7 +118,7 @@ jobs:
 
   lifecycle:
     needs: scope
-    if: "!contains(fromJSON(needs.scope.outputs.jobs), 'syft')"
+    if: github.event_name != 'pull_request' || contains(fromJSON(needs.scope.outputs.jobs), 'manifests')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -137,6 +143,8 @@ jobs:
           { make setup-test-e2e && make helm yq; } >"$ARTIFACTS_DIR/setup.log" 2>&1 &
           setup_pid=$!
           make docker-build-host IMG="$IMAGE"
+          IMAGE=$(hack/ci/local-image.sh "$IMAGE")
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
           setup_status=0
           wait "$setup_pid" || setup_status=$?
           cat "$ARTIFACTS_DIR/setup.log"
@@ -163,7 +171,7 @@ jobs:
             bin/yq -e 'select(.kind == "CustomResourceDefinition")' |
             kubectl --context "kind-$KIND_CLUSTER" create --dry-run=server --validate=strict -f -
 
-      # Package, install, upgrade from the newest released chart, roll back, uninstall; diagnostics land in ARTIFACTS_DIR.
+      # Package, install, upgrade from the pinned released chart, roll back, uninstall; diagnostics land in ARTIFACTS_DIR.
       - name: Run the chart lifecycle
         env:
           ARTIFACTS_DIR: ${{ runner.temp }}/helm-lifecycle
@@ -175,7 +183,10 @@ jobs:
         if: always()
         with:
           name: helm-lifecycle
-          path: ${{ runner.temp }}/helm-lifecycle
+          path: |
+            ${{ runner.temp }}/helm-lifecycle/setup.log
+            ${{ runner.temp }}/helm-lifecycle/lifecycle.log
+            ${{ runner.temp }}/helm-lifecycle/diagnostics.log
           retention-days: 14
           if-no-files-found: warn
 

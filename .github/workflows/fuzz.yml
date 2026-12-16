@@ -51,7 +51,7 @@ jobs:
         if: failure()
         with:
           name: fuzz-${{ matrix.target }}
-          path: internal/*/testdata/fuzz
+          path: internal/${{ matrix.pkg }}/testdata/fuzz/${{ matrix.target }}/
           retention-days: 14
 
   report-failure:

@@ -86,8 +86,11 @@ jobs:
       - name: shellcheck
         run: shellcheck hack/chart/*.sh hack/release/*.sh hack/e2e/release-admission.sh hack/github/*.sh hack/docs/*.sh hack/ci/*.sh hack/e2e/postgres.sh test/livekit/kind.sh
 
+      - name: Verify the OCM release archive
+        if: contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'ocm')
+        run: make ocm
       - name: Validate Syft against the source inventory
-        if: contains(fromJSON(needs.scope.outputs.jobs), 'syft')
+        if: needs.scope.result != 'success' || contains(fromJSON(needs.scope.outputs.jobs || '[]'), 'syft')
         run: |
           make syft
           SYFT=bin/syft hack/release/build-inputs.sh "$RUNNER_TEMP" "sha256:$(printf '%064d' 0)"

@@ -24,10 +24,14 @@ class FluxTests(unittest.TestCase):
         source = flux.load('operator/source.yaml')['spec']
         self.assertEqual(operator['chartRef'], {'kind': 'OCIRepository', 'name': 'operator-chart'})
         self.assertEqual(source['url'], 'oci://ghcr.io/alexandrust88/charts/openbao-config-operator')
-        self.assertTrue(source['ref']['digest'].startswith('sha256:'))
+        self.assertRegex(source['ref']['digest'], r'^sha256:[0-9a-f]{64}$')
         self.assertNotIn('image', operator.get('values', {}))
         self.assertEqual(flux.load('openbao/source.yaml')['spec']['url'], 'https://openbao.github.io/openbao-helm')
-        self.assertEqual(flux.load('openbao/release.yaml')['spec']['chart']['spec']['version'], '0.30.7')
+        version = flux.load('openbao/release.yaml')['spec']['chart']['spec']['version']
+        self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+        app = flux.common.load_yaml(flux.common.ROOT / 'gitops/argocd/applications/gitops-openbao.yaml')
+        self.assertEqual([s['targetRevision'] for s in app['spec']['sources'] if s.get('chart') == 'openbao'],
+                         [version])
 
     def test_dependency_and_health_contract(self):
         roots = flux.load('bootstrap/kustomizations.yaml')['items']

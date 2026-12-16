@@ -19,12 +19,12 @@ while read -r platform digest; do
   [ -n "$platform" ] && echo "| Image ($platform) | \`$IMAGE@$digest\` |"
 done <<<"$PLATFORM_DIGESTS"
 cat <<EOF
-| Helm chart | \`oci://$CHART:$version\` (\`$CHART_DIGEST\`) |
+| Helm chart | \`oci://$CHART@$CHART_DIGEST\` |
 
 The chart pins the image index digest. Install:
 
 \`\`\`sh
-helm install openbao-config-operator oci://$CHART --version $version \\
+helm install openbao-config-operator oci://$CHART@$CHART_DIGEST \\
   --namespace openbao-config-operator --create-namespace
 \`\`\`
 

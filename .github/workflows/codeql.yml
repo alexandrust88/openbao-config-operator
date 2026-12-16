@@ -39,7 +39,10 @@ jobs:
         name: Repository visibility
         env:
           GH_TOKEN: ${{ github.token }}
-        run: echo "public=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private | not')" >> "$GITHUB_OUTPUT"
+        run: |
+          public=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private | select(type == "boolean") | not')
+          [[ "$public" == true || "$public" == false ]]
+          echo "public=$public" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

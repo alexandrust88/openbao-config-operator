@@ -8,6 +8,9 @@ class Regression(unittest.TestCase):
         for path, expected in {
             "hack/lab/databases/mariadb.yaml": {"lint", "docs-examples"},
             "hack/lab/authentik/values.yaml": {"lint", "docs-examples"},
+            ".github/workflows/helm.yml": CHECKS | {"manifests"},
+            "gitops/flux/operator/source.yaml": {"lint", "docs-examples", "manifests"},
+            "hack/ci/local-image.sh": CHECKS | {"manifests", "e2e"},
             "docs/guide.md": {"docs-examples", "actionlint"},
             "renovate.json": CHECKS,
             ".github/actions/setup-go/action.yml": CHECKS | {"test", "lint"},
@@ -38,6 +41,7 @@ class Regression(unittest.TestCase):
     def test_build_tool_pins(self):
         diff = "-SYFT_VERSION ?= v1.57.1\n+SYFT_VERSION ?= v1.57.2"
         self.assertEqual(pin_jobs(diff), CHECKS | {"syft"})
+        self.assertEqual(pin_jobs(diff.replace("SYFT", "OCM")), CHECKS | {"ocm"})
         self.assertEqual(pin_jobs(diff.replace("SYFT", "HELM")), CHECKS | {"manifests"})
         self.assertIsNone(pin_jobs(diff + "\n+test: build"))
         self.assertIsNone(pin_jobs(diff.replace("SYFT", "BAO")))

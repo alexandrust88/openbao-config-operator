@@ -142,6 +142,25 @@ HELM=bin/helm YQ=bin/yq hack/chart/security.sh
 hack/chart/checkov.sh
 ```
 
+## How CI selects charts and images
+
+The lab downloads Argo CD, Authentik, External Secrets, cert-manager and trust-manager
+with [Helm pull](https://helm.sh/docs/helm/helm_pull/). It checks the archive against
+[`charts.sha256`](../../hack/lab/charts.sha256) and installs that same local file.
+A missing, duplicated or mismatched checksum stops installation. For a Renovate chart
+update, compare the new archive SHA-256 with the publisher’s release metadata and
+replace the matching filename and checksum together. Never regenerate the pins during CI.
+
+The upgrade and rollback test uses the operator chart digest in the
+[Flux source](../../gitops/flux/operator/source.yaml). If the registry is unavailable,
+the test fails. The Argo CD examples and the Flux OpenBao release still select exact
+chart versions from public Helm repositories. Those controllers fetch their own copies
+outside the lab installer’s checksum check.
+
+The kind jobs load the locally built manager using its full Docker image ID as the tag
+and set `imagePullPolicy: Never`. Published charts select the manager by registry
+manifest digest. A local Docker image ID cannot substitute for that digest.
+
 ## Helm compatibility checks
 
 The required `manifests` job renders the chart for each Kubernetes minor from 1.31
@@ -165,7 +184,7 @@ on Mondays and on manual dispatch. The compatibility job checks three things.
   examples match the rendered kinds.
 - Existing CRDs retain their served versions, fields and allowed values. Pull requests
   compare against the base commit and pushes against the previous commit. Weekly and
-  manual runs compare against the latest immutable release. The check flags changed
+  manual runs resolve the latest immutable release to a commit SHA before checkout. The check flags changed
   CEL constraints for review even if two expressions are equivalent.
 - [Promtool](https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/)
   parses the rendered alert rules. Checking that each alert fires still needs metrics.

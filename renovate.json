@@ -45,7 +45,15 @@
       "matchPackageNames": [
         "k8s.io/**",
         "sigs.k8s.io/controller-runtime",
-        "sigs.k8s.io/controller-tools"
+        "sigs.k8s.io/controller-tools",
+        "kubernetes-sigs/controller-tools"
+      ]
+    },
+    {
+      "groupName": "kustomize",
+      "matchPackageNames": [
+        "sigs.k8s.io/kustomize/kustomize/v5",
+        "kubernetes-sigs/kustomize"
       ]
     },
     {

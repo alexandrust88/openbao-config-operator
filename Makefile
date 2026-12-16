@@ -346,12 +346,12 @@ CRANE ?= $(LOCALBIN)/crane
 ## Tool Versions (the golangci-lint version lives in .custom-gcl.yml, which builds it)
 # renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
 KUSTOMIZE_VERSION ?= v5.8.3
-# renovate: datasource=github-release-attachments depName=kubernetes-sigs/kustomize version=kustomize/v5.8.1
-KUSTOMIZE_SHA256_linux_amd64 ?= 029a7f0f4e1932c52a0476cf02a0fd855c0bb85694b82c338fc648dcb53a819d
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/kustomize version=kustomize/v5.8.3
+KUSTOMIZE_SHA256_linux_amd64 ?= cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
 # renovate: datasource=go depName=sigs.k8s.io/controller-tools
 CONTROLLER_TOOLS_VERSION ?= v0.20.1
-# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-tools version=v0.23.0
-CONTROLLER_TOOLS_SHA256_linux_amd64 ?= 849fc06f331c18ea4dcffd3f9c7e0d8d4a51013b57bbe60bc726fc125f9784a3
+# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-tools version=v0.20.1
+CONTROLLER_TOOLS_SHA256_linux_amd64 ?= 55ba0a1f7205cb529b03c09af0ee1d37e0ff30544b13569c0bf7873976af6ef3
 # renovate: datasource=github-releases depName=kubernetes-sigs/controller-runtime
 ENVTEST_TOOL_VERSION ?= v0.25.3
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-runtime version=v0.25.3
@@ -424,11 +424,11 @@ ACTIONLINT_SHA256_darwin_arm64 ?= aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f
 # renovate: datasource=github-releases depName=open-component-model/ocm
 OCM_VERSION ?= v0.56.0
 # renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.56.0
-OCM_SHA256_linux_amd64 ?= 16523a36dc4e50264552116bca5c18dfecb753c097caf22d2ff327f171c02f81
+OCM_SHA256_linux_amd64 ?= 7a37e18666843a8f62f98d9f10ecf2990f7e88aa0718d2de03dea722277c34b0
 # renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.56.0
-OCM_SHA256_linux_arm64 ?= cd1b05359266c65ce524f1ad8b4140cadaf2324bcf346af61c060fbd0fdbccae
+OCM_SHA256_linux_arm64 ?= 3b76fe202d0c45b6b416e6c477c9b6f16efb8ee4d7886963b58900f7796f1ad7
 # renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.56.0
-OCM_SHA256_darwin_arm64 ?= 22d6f8f3cc79a80eff6ca615c8410d9940f9fe3ad35c382111cc2f961f812c4a
+OCM_SHA256_darwin_arm64 ?= 570969852c6832b8c3777cc0d749a939564885889c8443636606925ce1dddb59
 # renovate: datasource=go depName=github.com/google/go-containerregistry
 CRANE_VERSION ?= v0.22.1
 # renovate: datasource=github-release-attachments depName=google/go-containerregistry version=v0.22.1

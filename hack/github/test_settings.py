@@ -13,7 +13,10 @@ set -eu
 shift 3
 if [[ $1 == -X ]]; then
   if [[ $CASE == limited && $3 == */environments/* ]]; then exit 4; fi
-  if [[ $3 == repos/example/project/rulesets/1 ]]; then cat > "$OUTPUT"; fi
+  # Consume piped requests like gh, even when the response ignores the body.
+  if [[ ${4:-} == --input && ${5:-} == - ]]; then
+    if [[ $3 == repos/example/project/rulesets/1 ]]; then cat > "$OUTPUT"; else cat >/dev/null; fi
+  fi
   if [[ $3 == repos/example/project/environments/release && $CASE == refused ]]; then
     echo "upgrade to github pro" >&2
     exit 1
@@ -65,7 +68,8 @@ class Settings(unittest.TestCase):
         self.assertIn("protected deployment environments", result.stderr)
 
     def test_reject_unprotected_deployments(self):
-        for case in ("refused", "extra"):
+        for case, reason in (("refused", "upgrade to github pro"), ("extra", "unexpected deployment refs")):
             with self.subTest(case=case):
                 result, _ = self.apply(case)
-                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(reason, result.stderr)

@@ -174,8 +174,9 @@ def up():
     values = new_credentials()
     identity.apply([identity.secret('authentik-lab-users', NAMESPACE, values)] + deployment_objects(values))
     identity.kube('-n', NAMESPACE, 'rollout', 'status', 'deployment/authentik-postgres', '--timeout=180s')
-    result = subprocess.run([os.environ.get('HELM') or str(identity.ROOT / 'bin/helm'), 'upgrade', '--install', 'authentik', 'authentik', '--repo', 'https://charts.goauthentik.io',
-        '--version', CHART_VERSION, '--kube-context', identity.CONTEXT, '-n', NAMESPACE, '--values', str(VALUES_FILE), '--wait', '--timeout', '10m'],
+    result = subprocess.run([str(identity.ROOT / 'hack/lab/install-chart.sh'),
+        os.environ.get('HELM') or str(identity.ROOT / 'bin/helm'), 'https://charts.goauthentik.io',
+        'authentik', CHART_VERSION, 'authentik', '--kube-context', identity.CONTEXT, '-n', NAMESPACE, '--values', str(VALUES_FILE), '--wait', '--timeout', '10m'],
         text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=660)
     if result.returncode:
         raise RuntimeError('Authentik Helm installation failed; inspect pod readiness')

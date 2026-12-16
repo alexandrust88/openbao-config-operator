@@ -16,6 +16,16 @@ def credentials():
 
 
 class KeycloakOIDCTests(unittest.TestCase):
+    def test_browser_image_matches_locked_playwright(self):
+        browser = identity.ROOT / "hack/lab/browser"
+        version = json.loads((browser / "package.json").read_text())["dependencies"]["playwright"]
+        packages = json.loads((browser / "package-lock.json").read_text())["packages"]
+        for name in ("playwright", "playwright-core"):
+            self.assertEqual(packages["node_modules/" + name]["version"], version)
+        image, digest = identity.PLAYWRIGHT_IMAGE.split("@")
+        self.assertEqual(image, f"mcr.microsoft.com/playwright:v{version}-noble")
+        self.assertRegex(digest, r"^sha256:[0-9a-f]{64}$")
+
     def test_additive_realm_preserves_legacy_users_and_adds_showcase_groups(self):
         realm = identity.realm(credentials())
         usernames = {user["username"] for user in realm["users"]}

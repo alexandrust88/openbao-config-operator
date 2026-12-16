@@ -535,7 +535,7 @@ jobs:
   gate-regression:
     name: gate / regression
     if: always() && github.event_name == 'pull_request'
-    needs: [scope, namespaces, livekit]
+    needs: [scope, namespaces, livekit, saas-browser-harness]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

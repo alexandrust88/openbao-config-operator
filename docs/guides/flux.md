@@ -124,12 +124,12 @@ rm tls.key
 ## 2. Install Flux
 
 Install the [Flux Operator](https://fluxoperator.dev/docs/) chart and image the example is tested
-with (chart 0.62.1 has the digest
-`sha256:1135514a01cc11e206f5ff0b568ac30d9defd675022b7a9da88d4a3474fbdf13`):
+with. The OCI digest selects chart 0.65.0.
 
 ```bash
-helm upgrade --install flux-operator oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator --version 0.62.1 \
-  --set-string image.tag=v0.62.1@sha256:1d09a3f96524d0895fb11e8072d84a3dd029cecdec0f869efa371be6b001469c \
+helm upgrade --install flux-operator \
+  oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator@sha256:dd38b33792591c23b44e12a1ec437b0ce964793d98533fb481fb83ff9cbc05be \
+  --set-string image.tag=v0.65.0@sha256:5621f0e4df2aa9864ca3419ab60a288d7ccc413d546e72d21eb29d037bc2c464 \
   --namespace flux-system --create-namespace --wait --timeout 3m
 ```
 

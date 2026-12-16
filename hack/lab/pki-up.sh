@@ -21,8 +21,7 @@ for image in "$CERT_MANAGER_CONTROLLER_IMAGE" "$CERT_MANAGER_WEBHOOK_IMAGE" "$CE
     exit 1
   fi
 done
-"$helm" upgrade --install cert-manager cert-manager --repo https://charts.jetstack.io \
-  --version "$CERT_MANAGER_CHART_VERSION" --namespace cert-manager --create-namespace --kube-context "$LAB_CONTEXT" \
+"$repo_root/hack/lab/install-chart.sh" "$helm" https://charts.jetstack.io cert-manager "$CERT_MANAGER_CHART_VERSION" cert-manager --namespace cert-manager --create-namespace --kube-context "$LAB_CONTEXT" \
   --set crds.enabled=true --set image.digest="${CERT_MANAGER_CONTROLLER_IMAGE##*@}" \
   --set webhook.image.digest="${CERT_MANAGER_WEBHOOK_IMAGE##*@}" \
   --set cainjector.image.digest="${CERT_MANAGER_CAINJECTOR_IMAGE##*@}" \
@@ -36,7 +35,6 @@ if [[ "$TRUST_MANAGER_IMAGE" != "quay.io/jetstack/trust-manager:${TRUST_MANAGER_
   echo "trust-manager chart and image versions must match" >&2
   exit 1
 fi
-"$helm" upgrade --install trust-manager trust-manager --repo https://charts.jetstack.io \
-  --version "$TRUST_MANAGER_CHART_VERSION" --namespace cert-manager --kube-context "$LAB_CONTEXT" \
+"$repo_root/hack/lab/install-chart.sh" "$helm" https://charts.jetstack.io trust-manager "$TRUST_MANAGER_CHART_VERSION" trust-manager --namespace cert-manager --kube-context "$LAB_CONTEXT" \
   --set app.trust.namespace=cert-manager --set defaultPackage.enabled=false \
   --set image.digest="${TRUST_MANAGER_IMAGE##*@}" --wait --timeout 5m
