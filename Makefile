@@ -434,7 +434,7 @@ CRANE_VERSION ?= v0.22.1
 # renovate: datasource=github-release-attachments depName=google/go-containerregistry version=v0.22.1
 CRANE_SHA256_linux_amd64 ?= 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 # renovate: datasource=docker depName=kindest/node
-KIND_NODE_IMAGE ?= kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+KIND_NODE_IMAGE ?= kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 # renovate: datasource=docker depName=moby/buildkit
 BUILDKIT_IMAGE ?= moby/buildkit:v0.34.1@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c
 GOLANGCI_LINT_VERSION ?= $(shell awk '/^version:/ {print $$2}' .custom-gcl.yml)
