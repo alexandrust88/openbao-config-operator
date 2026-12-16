@@ -12,20 +12,15 @@ LAB = Path(__file__).parent
 
 class ChartPins(unittest.TestCase):
     def test_versions_have_exactly_one_pin(self):
-        files = {
-            'argo-cd': ('gitops/argocd.py', 'CHART_VERSION'),
-            'authentik': ('authentik.py', 'CHART_VERSION'),
-            'external-secrets': ('eso-up.sh', 'ESO_CHART_VERSION'),
-            'cert-manager': ('pki-up.sh', 'CERT_MANAGER_CHART_VERSION'),
-            'trust-manager': ('pki-up.sh', 'TRUST_MANAGER_CHART_VERSION'),
-        }
         expected = []
-        for chart, (path, key) in files.items():
+        for path in ('gitops/argocd.py', 'authentik.py', 'eso-up.sh', 'pki-up.sh'):
             source = (LAB / path).read_text()
             self.assertIn('install-chart.sh', source)
-            version = re.search(rf"^{key} *= *'?([v0-9.]+)'?$", source, re.M)
-            self.assertIsNotNone(version, path)
-            expected.append(f'{chart}-{version[1]}.tgz')
+            charts = re.findall(
+                r"^# renovate: datasource=helm depName=(\S+) .*\n"
+                r"[A-Z_]*CHART_VERSION *= *'?([v0-9.]+)'?$", source, re.M)
+            self.assertTrue(charts, path)
+            expected.extend(f'{name}-{version}.tgz' for name, version in charts)
         actual = []
         for line in (LAB / 'charts.sha256').read_text().splitlines():
             self.assertRegex(line, r'^[0-9a-f]{64}  [\w.-]+\.tgz$')
