@@ -47,6 +47,7 @@ cleanup() {
 trap cleanup EXIT
 "$kind" create cluster --name "$cluster" --image "$node_image" --kubeconfig "$KUBECONFIG" --wait 180s
 cluster_created=1
+hack/ci/kind-mirror.sh "$cluster"
 chmod 600 "$KUBECONFIG"
 hack/e2e/tls.sh
 python3 hack/lab/gitops/common.py "$profile"

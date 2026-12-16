@@ -34,6 +34,7 @@ if grep -Fxq -- "$cluster" <<<"$clusters"; then
   "$kind" get kubeconfig --name "$cluster" >"$KUBECONFIG"
 else
   "$kind" create cluster --name "$cluster" --image "$node_image" --kubeconfig "$KUBECONFIG" --wait 180s
+  hack/ci/kind-mirror.sh "$cluster"
 fi
 chmod 600 "$KUBECONFIG"
 [[ $(kubectl config current-context) == "$LAB_CONTEXT" ]] || { echo "Unexpected lab kubeconfig context" >&2; exit 1; }

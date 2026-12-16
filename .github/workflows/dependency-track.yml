@@ -35,6 +35,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure Docker Hub mirror
+        run: hack/ci/docker-mirror.sh
       - name: Test the import client
         run: python3 -B -m unittest discover -s hack/release -p test_dependency_track.py
       - name: Authenticate the published chart SBOM

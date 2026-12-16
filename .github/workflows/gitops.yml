@@ -48,6 +48,8 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Configure Docker Hub mirror
+        run: hack/ci/docker-mirror.sh
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
           tools-only: "true"
