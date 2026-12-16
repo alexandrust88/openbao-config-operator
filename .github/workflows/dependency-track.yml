@@ -47,7 +47,7 @@ jobs:
       - name: Import and read back the chart on an isolated Dependency-Track server
         env:
           # renovate: datasource=docker depName=dependencytrack/apiserver
-          DTRACK_IMAGE: dependencytrack/apiserver:4.14.8@sha256:1880087588c1e52758a944fc798d20c9c2a8357a8bfc99ed2241653de0fade3b
+          DTRACK_IMAGE: dependencytrack/apiserver:5.2.2@sha256:cd5bed12ff30fd36980dbee2d6c3b177c37b99c63b60f5a5b15fbca0b31d0f38
           # renovate: datasource=docker depName=python
           CLIENT_IMAGE: python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
         run: |
