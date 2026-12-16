@@ -16,7 +16,7 @@ jobs:
   stale:
     if: github.ref == 'refs/heads/main' && github.ref_protected
     name: Mark and close stale issues and pull requests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       actions: write # the action keeps its progress in an Actions cache and deletes the old entry

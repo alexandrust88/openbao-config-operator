@@ -25,7 +25,7 @@ jobs:
   lint:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'lint')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -73,7 +73,7 @@ jobs:
   test:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'test')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -110,7 +110,7 @@ jobs:
   codecov-pr:
     if: github.event_name == 'pull_request' && github.event.repository.private == false
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -137,7 +137,7 @@ jobs:
   codecov-main:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && github.event.repository.private == false
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -167,7 +167,7 @@ jobs:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'integration-shard')
     name: integration (${{ matrix.shard }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -213,7 +213,7 @@ jobs:
   integration:
     needs: [scope, integration-shard]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -228,7 +228,7 @@ jobs:
   namespaces:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'namespaces')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -246,7 +246,7 @@ jobs:
   livekit:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'livekit')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 50
     permissions:
       contents: read
@@ -286,7 +286,7 @@ jobs:
   verify-generated:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'verify-generated')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -302,7 +302,7 @@ jobs:
   docs-examples:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'docs-examples')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -374,7 +374,7 @@ jobs:
   api-coverage:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'api-coverage')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -391,7 +391,7 @@ jobs:
   govulncheck:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'govulncheck')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -407,7 +407,7 @@ jobs:
   manifests:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'manifests')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -477,7 +477,7 @@ jobs:
   saas-browser-harness:
     needs: scope
     if: contains(fromJSON(needs.scope.outputs.jobs), 'saas-browser-harness')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -502,7 +502,7 @@ jobs:
     name: gate / quality
     if: always() && github.event_name == 'pull_request'
     needs: [scope, lint, verify-generated, api-coverage]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -519,7 +519,7 @@ jobs:
     name: gate / tests
     if: always() && github.event_name == 'pull_request'
     needs: [scope, test, integration]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -536,7 +536,7 @@ jobs:
     name: gate / regression
     if: always() && github.event_name == 'pull_request'
     needs: [scope, namespaces, livekit, saas-browser-harness]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -553,7 +553,7 @@ jobs:
     name: gate / helm
     if: always() && github.event_name == 'pull_request'
     needs: [scope, manifests]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -570,7 +570,7 @@ jobs:
     name: gate / docs
     if: always() && github.event_name == 'pull_request'
     needs: [scope, docs-examples]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -587,7 +587,7 @@ jobs:
     name: gate / security
     if: always() && github.event_name == 'pull_request'
     needs: [scope, govulncheck]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -604,7 +604,7 @@ jobs:
     name: gate / policy
     if: always() && github.event_name == 'pull_request'
     needs: [scope]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
