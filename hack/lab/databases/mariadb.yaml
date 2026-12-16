@@ -37,7 +37,7 @@ items:
               type: RuntimeDefault
           containers:
             - name: mariadb
-              image: docker.io/library/mariadb:11.8.10@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24
+              image: docker.io/library/mariadb:13.1.2@sha256:396c449ce655b679f6abca2ecbcf7c2dfe1df233b3f22d83f2db17d5fcd1006c
               args:
                 - --require-secure-transport=ON
                 - --ssl-ca=/tls/ca.crt
