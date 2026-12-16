@@ -5,7 +5,7 @@ from . import provider_utils as util
 NAME = 'valkey'
 NAMESPACE = 'obco-db-valkey'
 # renovate: datasource=docker depName=valkey/valkey
-IMAGE = 'valkey/valkey:8.1.12@sha256:834e588e42f3fbed0a43899ce655e5426b5315752170c8f9d80056ec6b3f0c5f'
+IMAGE = 'valkey/valkey:8.1.13@sha256:d7fbb828d41b0d6859be1f33d53f65b5f7c3f07a4052e6b83b3b3664d2f147cd'
 PROBE = r'''
 import json,os,socket,ssl
 sock=ssl.create_default_context(cafile='/ca/ca.crt').wrap_socket(socket.create_connection(('valkey.obco-db-valkey.svc',6379),timeout=15),server_hostname='valkey.obco-db-valkey.svc')
