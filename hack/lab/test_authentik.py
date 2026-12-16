@@ -63,6 +63,12 @@ class AuthentikTests(unittest.TestCase):
         with patch.object(authentik.identity, 'kube', return_value='private details'):
             self.assertEqual(authentik.server_failure(), 'unknown server startup failure')
 
+    def test_bootstrap_uses_the_same_origin_as_oidc_discovery(self):
+        objects = authentik.deployment_objects(authentik.new_credentials())
+        env = next(o['stringData'] for o in objects if o['metadata']['name'] == 'authentik-config')
+        self.assertEqual(env.get('AUTHENTIK_WEB__BASE_URL'), authentik.ORIGIN)
+        self.assertNotIn('AUTHENTIK_BOOTSTRAP_PASSWORD_HASH', env)
+
     def test_postgres_mount_includes_versioned_data_directory(self):
         objects = authentik.deployment_objects(authentik.new_credentials())
         deployment = next(obj for obj in objects if obj["kind"] == "Deployment")

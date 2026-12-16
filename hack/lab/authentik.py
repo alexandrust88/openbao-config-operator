@@ -3,7 +3,6 @@
 import argparse
 import base64
 import contextlib
-import hashlib
 import json
 import os
 import platform
@@ -38,7 +37,7 @@ def credentials():
 
 
 def new_credentials():
-    values = {key: secrets.token_urlsafe(32) for key in ('admin-password', 'bootstrap-token', 'secret-key', 'postgres-password', 'client-secret')}
+    values = {key: secrets.token_urlsafe(32) for key in ('bootstrap-token', 'secret-key', 'postgres-password', 'client-secret')}
     for tenant in lab.TENANTS:
         for role in lab.ROLES:
             values[f'{tenant}-{role}'] = secrets.token_urlsafe(24)
@@ -57,18 +56,12 @@ def state_from_credentials(values):
                       for tenant in lab.TENANTS for role in lab.ROLES]}
 
 
-def password_hash(password):
-    salt = secrets.token_hex(12)
-    digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt.encode(), 1000000)
-    return 'pbkdf2_sha256$1000000$' + salt + '$' + base64.b64encode(digest).decode()
-
-
 def deployment_objects(values):
     obj = lambda kind, name, **fields: identity.obj(kind, name, NAMESPACE, **fields)
     env = {'AUTHENTIK_SECRET_KEY': values['secret-key'], 'AUTHENTIK_POSTGRESQL__HOST': 'authentik-postgres',
            'AUTHENTIK_POSTGRESQL__NAME': 'authentik', 'AUTHENTIK_POSTGRESQL__USER': 'authentik',
            'AUTHENTIK_POSTGRESQL__PASSWORD': values['postgres-password'],
-           'AUTHENTIK_BOOTSTRAP_PASSWORD_HASH': password_hash(values['admin-password']),
+           'AUTHENTIK_WEB__BASE_URL': ORIGIN,
            'AUTHENTIK_BOOTSTRAP_TOKEN': values['bootstrap-token'], 'AUTHENTIK_ERROR_REPORTING__ENABLED': 'false',
            'AUTHENTIK_DISABLE_STARTUP_ANALYTICS': 'true'}
     postgres = {'name': 'postgres', 'image': POSTGRES, 'ports': [{'containerPort': 5432}],
@@ -142,7 +135,7 @@ def configure(api, values):
                    for scope in ('openid', 'email', 'profile')]
     mapping = api.request('POST', '/api/v3/propertymappings/provider/scope/', {
         'name': 'openbao-lab-groups', 'scope_name': 'groups',
-        'expression': 'return {"groups": list(request.user.ak_groups.values_list("name", flat=True))}'})
+        'expression': 'return {"groups": [group.name for group in request.user.groups.all()]}'})
     key = api.request('POST', '/api/v3/crypto/certificatekeypairs/generate/', {'common_name': 'openbao-lab', 'validity_days': 7, 'alg': 'rsa'})
     provider = api.request('POST', '/api/v3/providers/oauth2/', {
         'name': 'openbao-lab', 'authentication_flow': auth_flow, 'authorization_flow': authorize,
@@ -177,6 +170,7 @@ def server_failure():
         ('failed to listen', 'listener startup'),
         ('permission denied', 'filesystem or socket permissions'),
         ('operationalerror', 'database connection'),
+        ('no base url is configured', 'missing Authentik base URL'),
         ('improperlyconfigured', 'Django configuration'),
         ('worker failed to boot', 'Gunicorn worker startup'),
         ('server has exited unexpectedly', 'Gunicorn process exit'),
