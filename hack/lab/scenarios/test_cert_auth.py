@@ -1,4 +1,5 @@
 """Offline checks for Flux substitutions, scoped client certificates and login assertions."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -8,6 +9,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cert_auth as cert
+from rabbitmq import exercise as rabbitmq
 
 
 class CertAuthTests(unittest.TestCase):
@@ -43,6 +45,22 @@ class CertAuthTests(unittest.TestCase):
                 cert.Client(8200, (work / "ca.crt").read_text(), scope, leaf)
         cert.cleanup()
         self.assertFalse(work.exists())
+
+    def test_gitops_resources_do_not_replace_rabbitmq_objects(self):
+        def identity(obj):
+            return (obj["apiVersion"].split("/")[0], obj["kind"], obj["metadata"]["namespace"], obj["metadata"]["name"])
+
+        root = cert.lab.ROOT
+        build = os.getenv("KUSTOMIZE", str(root / "bin/kustomize"))
+        yq = os.getenv("YQ", str(root / "bin/yq"))
+        owners = {identity(obj) for tenant in cert.lab.TENANTS for obj in rabbitmq.resources(tenant)}
+        for path in sorted((root / "gitops/scenarios").glob("*/kustomization.yaml")):
+            yaml = subprocess.check_output([build, "build", path.parent], text=True)
+            objects = json.loads(subprocess.check_output([yq, "ea", "-o=json", "[.]"], input=yaml, text=True))
+            for obj in objects:
+                key = identity(obj)
+                self.assertNotIn(key, owners, f"{path.parent.name} collides with another shared lab resource: {key}")
+                owners.add(key)
 
     def test_denial_needs_a_login_rejection(self):
         client = Mock()

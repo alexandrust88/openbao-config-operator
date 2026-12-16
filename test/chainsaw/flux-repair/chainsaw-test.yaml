@@ -14,9 +14,7 @@ spec:
               metadata:
                 name: approles.auth.obco.dev
               status:
-                conditions:
-                  - type: Established
-                    status: "True"
+                (conditions[?type == 'Established'].status | [0]): "True"
     - name: shorten token lifetime outside Git
       try:
         - script:
@@ -40,8 +38,5 @@ spec:
                 tokenTTL: 5m
               (status.observedGeneration == metadata.generation): true
               status:
-                conditions:
-                  - type: Ready
-                    status: "True"
-                  - type: Synced
-                    status: "True"
+                (conditions[?type == 'Ready'].status | [0]): "True"
+                (conditions[?type == 'Synced'].status | [0]): "True"

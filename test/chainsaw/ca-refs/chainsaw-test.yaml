@@ -29,9 +29,7 @@ spec:
                 name: skylark-ca
                 namespace: obco-lab
               status:
-                conditions:
-                  - type: Ready
-                    status: "True"
+                (conditions[?type == 'Ready'].status | [0]): "True"
     - name: fail closed on a missing CA Secret
       try:
         - create:
@@ -56,15 +54,8 @@ spec:
                 name: skylark-ca
                 namespace: obco-lab
               status:
-                conditions:
-                  - type: Ready
-                    observedGeneration: 1
-                    status: "False"
-                    reason: ReferenceNotReady
-                  - type: Synced
-                    observedGeneration: 1
-                    status: "False"
-                    reason: ReferenceNotReady
+                (conditions[?type == 'Ready' && to_string(observedGeneration) == '1' && reason == 'ReferenceNotReady'].status | [0]): "False"
+                (conditions[?type == 'Synced' && to_string(observedGeneration) == '1' && reason == 'ReferenceNotReady'].status | [0]): "False"
     - name: reject ambiguous sources at the Kubernetes API
       try:
         - patch:
@@ -117,10 +108,5 @@ spec:
                 generation: 2
               status:
                 observedGeneration: 2
-                conditions:
-                  - type: Ready
-                    observedGeneration: 2
-                    status: "True"
-                  - type: Synced
-                    observedGeneration: 2
-                    status: "True"
+                (conditions[?type == 'Ready' && to_string(observedGeneration) == '2'].status | [0]): "True"
+                (conditions[?type == 'Synced' && to_string(observedGeneration) == '2'].status | [0]): "True"

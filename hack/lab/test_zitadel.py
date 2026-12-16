@@ -121,6 +121,38 @@ process.stdout.write(JSON.stringify(value));'''
             self.assertEqual(api.token, 'fake-bootstrap-token')
             self.assertEqual(build.call_args.args[0].proxies, {})
 
+    @patch.object(zitadel.time, 'sleep')
+    def test_readiness_retries_only_transient_reads(self, sleep):
+        api = zitadel.API(12345, 'fixture')
+        path = '/admin/v1/policies/login'
+
+        def error(code):
+            return zitadel.urllib.error.HTTPError('', code, 'private message', {}, io.BytesIO(b'private body'))
+
+        with patch.object(api.opener, 'open', side_effect=[
+                error(503), TimeoutError(), error(502), io.BytesIO(b'{"policy":{"allowUsernamePassword":true}}')]) as send:
+            self.assertTrue(api.call('GET', path)['policy']['allowUsernamePassword'])
+            self.assertEqual(send.call_count, 4)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4])
+
+        for method, code in [('GET', 401), ('GET', 403), ('POST', 503), ('PUT', 503), ('DELETE', 503)]:
+            sleep.reset_mock()
+            with patch.object(api.opener, 'open', side_effect=error(code)) as send:
+                with self.assertRaisesRegex(RuntimeError, f'HTTP {code}') as caught:
+                    api.call(method, path)
+                self.assertNotIn('private', str(caught.exception))
+                self.assertEqual(send.call_count, 1)
+                sleep.assert_not_called()
+
+    @patch.object(zitadel.time, 'sleep')
+    def test_readiness_stops_after_bounded_attempts(self, sleep):
+        api = zitadel.API(12345, 'fixture')
+        with patch.object(api.opener, 'open', side_effect=TimeoutError()) as send:
+            with self.assertRaisesRegex(RuntimeError, 'response omitted'):
+                api.call('GET', '/admin/v1/policies/login')
+            self.assertEqual(send.call_count, 7)
+            self.assertEqual(sleep.call_count, 6)
+
     def test_machine_exchange_uses_basic_and_checks_subject(self):
         machine = {'namespace': 'root', 'role': 'read', 'client_id': 'machine',
                    'client_secret': 'fake', 'subject': 'service-user'}

@@ -66,28 +66,30 @@ def run(profiles):
     failed, rows = [], []
     for profile in profiles:
         start = time.monotonic()
-        print('::group::' + profile)
+        print(f'Running lab profile {profile}', flush=True)
+        phase = 'plugin build'
         try:
             if profile == 'applications':
                 subprocess.run(['hack/lab/plugins/build-image.sh'], check=True, env=dict(os.environ, LAB_RADIUS='true'))
+                phase = 'plugin rollout'
                 subprocess.run([sys.executable, '-B', 'hack/lab/plugins/rollout.py'], check=True)
                 os.environ['LAB_PLUGINS_INSTALLED'] = 'true'
+            phase = 'scenario'
             subprocess.run(['bash', 'hack/lab/profile.sh', profile], check=True)
             if profile == 'ldap':
                 os.environ['LAB_LDAP_INSTALLED'] = 'true'
-        except subprocess.CalledProcessError:
+        except subprocess.CalledProcessError as error:
+            print(f'::error::{profile} failed during {phase} (exit {error.returncode})')
             failed.append(profile)
         finally:
             try:
                 retire(profile)
-            except subprocess.CalledProcessError:
+            except subprocess.CalledProcessError as error:
+                print(f'::error::{profile} failed during cleanup (exit {error.returncode})')
                 if profile not in failed:
                     failed.append(profile)
-            print('::endgroup::')
             result = 'failed' if profile in failed else 'passed'
             rows.append(f'| {profile} | {result} | {time.monotonic() - start:.0f} |')
-            if profile in failed:
-                print('::error::Failed lab profile ' + profile)
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
         print('\n| Profile | Result | Seconds |\n|---|---|---:|', file=summary)
         print('\n'.join(rows), file=summary)

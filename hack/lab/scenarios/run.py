@@ -36,10 +36,40 @@ def rendered(app):
     return json.loads(common.run([str(ROOT / 'bin/yq'), 'ea', '-o=json', '[.]', '-'], data=resources))
 
 
+def report_conditions(h, app, objects):
+    for obj in [app, *objects]:
+        kind = obj['kind']
+        meta = obj['metadata']
+        name = meta['name']
+        group = obj['apiVersion'].split('/')[0]
+        try:
+            resource = h.get(kind + '.' + group, name, meta['namespace'], missing_ok=True)
+        except RuntimeError:
+            print(f'{kind}/{name} status unavailable', file=sys.stderr)
+            continue
+        conditions = resource.get('status', {}).get('conditions', [])
+        if not resource:
+            detail = 'missing'
+        elif kind == 'Kustomization':
+            known = {'HealthCheckFailed', 'ReconciliationFailed', 'ArtifactFailed', 'BuildFailed',
+                     'DependencyNotReady', 'Progressing', 'ReconciliationSucceeded'}
+            detail = ', '.join(c['reason'] for c in conditions if c.get('reason') in known) or 'unknown'
+        else:
+            detail = identity.readiness(conditions, resource['metadata']['generation'])
+        if detail:
+            print(f'{kind}/{name} {detail}', file=sys.stderr)
+
+
 def verify(h, app):
     name = app['metadata']['name']
-    common.eventually(lambda: synced(h, name), name + ' at ' + h.revision, timeout=360)
-    identity.wait_ready(rendered(app), timeout=180)
+    objects = rendered(app)
+    try:
+        common.eventually(lambda: synced(h, name), name + ' at ' + h.revision, timeout=360)
+        identity.wait_ready(objects, timeout=180)
+    except RuntimeError:
+        report_conditions(h, app, objects)
+        raise
+
 
 def main():
     h = common.Harness()

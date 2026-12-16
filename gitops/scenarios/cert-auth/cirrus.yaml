@@ -10,7 +10,7 @@ spec:
 apiVersion: sys.obco.dev/v1alpha1
 kind: AuthMount
 metadata:
-  name: comet-cirrus
+  name: comet-cert-cirrus
 spec:
   connectionRef: {name: lab-openbao}
   openbaoNamespace: lab-cirrus
@@ -21,7 +21,7 @@ spec:
 apiVersion: sys.obco.dev/v1alpha1
 kind: ACLPolicy
 metadata:
-  name: comet-cirrus
+  name: comet-cert-cirrus
 spec:
   connectionRef: {name: lab-openbao}
   openbaoNamespace: lab-cirrus
@@ -34,7 +34,7 @@ spec:
 apiVersion: auth.obco.dev/v1alpha1
 kind: CertAuthConfig
 metadata:
-  name: comet-cirrus
+  name: comet-cert-cirrus
 spec:
   connectionRef: {name: lab-openbao}
   openbaoNamespace: lab-cirrus
@@ -47,7 +47,7 @@ spec:
 apiVersion: auth.obco.dev/v1alpha1
 kind: CertAuthRole
 metadata:
-  name: comet-cirrus
+  name: comet-cert-cirrus
 spec:
   connectionRef: {name: lab-openbao}
   openbaoNamespace: lab-cirrus
@@ -61,14 +61,14 @@ spec:
   allowedCommonNames: [pilot]
   allowedDNSSANs: [pilot.example.test]
   policyRefs:
-    - name: comet-cirrus
+    - name: comet-cert-cirrus
   tokenTTL: 5m
   tokenNoDefaultPolicy: true
 ---
 apiVersion: auth.obco.dev/v1alpha1
 kind: CertAuthCRL
 metadata:
-  name: comet-cirrus
+  name: comet-cert-cirrus
 spec:
   connectionRef: {name: lab-openbao}
   openbaoNamespace: lab-cirrus

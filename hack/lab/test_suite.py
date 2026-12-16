@@ -34,6 +34,7 @@ class SuiteTests(unittest.TestCase):
 
     def test_build_once_and_keep_failure_after_later_success(self):
         commands = []
+        output = io.StringIO()
 
         def execute(command, **kwargs):
             commands.append(command)
@@ -48,7 +49,7 @@ class SuiteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, GITHUB_ACTIONS="true",
                 LAB_CONTEXT=suite.CONTEXT, GITHUB_OUTPUT=work + "/output", GITHUB_STEP_SUMMARY=work + "/summary"), \
                 patch.object(subprocess, "check_output", return_value=""), \
-                patch.object(subprocess, "run", side_effect=execute), redirect_stdout(io.StringIO()):
+                patch.object(subprocess, "run", side_effect=execute), redirect_stdout(output):
             with self.assertRaisesRegex(SystemExit, "identity"):
                 suite.run(["applications", "identity", "groups", "ldap", "freeipa"])
             self.assertEqual(commands.count(["hack/lab/up.sh", "raft"]), 1)
@@ -56,6 +57,8 @@ class SuiteTests(unittest.TestCase):
             self.assertEqual([cmd[-1] for cmd in commands if cmd[0] == "bash"],
                              ["applications", "identity", "groups", "ldap", "freeipa"])
             self.assertEqual(sum("deployment/keycloak" in cmd for cmd in commands), 2)
+            self.assertNotIn("::group::", output.getvalue())
+            self.assertIn("::error::identity failed during scenario (exit 1)", output.getvalue())
             result = Path(work, "summary").read_text()
             self.assertIn("| identity | failed |", result)
             self.assertIn("| freeipa | passed |", result)

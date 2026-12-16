@@ -88,7 +88,16 @@ items:
       interval: 1m
       retryInterval: 10s
       timeout: 4m
-      wait: true
+      # Flux checks the plugin mounts. The lab checks both conditions on every CR before login.
+      healthChecks:
+        - apiVersion: sys.obco.dev/v1alpha1
+          kind: AuthMount
+          name: radar-root
+          namespace: obco-lab
+        - apiVersion: sys.obco.dev/v1alpha1
+          kind: AuthMount
+          name: radar-vega
+          namespace: obco-lab
       prune: true
   - apiVersion: kustomize.toolkit.fluxcd.io/v1
     kind: Kustomization

@@ -100,7 +100,7 @@ def test():
     with lab.forward("openbao", "openbao-active", 8200) as port:
         for scope in SCOPES:
             obj = json.loads(lab.kube("-n", lab.NAMESPACE, "get", "certauthcrls.auth.obco.dev",
-                                      "comet-" + scope, "-o", "json"))
+                                      "comet-cert-" + scope, "-o", "json"))
             crl = Path(_workspace.name) / scope / "retired.crl"
             der = base64.b64decode("".join(crl.read_text().splitlines()[1:-1]), validate=True)
             if (obj["status"]["appliedCRLSHA256"] != hashlib.sha256(der).hexdigest()

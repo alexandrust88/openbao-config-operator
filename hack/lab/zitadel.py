@@ -25,6 +25,7 @@ import operator_lab as lab
 
 NAMESPACE = 'obco-lab-zitadel'
 ISSUER = 'http://zitadel.obco-lab-zitadel.svc:8080'
+LOGIN_POLICY = '/admin/v1/policies/login'
 # Update chart version and verified archive checksum together.
 CHART_VERSION = '10.5.0'
 CHART_SHA256 = 'e216ca1a9b19e9e2982e76a2cf49c446eeb3a02cdf167834977978acb880f019'
@@ -58,14 +59,27 @@ class API:
             data=None if data is None else json.dumps(data).encode(), headers={
                 'Host': 'zitadel.obco-lab-zitadel.svc:8080', 'Authorization': 'Bearer ' + self.token,
                 'Content-Type': 'application/json'})
-        try:
-            with self.opener.open(request, timeout=30) as response:
-                return json.load(response)
-        except urllib.error.HTTPError as error:
-            error.close()
-            raise RuntimeError(f'ZITADEL management API failed (HTTP {error.code}); response omitted') from None
-        except (urllib.error.URLError, ValueError, TimeoutError):
-            raise RuntimeError('ZITADEL management request failed; response omitted') from None
+        # Helm readiness can precede the first authenticated read. Never replay a mutation.
+        readiness = method == 'GET' and path == LOGIN_POLICY
+        delays = (0, 1, 2, 4, 8, 8, 8) if readiness else (0,)
+        for delay in delays:
+            if delay:
+                time.sleep(delay)
+            try:
+                with self.opener.open(request, timeout=10 if readiness else 30) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as error:
+                error.close()
+                reason = f'HTTP {error.code}'
+                if error.code not in (502, 503, 504):
+                    break
+            except (urllib.error.URLError, ConnectionError, TimeoutError):
+                reason = 'transport error'
+            except ValueError:
+                reason = 'invalid response'
+                break
+        service = path.split('/')[1]
+        raise RuntimeError(f'ZITADEL {service} API {method} failed ({reason}); response omitted')
 
 
 def action_script(project, client=None, name='obcoGroups'):
@@ -87,7 +101,7 @@ def action_script(project, client=None, name='obcoGroups'):
 
 def configure_password_only_fixture(api):
     # This API is bound to the fixed, disposable local instance, never a SaaS account.
-    policy = api.call('GET', '/admin/v1/policies/login').get('policy')
+    policy = api.call('GET', LOGIN_POLICY).get('policy')
     if not isinstance(policy, dict) or policy.get('allowUsernamePassword') is not True:
         raise RuntimeError('ZITADEL fixture requires an existing password-enabled login policy')
     if policy.get('forceMfa') or policy.get('forceMfaLocalOnly'):

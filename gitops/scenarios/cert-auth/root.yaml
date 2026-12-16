@@ -1,7 +1,7 @@
 apiVersion: sys.obco.dev/v1alpha1
 kind: AuthMount
 metadata:
-  name: comet-root
+  name: comet-cert-root
 spec:
   connectionRef: {name: lab-openbao}
   deletionPolicy: Orphan
@@ -11,7 +11,7 @@ spec:
 apiVersion: sys.obco.dev/v1alpha1
 kind: ACLPolicy
 metadata:
-  name: comet-root
+  name: comet-cert-root
 spec:
   connectionRef: {name: lab-openbao}
   deletionPolicy: Orphan
@@ -23,7 +23,7 @@ spec:
 apiVersion: auth.obco.dev/v1alpha1
 kind: CertAuthConfig
 metadata:
-  name: comet-root
+  name: comet-cert-root
 spec:
   connectionRef: {name: lab-openbao}
   deletionPolicy: Orphan
@@ -35,7 +35,7 @@ spec:
 apiVersion: auth.obco.dev/v1alpha1
 kind: CertAuthRole
 metadata:
-  name: comet-root
+  name: comet-cert-root
 spec:
   connectionRef: {name: lab-openbao}
   deletionPolicy: Orphan
@@ -48,14 +48,14 @@ spec:
   allowedCommonNames: [pilot]
   allowedDNSSANs: [pilot.example.test]
   policyRefs:
-    - name: comet-root
+    - name: comet-cert-root
   tokenTTL: 5m
   tokenNoDefaultPolicy: true
 ---
 apiVersion: auth.obco.dev/v1alpha1
 kind: CertAuthCRL
 metadata:
-  name: comet-root
+  name: comet-cert-root
 spec:
   connectionRef: {name: lab-openbao}
   deletionPolicy: Orphan
