@@ -73,7 +73,9 @@ class Profiles(unittest.TestCase):
 
     def test_scope(self):
         self.assertEqual(lab.affected(["internal/engine/reconcile.go", "go.mod", "hack/e2e/postgres.yaml"]), ["ownership"])
-        self.assertEqual(lab.affected(["hack/lab/keycloak.yaml", "README.md"]), ["identity", "ldap", "groups", "eso"])
+        self.assertEqual(lab.affected(["hack/lab/identity-up.sh"]), ["identity"])
+        self.assertEqual(lab.affected(["hack/lab/saas/operator_lab.py"]), lab.IDENTITY + ["eso"])
+        self.assertEqual(lab.affected(["hack/lab/keycloak.yaml", "README.md"]), ["identity", "ldap", "groups"])
         self.assertEqual(lab.affected(["hack/lab/provider-test.sh"]), ["authentik", "zitadel"])
         self.assertEqual(lab.affected(["hack/lab/saas/okta.py", "hack/lab/hsm/run.sh", "hack/lab/eso.py"]), ["eso"])
         self.assertEqual(lab.affected(["internal/controller/auth/jwtauthconfig.go"]), lab.IDENTITY)

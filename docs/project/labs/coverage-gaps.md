@@ -10,7 +10,7 @@ when that access ends. A Ready condition alone cannot answer those questions.
 
 ## What the counts measure
 
-The field ledger in `hack/coverage-evidence/spec-fields.csv` records 2,433 spec leaves
+The field ledger in `hack/coverage-evidence/spec-fields.csv` records 2,441 spec leaves
 across 127 kinds. A leaf is a field path within one API version and kind. A map
 counts once. The totals exclude status, enum alternatives and lifecycle transitions.
 
@@ -21,7 +21,7 @@ counts once. The totals exclude status, enum alternatives and lifecycle transiti
 | `adapter-test` | 251 | Verify the plugin accepts the payload and enforces the requested permissions. |
 | `admission-test` | 8 | Keep invalid inputs out of the cluster. |
 | `readiness` | 1 | Link the provider key comparison for `PKIKey.externalKeyRef`. |
-| `readback-test` | 110 | Exercise the resulting access or service behavior. |
+| `readback-test` | 118 | Exercise the resulting access or service behavior. |
 | `behavior-test` | 77 | Of these, 51 cover `openbaoNamespace` in the namespace matrix. |
 
 These are source references. For results from a specific commit, check the

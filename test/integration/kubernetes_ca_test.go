@@ -9,10 +9,16 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	commonv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/common/v1alpha1"
 	"github.com/alexandrust88/openbao-config-operator/internal/engine"
 )
+
+// Match the manager in cmd/main.go so a metadata event cannot race a second, typed cache.
+func liveInputClientOptions() client.Options {
+	return client.Options{Cache: &client.CacheOptions{DisableFor: []client.Object{&corev1.Secret{}, &corev1.ConfigMap{}}}}
+}
 
 func testKubernetesCARotation(ctx context.Context, t *testing.T, e env,
 	config func(t *testing.T, mount string, from *commonv1alpha1.CACertificateSource) (engine.Object, string),

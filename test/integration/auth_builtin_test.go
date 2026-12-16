@@ -631,6 +631,7 @@ func builtinAuthSetup(ctx context.Context, t *testing.T) env {
 		}
 	}
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
+		Client:                 liveInputClientOptions(),
 		Scheme:                 scheme,
 		Metrics:                metricsserver.Options{BindAddress: "0"},
 		HealthProbeBindAddress: "0",

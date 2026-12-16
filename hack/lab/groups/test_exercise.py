@@ -117,12 +117,14 @@ class Groups(unittest.TestCase):
             obj["status"] = {"observedGeneration": 1, "conditions": [
                 {"type": c, "status": "True", "observedGeneration": 1} for c in ("Ready", "Synced")]}
         fresh = json.dumps({"items": items})
+        without_first = json.dumps({"items": items[1:]})
         items[-1]["status"]["conditions"][1]["observedGeneration"] = 0
-        kube.run.side_effect = [json.dumps({"items": items}), fresh]
+        first = json.dumps({"items": items})
+        kube.run.side_effect = [first, without_first, fresh]
         with patch.object(e.time, "sleep"):
             self.assertEqual(len(e.reconcile(kube, aliases)), 300)
         self.assertEqual(kube.apply.call_count, 3)
-        self.assertEqual(kube.run.call_count, 2)
+        self.assertEqual(kube.run.call_count, 3)
 
     def test_marker_permissions_follow_last_group(self):
         for last in ("last", "changed", None):

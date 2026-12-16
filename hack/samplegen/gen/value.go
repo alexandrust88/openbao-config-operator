@@ -216,11 +216,12 @@ func (g *generator) refString(name, parent string) string {
 	switch {
 	case parent == "configMapKeyRef" && name == nameKey:
 		return "kube-root-ca.crt"
-	case parent == "configMapKeyRef" && name == "key":
-		return "ca.crt"
 	case name == "namespace":
 		return SampleNamespace
 	case name == "key":
+		if parent == "configMapKeyRef" {
+			return "ca.crt"
+		}
 		return placeholder
 	case name != nameKey:
 		return ""

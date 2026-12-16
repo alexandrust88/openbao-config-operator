@@ -110,27 +110,32 @@ def resources(tenant, templates):
 
 
 def reconcile(kube, objects):
+    for start in range(0, len(objects), 100):
+        kube.apply(objects[start:start + 100])
+    return wait_current(kube, objects, 720)
+
+
+def wait_current(kube, objects, timeout):
     pending = {}
     for obj in objects:
         resource = obj["kind"] + "." + obj["apiVersion"].split("/")[0]
         pending.setdefault(resource, set()).add(obj["metadata"]["name"])
-    for start in range(0, len(objects), 100):
-        kube.apply(objects[start:start + 100])
-    deadline = time.monotonic() + 720
+    deadline = time.monotonic() + timeout
     observed = {}
     while pending:
         for resource, names in list(pending.items()):
             result = kube.run("-n", lab.NAMESPACE, "get", resource, "-l", "obco.dev/profile=groups", "-o", "json")
-            for obj in json.loads(result)["items"]:
-                name = obj["metadata"]["name"]
-                if name in names and current(obj):
-                    observed[obj["kind"], name] = obj["status"]
-                    names.remove(name)
-            if not names:
-                del pending[resource]
+            ready = {o["metadata"]["name"]: o for o in json.loads(result)["items"] if current(o)}
+            missing = names - ready.keys()
+            if missing:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"groups readiness timeout: {resource} {sorted(missing)[:5]}")
+                continue
+            for name in names:
+                obj = ready[name]
+                observed[obj["kind"], name] = obj["status"]
+            del pending[resource]
         if pending:
-            if time.monotonic() >= deadline:
-                raise RuntimeError("groups readiness timeout: " + ", ".join(f"{r}={len(v)}" for r, v in pending.items()))
             time.sleep(4)
     return observed
 
@@ -146,9 +151,11 @@ def setup(kube, values):
     keycloak(kube, values)
     templates = manifests(*(EXAMPLES / f for f in ("oidc.yaml", "membership.yaml", "access.yaml")))
     objects = [obj for t in lab.TENANTS for obj in resources(t, templates)]
-    later = {"IdentityGroupAlias", "IdentityGroupMembership", "IdentityEntityAlias"}
+    aliases = {"IdentityGroupAlias", "IdentityEntityAlias"}
+    later = aliases | {"IdentityGroupMembership"}
     status = reconcile(kube, [o for o in objects if o["kind"] not in later])
-    status.update(reconcile(kube, [o for o in objects if o["kind"] in later]))
+    status.update(reconcile(kube, [o for o in objects if o["kind"] in aliases]))
+    status.update(reconcile(kube, [o for o in objects if o["kind"] == "IdentityGroupMembership"]))
     print(f"{len(objects)} operator objects Ready and Synced")
     return objects, status
 
@@ -258,6 +265,8 @@ def main():
         membership_lifecycle(kube, bao, values, status, objects)
         keycloak(kube, values, remove_last=True)
         phase(bao, values, status, None)
+    # Group changes can requeue aliases. Require all 900 in one fresh list before reporting coverage.
+    wait_current(kube, [o for o in objects if o["kind"] == "IdentityGroupAlias"], 90)
 
 
 if __name__ == "__main__":

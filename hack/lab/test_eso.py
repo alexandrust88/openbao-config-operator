@@ -8,6 +8,16 @@ import eso
 
 
 class GeneratedCredentialTests(unittest.TestCase):
+    def test_bootstrap_uses_only_tenant_kv_resources(self):
+        with patch.object(eso.lab, 'apply'), patch.object(eso.lab, 'wait_ready') as wait:
+            eso.bootstrap_tenants()
+        batches = [call.args[0] for call in wait.call_args_list]
+        self.assertEqual([[o["kind"] for o in batch] for batch in batches],
+                         [[kind, kind] for kind in ("BaoNamespace", "SecretsMount", "KVSecret")])
+        for batch in batches[1:]:
+            self.assertEqual([o["spec"]["openbaoNamespace"] for o in batch], ["lab-alpha", "lab-beta"])
+        self.assertEqual([o["spec"]["path"] for o in batches[2]], ["app/config"] * 2)
+
     def test_recipe_has_one_destination_owner_and_tenant_scoped_source(self):
         for tenant in eso.TENANTS:
             policy, generated, projection = eso.generated_resources(tenant)

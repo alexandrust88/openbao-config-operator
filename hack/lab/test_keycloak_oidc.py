@@ -47,6 +47,37 @@ class KeycloakOIDCTests(unittest.TestCase):
         self.assertEqual(set(client["redirectUris"]), {identity.CALLBACK, keycloak_oidc.lab.CALLBACK})
         self.assertTrue(client["directAccessGrantsEnabled"])
 
+    def test_identity_waits_for_dependencies_before_applying_dependents(self):
+        ready = set()
+        expected = [item for tenant in identity.TENANTS for item in identity.tenant_objects(tenant)]
+        dependencies = {
+            "JWTAuthConfig": {"AuthMount"},
+            "JWTAuthRole": {"JWTAuthConfig"},
+            "KVSecret": {"SecretsMount"},
+            "IdentityGroup": {"ACLPolicy"},
+            "IdentityGroupAlias": {"IdentityGroup", "AuthMount"},
+            "IdentityGroupMembership": {"IdentityGroupAlias", "IdentityGroup"},
+        }
+
+        def apply(batch):
+            for item in batch:
+                kind, spec = item["kind"], item.get("spec", {})
+                namespace = spec.get("openbaoNamespace")
+                for parent in dependencies.get(kind, set()):
+                    for obj in expected:
+                        if obj["kind"] == parent and obj["spec"].get("openbaoNamespace") == namespace:
+                            self.assertIn((parent, obj["metadata"]["name"]), ready, kind)
+
+        def wait(batch, timeout=300):
+            self.assertLessEqual(timeout, 300)
+            ready.update((obj["kind"], obj["metadata"]["name"]) for obj in batch)
+
+        with patch.object(identity, "credentials", return_value=credentials()), patch.object(identity, "apply", apply), \
+                patch.object(identity, "wait_ready", wait), patch.object(identity, "kube", return_value="existing"), \
+                patch("builtins.print"):
+            identity.up()
+        self.assertTrue(all((obj["kind"], obj["metadata"]["name"]) in ready for obj in expected))
+
     def test_up_rolls_realm_only_when_content_changes(self):
         def rollout_digest(values):
             with patch.object(identity, "credentials", return_value=values), patch.object(identity, "apply"), patch.object(identity, "wait_ready"), patch.object(identity, "kube", return_value="secret/identity-users") as kube, patch("builtins.print"):

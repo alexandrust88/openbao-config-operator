@@ -123,7 +123,21 @@ def test_generated(bao, tenant, token):
     print(tenant + ": generated credential stability, rotation, projection, recovery, deletion and denials passed")
 
 
+def bootstrap_tenants():
+    namespaces = [lab.cr("BaoNamespace", "lab-" + t, {"name": "lab-" + t}) for t in TENANTS]
+    lab.apply([lab.obj("Namespace", "obco-lab-" + t, namespace="") for t in TENANTS] + namespaces)
+    lab.wait_ready(namespaces)
+    for tenant in TENANTS:
+        lab.apply([lab.secret(tenant + "-seed", lab.NAMESPACE, {"value": secrets.token_hex(16)})])
+    tenants = [lab.tenant_kv(t, "kv", "app/config") for t in TENANTS]
+    for mounts_or_secrets in zip(*tenants, strict=True):
+        batch = list(mounts_or_secrets)
+        lab.apply(batch)
+        lab.wait_ready(batch)
+
+
 def up():
+    bootstrap_tenants()
     ca = json.loads(lab.kube("-n", "openbao", "get", "configmap", "openbao-ca", "-o", "json"))["data"]
     objects = []
     for tenant in TENANTS:
@@ -135,7 +149,8 @@ def up():
                            'path "auth/token/revoke-self" { capabilities = ["update"] }'}, tenant),
                     lab.cr("AuthMount", tenant + "-kubernetes", {"path": "kubernetes", "type": "kubernetes"}, tenant),
                     lab.cr("KubernetesAuthConfig", tenant + "-kubernetes", {"mountPath": "kubernetes",
-                           "kubernetesHost": "https://kubernetes.default.svc:443"}, tenant),
+                           "kubernetesHost": "https://kubernetes.default.svc:443",
+                           "kubernetesCACertFrom": {"configMapKeyRef": {"name": "kube-root-ca.crt", "key": "ca.crt"}}}, tenant),
                     lab.cr("KubernetesAuthRole", tenant + "-eso-reader", {"mountPath": "kubernetes", "name": "eso-reader",
                            "boundServiceAccountNames": ["eso-reader"], "boundServiceAccountNamespaces": [namespace],
                            "audience": "openbao", "tokenPolicies": ["lab-eso-reader"], "tokenTTL": "10m",

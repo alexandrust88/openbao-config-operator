@@ -22,6 +22,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from saas.operator_lab import readiness
+
 ROOT = Path(__file__).resolve().parents[2]
 CONTEXT = os.environ.get("LAB_CONTEXT", "kind-openbao-config-operator-lab")
 NAMESPACE = os.environ.get("LAB_NAMESPACE", "obco-lab")
@@ -98,22 +100,25 @@ def cr(kind, name, spec, tenant="root"):
 def wait_ready(objects, timeout=300):
     deadline = time.monotonic() + timeout
     pending = objects[:]
+    waiting = [f'{item["kind"]}/{item["metadata"]["name"]}' for item in pending]
     while pending and time.monotonic() < deadline:
         remaining = []
+        waiting = []
         for item in pending:
             name = item["metadata"]["name"]
             current = json.loads(kube("-n", item["metadata"]["namespace"], "get",
                                       item["kind"] + "." + item["apiVersion"].split("/")[0], name, "-o", "json"))
             generation = current["metadata"].get("generation", 1)
             conditions = current.get("status", {}).get("conditions", [])
-            settled = {c["type"] for c in conditions if c["status"] == "True" and c.get("observedGeneration") == generation}
-            if not {"Ready", "Synced"}.issubset(settled):
+            detail = readiness(conditions, generation)
+            if detail:
                 remaining.append(item)
+                waiting.append(f'{item["kind"]}/{name} ({detail})')
         pending = remaining
         if pending:
             time.sleep(2)
     if pending:
-        raise RuntimeError("not Ready: " + ", ".join(x["metadata"]["name"] for x in pending))
+        raise RuntimeError("not Ready: " + ", ".join(waiting))
 
 
 def credentials():
@@ -148,11 +153,19 @@ def realm(values):
             "clients": clients, "users": users}
 
 
+def tenant_kv(tenant, kv, *paths):
+    objects = [cr("SecretsMount", tenant + "-kv", {"path": kv, "type": "kv", "options": {"version": "2"}}, tenant)]
+    for path in paths:
+        objects.append(cr("KVSecret", tenant + "-" + path.replace("/", "-"), {"mountPath": kv, "path": path,
+                          "dataFrom": [{"secretRef": {"name": tenant + "-seed"}}]}, tenant))
+    return objects
+
+
 def tenant_objects(tenant):
     kv = "lab-kv" if tenant == "root" else "kv"
     mount = "lab-oidc" if tenant == "root" else "oidc"
-    objects = [cr("SecretsMount", tenant + "-kv", {"path": kv, "type": "kv", "options": {"version": "2"}}, tenant),
-               cr("AuthMount", tenant + "-oidc", {"path": mount, "type": "oidc"}, tenant),
+    objects = tenant_kv(tenant, kv, "app/config", "shared/config")
+    objects += [cr("AuthMount", tenant + "-oidc", {"path": mount, "type": "oidc"}, tenant),
                cr("JWTAuthConfig", tenant + "-oidc", {"mountPath": mount, "oidcDiscoveryURL": ISSUER,
                   "boundIssuer": ISSUER, "oidcClientID": "openbao",
                   "oidcClientSecretSecretRef": {"name": "identity-client", "key": "client-secret"},
@@ -180,9 +193,6 @@ def tenant_objects(tenant):
                 "policy": f'path "{kv}/data/shared/*" {{ capabilities = ["read"] }}\n'
                           'path "auth/token/revoke-self" { capabilities = ["update"] }'}, tenant),
                 cr("IdentityGroup", tenant + "-readers", {"name": "lab-readers", "type": "internal", "policies": ["lab-shared"]}, tenant)]
-    for path in ("app/config", "shared/config"):
-        objects.append(cr("KVSecret", tenant + "-" + path.replace("/", "-"), {"mountPath": kv, "path": path,
-                          "dataFrom": [{"secretRef": {"name": tenant + "-seed"}}]}, tenant))
     return objects
 
 
@@ -213,8 +223,19 @@ def up():
     for tenant in TENANTS:
         apply([secret(tenant + "-seed", NAMESPACE, {"value": "lab-" + tenant + "-initial"})])
         objects += tenant_objects(tenant)
-    apply(objects)
-    wait_ready(objects)
+    # Finish binding the external aliases before nesting their groups in the shared readers group.
+    stages = ({"AuthMount", "SecretsMount", "ACLPolicy"},
+              {"JWTAuthConfig", "IdentityGroup", "KVSecret"},
+              {"JWTAuthRole", "IdentityGroupAlias"},
+              {"IdentityGroupMembership"})
+    unknown = {item["kind"] for item in objects} - set().union(*stages)
+    if unknown:
+        raise ValueError(f"unhandled identity resources: {sorted(unknown)}")
+    deadline = time.monotonic() + 300
+    for kinds in stages:
+        batch = [item for item in objects if item["kind"] in kinds]
+        apply(batch)
+        wait_ready(batch, timeout=deadline - time.monotonic())
     print("Identity CRDs Ready: root, lab-alpha and lab-beta; external groups nested in internal readers")
 
 

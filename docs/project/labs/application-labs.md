@@ -24,13 +24,13 @@ export KUBECONFIG="$PWD/.tmp/lab/${LAB_CONTEXT#kind-}/kubeconfig"
 ## Run the ESO profile
 
 ```bash
-hack/lab/identity-up.sh
 make lab-eso
 kubectl -n obco-lab get randomsecrets,passwordpolicies
 kubectl -n obco-lab-alpha get externalsecrets,secrets
 ```
 
-The first command creates the identity tenants. The Make target installs External
+The Make target creates both tenants and their KV mounts, configures Kubernetes auth
+using the namespace’s `kube-root-ca.crt` ConfigMap, installs External
 Secrets Operator (ESO) and applies the [credential manifests](../../../examples/recipes/generated-credentials/credentials.yaml)
 in `lab-alpha` and `lab-beta`. The assertions check the following transitions.
 

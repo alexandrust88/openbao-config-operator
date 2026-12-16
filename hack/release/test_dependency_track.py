@@ -16,12 +16,15 @@ class DependencyTrackTest(unittest.TestCase):
             connection = connect.return_value
             response = connection.getresponse.return_value
             response.status = 200
-            connection.request.side_effect = [ConnectionRefusedError(), None, RuntimeError("authentication reached")]
+            unauthorized = unittest.mock.Mock(status=401)
+            connection.getresponse.side_effect = [response, response, unauthorized]
+            connection.request.side_effect = [None, ConnectionRefusedError(), None, None, RuntimeError("authentication reached")]
             with self.assertRaisesRegex(RuntimeError, "authentication reached"):
                 lab.bootstrap()
-            self.assertEqual([call.args[1] for call in connect.call_args_list], [9000, 9000, 8080])
-            self.assertEqual(connection.request.call_args_list[1].args[:2], ("GET", "/health/ready"))
-            self.assertEqual(connection.close.call_count, 3)
+            self.assertEqual([call.args[1] for call in connect.call_args_list], [9000, 8080, 9000, 8080, 8080])
+            self.assertEqual(connection.request.call_args_list[0].args[:2], ("GET", "/health/ready"))
+            self.assertEqual(connection.request.call_args_list[3].args[:2], ("GET", "/api/v1/team"))
+            self.assertEqual(connection.close.call_count, 5)
 
     def test_requires_completed_event(self):
         for state in (None, "PENDING", "RUNNING"):

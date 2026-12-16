@@ -42,7 +42,7 @@ See [how to read the field report](../project/labs/ldap-pki.md#read-the-field-re
 | `audit` | `make lab-audit` | [Audit device lifecycle](../project/labs/ldap-pki.md#audit-device-lifecycle), file permissions, HMACs and guarded deletion |
 | `pki` | `make lab-pki` | [Issuance and revocation](../project/labs/ldap-pki.md#pki-from-one-issuer-to-a-chain) in root and two child namespaces |
 | `transit` | `make lab-transit` | [Application encryption](../project/labs/application-labs.md), rewrap and key migration |
-| `eso` | `hack/lab/identity-up.sh && make lab-eso` | [Credential projection](../project/labs/application-labs.md), rotation and recovery |
+| `eso` | `make lab-eso` | [Credential projection](../project/labs/application-labs.md), rotation and recovery |
 | `rabbitmq` | `make lab-rabbitmq` | [RabbitMQ credentials](../project/labs/coverage-gaps.md#rabbitmq-lease-lifecycle), topic permissions and lease revocation |
 | `db-<provider>` | `make lab-database DATABASE_PROFILE=postgresql` | [Database login, lease renewal and revocation](../project/labs/database-lab.md) |
 

@@ -10,12 +10,12 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 
-def request(path, headers=None, method="GET", body=None, *, management=False):
+def request(path, headers=None, method="GET", body=None, *, management=False, expected=(200, 201, 204)):
     connection = HTTPConnection("127.0.0.1", 9000 if management else 8080, timeout=15)
     try:
         connection.request(method, path if management else "/api/" + path, body=body, headers=headers or {})
         response = connection.getresponse()
-        if response.status not in (200, 201, 204):
+        if response.status not in expected:
             resource = path.removeprefix("v1/").partition("/")[0]
             raise RuntimeError(
                 f"{method} {resource} failed with HTTP {response.status}"
@@ -29,6 +29,8 @@ def bootstrap():
     for _ in range(90):
         try:
             request("/health/ready", management=True)
+            # Management starts before the API. Probe an authenticated route without mutating state.
+            request("v1/team", expected=(401,))
             break
         except (OSError, HTTPException, RuntimeError):
             time.sleep(2)

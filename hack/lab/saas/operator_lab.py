@@ -201,6 +201,24 @@ def request_json(opener, url, method="GET", data=None, headers=None):
         raise RuntimeError("HTTP request failed; response omitted to protect credentials") from None
 
 
+def readiness(conditions, generation):
+    # Condition messages and provider-supplied reasons can contain credential material.
+    reasons = {"Available", "OutOfSync", "ReconcileSuccess", "ReconcileError", "ConnectionNotReady",
+               "ConnectionDenied", "ReferenceNotReady", "Conflict", "NotFound", "Unsupported", "InvalidSpec",
+               "ReconcileInProgress", "PermissionDenied", "WriteBudgetExceeded", "Paused", "Drifted"}
+    missing = []
+    for name in ("Ready", "Synced"):
+        condition = next((c for c in conditions if c["type"] == name), None)
+        if condition is None:
+            missing.append(name + "=missing")
+        elif condition.get("observedGeneration") != generation:
+            missing.append(name + "=stale")
+        elif condition["status"] != "True":
+            reason = condition.get("reason")
+            missing.append(name + "=" + (reason if reason in reasons else "unknown"))
+    return ", ".join(missing)
+
+
 class Kube:
     def __init__(self, context):
         if not context.startswith("kind-"):
@@ -215,26 +233,46 @@ class Kube:
         return result.stdout
 
     def apply(self, objects):
+        # Aliases need mount accessors and memberships need both group IDs.
+        dependents = ("IdentityGroupAlias", "IdentityGroupMembership")
+        base = [o for o in objects if o["kind"] not in dependents]
+        aliases = [o for o in objects if o["kind"] == "IdentityGroupAlias"]
+        members = [o for o in objects if o["kind"] == "IdentityGroupMembership"]
+        if base:
+            self._apply(base)
+        if aliases or members:
+            self.wait([o for o in base if o["kind"] in ("AuthMount", "IdentityGroup")])
+        if aliases:
+            self._apply(aliases)
+        if members:
+            if aliases:
+                self.wait(aliases)
+            self._apply(members)
+
+    def _apply(self, objects):
         self.run("apply", "--server-side", "--field-manager=obco-saas-lab", "-f", "-",
                  data=json.dumps({"apiVersion": "v1", "kind": "List", "items": objects}))
 
     def wait(self, objects, timeout=300):
         deadline = time.monotonic() + timeout
         pending = [o for o in objects if o["kind"] in GROUPS]
-        while pending and time.monotonic() < deadline:
+        while pending:
             waiting = []
+            diagnostics = []
             for item in pending:
-                current = json.loads(self.run("-n", item["metadata"]["namespace"], "get", item["kind"] + "." + item["apiVersion"].split("/")[0], item["metadata"]["name"], "-o", "json"))
+                kind, name = item["kind"], item["metadata"]["name"]
+                resource = kind + "." + item["apiVersion"].split("/")[0]
+                current = json.loads(self.run("-n", item["metadata"]["namespace"], "get", resource, name, "-o", "json"))
                 generation = current["metadata"].get("generation", 1)
-                ready = {c["type"] for c in current.get("status", {}).get("conditions", [])
-                         if c["status"] == "True" and c.get("observedGeneration") == generation}
-                if not {"Ready", "Synced"}.issubset(ready):
+                detail = readiness(current.get("status", {}).get("conditions", []), generation)
+                if detail:
                     waiting.append(item)
+                    diagnostics.append(f"{kind}/{name} ({detail})")
             pending = waiting
             if pending:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("CRDs did not become Ready: " + ", ".join(diagnostics))
                 time.sleep(2)
-        if pending:
-            raise RuntimeError("CRDs did not become Ready: " + ", ".join(x["metadata"]["name"] for x in pending))
 
 
 @contextlib.contextmanager

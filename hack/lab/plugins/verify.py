@@ -6,9 +6,9 @@ import subprocess
 import time
 
 if __package__:
-    from .install import BASE, DATA, IDENTITY, ROLES, TENANTS, identity, resources
+    from .install import BASE, DATA, DIRECTORY, IDENTITY, ROLES, TENANTS, identity, resources
 else:
-    from install import BASE, DATA, IDENTITY, ROLES, TENANTS, identity, resources
+    from install import BASE, DATA, DIRECTORY, IDENTITY, ROLES, TENANTS, identity, resources
 
 DYNAMIC = "lab-ldap-secrets/creds/temporary"
 STATIC = "lab-ldap-secrets/static-cred/backup"
@@ -20,21 +20,25 @@ def bind(username, ou, password, valid=True):
         raise RuntimeError("LDAP bind checks require a disposable kind context")
     if not password or not re.fullmatch(r"[a-zA-Z0-9_-]+", username):
         raise RuntimeError("LDAP credentials missing or malformed")
+    dn = f"uid={username},ou={ou},{BASE}"
+    # OpenLDAP may verify localhost against the pod hostname. Use the certificate's service DNS name.
     # OpenLDAP's -y requires a file. Keep its contents off kubectl's command line.
     check = '''set -eu
     file=$(mktemp /data/.bind.XXXXXXXX)
     trap 'rm -f "$file"' EXIT
     cat > "$file"
-    LDAPTLS_CACERT=/tls/tls.crt /opt/bitnami/openldap/bin/ldapwhoami -x -H ldaps://localhost:6360 -D "$1" -y "$file"
+    LDAPTLS_REQCERT=demand LDAPTLS_CACERT=/tls/tls.crt /opt/bitnami/openldap/bin/ldapwhoami -x -H "$2" -D "$1" -y "$file"
     '''
     result = subprocess.run(["kubectl", "--context", identity.CONTEXT, "-n", IDENTITY, "exec", "-i",
                              "deployment/lab-ldap", "--", "bash", "-c", check, "ldap-bind",
-                             f"uid={username},ou={ou},{BASE}"],
+                             dn, f"ldaps://{DIRECTORY}:6360"],
                             input=password, text=True, capture_output=True, timeout=30)
     if result.returncode == 0:
-        if not valid or not result.stdout.strip().lower().startswith("dn:uid=" + username.lower() + ","):
+        if not valid or result.stdout.strip().lower() != "dn:" + dn.lower():
             raise RuntimeError("unexpected LDAPS bind success or identity")
-    elif valid or "Invalid credentials (49)" not in result.stderr:
+    elif "Can't contact LDAP server" in result.stderr:
+        raise RuntimeError(f"LDAPS connection or TLS handshake failed for {DIRECTORY}")
+    elif valid or result.returncode != 49 or "Invalid credentials (49)" not in result.stderr:
         raise RuntimeError(f"unexpected LDAPS bind failure for {ou} (exit {result.returncode})")
 
 

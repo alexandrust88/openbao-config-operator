@@ -80,6 +80,16 @@ class DirectoryTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 verify.deny_foreign_folders(bao, "beta", "fixture", "alpha-admin")
 
+    def test_bind_uses_directory_service_and_checks_full_dn(self):
+        with patch.object(subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = f"dn:uid=fixture,ou=dynamic,{install.BASE}\n"
+            verify.bind("fixture", "dynamic", "dummy-value")
+            self.assertIn(f"ldaps://{install.DIRECTORY}:6360", run.call_args.args[0])
+            run.return_value.stdout = f"dn:uid=fixture,ou=services,{install.BASE}\n"
+            with self.assertRaisesRegex(RuntimeError, "identity"):
+                verify.bind("fixture", "dynamic", "dummy-value")
+
     def test_credentials_pass_only_on_stdin(self):
         with patch.object(subprocess, "run") as run:
             run.return_value.returncode = 49
@@ -87,6 +97,12 @@ class DirectoryTests(unittest.TestCase):
             verify.bind("fixture", "dynamic", "dummy-value", valid=False)
             self.assertNotIn("dummy-value", str(run.call_args.args))
             self.assertEqual(run.call_args.kwargs["input"], "dummy-value")
+            run.return_value.returncode = 255
+            with self.assertRaises(RuntimeError):
+                verify.bind("fixture", "dynamic", "dummy-value", valid=False)
+            run.return_value.stderr = "Can't contact LDAP server (-1)"
+            with self.assertRaisesRegex(RuntimeError, "connection or TLS"):
+                verify.bind("fixture", "dynamic", "dummy-value", valid=False)
             run.return_value.stderr = "connection refused"
             with self.assertRaises(RuntimeError):
                 verify.bind("fixture", "dynamic", "dummy-value", valid=False)

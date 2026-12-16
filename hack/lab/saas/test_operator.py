@@ -39,6 +39,44 @@ class LocalProviderTests(unittest.TestCase):
                     lab.validate_state({**state, **changes})
 
 
+class ReadinessTests(unittest.TestCase):
+    def test_links_wait_for_current_mounts_and_groups_in_oidc_and_jwt(self):
+        import jwt_lab
+        state = {**fixture(), "jwks_url": "https://tenant.example.test/keys"}
+        kube = lab.Kube("kind-lab")
+        for render in (lab.render, jwt_lab.render):
+            objects = [o for o in render(state) if o["kind"] != "BaoNamespace"]
+            with self.subTest(render=render), patch.object(kube, "_apply") as apply, patch.object(kube, "wait") as wait:
+                wait.side_effect = lambda _: self.assertEqual(apply.call_count, wait.call_count)
+                kube.apply(objects)
+                base, aliases, members = [call.args[0] for call in apply.call_args_list]
+                self.assertEqual({o["kind"] for o in aliases}, {"IdentityGroupAlias"})
+                self.assertEqual({o["kind"] for o in members}, {"IdentityGroupMembership"})
+                self.assertEqual(len(base) + len(aliases) + len(members), len(objects))
+                parents = [o for o in objects if o["kind"] in ("AuthMount", "IdentityGroup")]
+                self.assertEqual([call.args[0] for call in wait.call_args_list], [parents, aliases])
+
+    def test_timeout_identifies_same_named_resources_without_provider_details(self):
+        kube = lab.Kube("kind-lab")
+        objects = [o for o in lab.render(fixture()) if o["metadata"]["name"] == "saas-auth0-alpha-ops"
+                   and o["kind"] in ("IdentityGroupAlias", "IdentityGroupMembership")]
+        conditions = [{"type": "Ready", "status": "False", "reason": "ReferenceNotReady", "observedGeneration": 2,
+                       "message": "private-response"},
+                      {"type": "Synced", "status": "False", "reason": "private-reason", "observedGeneration": 2}]
+        current = {"metadata": {"generation": 2}, "status": {"conditions": conditions}}
+        with patch.object(kube, "run", return_value=json.dumps(current)), self.assertRaises(RuntimeError) as error:
+            kube.wait(objects, timeout=0)
+        for kind in ("IdentityGroupAlias", "IdentityGroupMembership"):
+            self.assertIn(kind + "/saas-auth0-alpha-ops (Ready=ReferenceNotReady, Synced=unknown)", str(error.exception))
+        self.assertNotIn("private", str(error.exception))
+
+    def test_both_conditions_must_match_current_generation(self):
+        conditions = [{"type": "Ready", "status": "True", "observedGeneration": 1}]
+        self.assertEqual(lab.readiness(conditions, 2), "Ready=stale, Synced=missing")
+        conditions.append({"type": "Synced", "status": "True", "observedGeneration": 1})
+        self.assertEqual(lab.readiness(conditions, 1), "")
+
+
 class RenderTests(unittest.TestCase):
     def test_all_tenants_have_oidc_group_bindings_only(self):
         state = fixture()
