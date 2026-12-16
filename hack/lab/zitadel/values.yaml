@@ -65,4 +65,4 @@ tools:
   wait4x:
     image:
       repository: wait4x/wait4x
-      tag: 3.6@sha256:bec7ac18547781d854562c3729d3195c3880116d6758c49fdf4573ad58805f14
+      tag: 3.7@sha256:aae91ea65a38117ac07c84c7e1122691ac91c3b60529edcb8fe62292d105d8ff
