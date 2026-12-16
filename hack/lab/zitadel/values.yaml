@@ -4,7 +4,7 @@ replicaCount: 1
 # renovate: datasource=docker depName=ghcr.io/zitadel/zitadel
 image:
   repository: ghcr.io/zitadel/zitadel
-  tag: v4.22.0@sha256:03f2e7d52ca60eee277cc8938b2fe65c4d72c19fe86fa9bfc43710e92939d322
+  tag: v4.22.1@sha256:51439038cac3dfeaf866581875ef38152538cc9068f66eed8066581f303cb228
 login:
   enabled: false
 postgresql:
