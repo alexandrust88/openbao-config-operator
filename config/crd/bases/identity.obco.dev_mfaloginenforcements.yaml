@@ -82,8 +82,8 @@ spec:
                     objects.
                   properties:
                     mountAccessor:
-                      description: 'mountAccessor is the accessor of an auth mount.
-                        Example: `auth_userpass_1a2b3c4d`.'
+                      description: mountAccessor is the accessor of an auth mount.
+                        Prefer mountRef for an operator-managed mount.
                       maxLength: 128
                       type: string
                     mountPath:

@@ -51,10 +51,14 @@ func (KubernetesAuthConfigAdapter) Path(k *authv1alpha1.KubernetesAuthConfig) st
 // Desired implements engine.Adapter. The write replaces the whole configuration, so every field is sent,
 // unset ones as their zero value, and the token reviewer JWT is part of every write.
 func (KubernetesAuthConfigAdapter) Desired(ctx context.Context, r engine.Resolver, k *authv1alpha1.KubernetesAuthConfig) (engine.Payload, error) {
+	ca, err := engine.ResolveCertificate(ctx, r, k.Namespace, k.Spec.KubernetesCACert, k.Spec.KubernetesCACertFrom)
+	if err != nil {
+		return nil, err
+	}
 	s := k.Spec
 	p := engine.Payload{
 		"kubernetes_host":      s.KubernetesHost,
-		"kubernetes_ca_cert":   s.KubernetesCACert,
+		"kubernetes_ca_cert":   ca,
 		"pem_keys":             builtinList(s.PEMKeys),
 		"disable_local_ca_jwt": builtinBool(s.DisableLocalCAJWT),
 		tokenReviewerJWTSet:    s.TokenReviewerJWTSecretRef != nil,
@@ -85,8 +89,20 @@ func (a KubernetesAuthConfigAdapter) Write(ctx context.Context, c openbao.Client
 
 // SecretRefs implements engine.SecretReferencer.
 func (KubernetesAuthConfigAdapter) SecretRefs(k *authv1alpha1.KubernetesAuthConfig) []string {
-	if k.Spec.TokenReviewerJWTSecretRef == nil {
-		return nil
+	var names []string
+	if ref := k.Spec.TokenReviewerJWTSecretRef; ref != nil {
+		names = append(names, ref.Name)
 	}
-	return []string{k.Spec.TokenReviewerJWTSecretRef.Name}
+	if from := k.Spec.KubernetesCACertFrom; from != nil && from.SecretKeyRef != nil {
+		names = append(names, from.SecretKeyRef.Name)
+	}
+	return names
+}
+
+// ConfigMapRefs indexes the CA source so rotation triggers reconciliation.
+func (KubernetesAuthConfigAdapter) ConfigMapRefs(k *authv1alpha1.KubernetesAuthConfig) []string {
+	if from := k.Spec.KubernetesCACertFrom; from != nil && from.ConfigMapKeyRef != nil {
+		return []string{from.ConfigMapKeyRef.Name}
+	}
+	return nil
 }

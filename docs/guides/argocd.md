@@ -66,11 +66,11 @@ kubectl create namespace openbao
 kubectl create namespace obco-gitops
 ```
 
-Create a private CA and the OpenBao server certificate in a new working directory. The names
+Create a private CA and the OpenBao server certificate in a private directory outside the checkout. The names
 cover the Services the OpenBao chart creates in the Kubernetes namespace `openbao`:
 
 ```bash
-mkdir openbao-tls && cd openbao-tls
+mkdir -m 700 openbao-tls && cd openbao-tls
 sans=DNS:localhost,IP:127.0.0.1
 for name in openbao openbao-active openbao-internal '*.openbao-internal'; do
   sans+=",DNS:$name,DNS:$name.openbao.svc,DNS:$name.openbao.svc.cluster.local"
@@ -86,34 +86,30 @@ openssl x509 -req -sha256 -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -
 rm ca.key ca.csr tls.csr ca.srl
 ```
 
-Store the certificate, a random static unseal key and a random first administrator token. The
-OpenBao values in Git read them from the Secrets `openbao-tls` and `openbao-e2e`:
+The OpenBao chart reads the TLS material from `openbao-tls` and the static unseal key and
+initial administrator token from `openbao-e2e`. The [initialization policy](../../gitops/openbao/bootstrap/init.yaml)
+uses that token on first start. Give the operator a copy of the token and the public CA.
+Run this block in Bash to pass generated credentials over stdin and keep them out of command arguments.
 
 ```bash
-kubectl -n openbao create configmap openbao-ca --from-file=ca.crt=ca.crt
-kubectl -n openbao create secret generic openbao-tls --type=kubernetes.io/tls \
-  --from-file=tls.crt=tls.crt --from-file=tls.key=tls.key --from-file=ca.crt=ca.crt
-kubectl -n openbao create secret generic openbao-e2e \
-  --from-literal=seal-key="$(openssl rand -hex 32)" \
-  --from-literal=token="$(openssl rand -hex 24)"
+(
+  set +x
+  set -euo pipefail
+  kubectl -n openbao create configmap openbao-ca --from-file=ca.crt=ca.crt
+  kubectl -n openbao create secret generic openbao-tls --type=kubernetes.io/tls \
+    --from-file=tls.crt=tls.crt --from-file=tls.key=tls.key --from-file=ca.crt=ca.crt
+  rm tls.key
+  seal_key=$(openssl rand -hex 32)
+  bootstrap_token=$(openssl rand -hex 24)
+  printf 'seal-key=%s\ntoken=%s\n' "$seal_key" "$bootstrap_token" |
+    kubectl -n openbao create secret generic openbao-e2e --from-env-file=/dev/stdin
+  printf '%s' "$bootstrap_token" |
+    kubectl -n obco-gitops create secret generic gitops-bootstrap --from-file=token=/dev/stdin
+  kubectl -n obco-gitops create configmap openbao-ca --from-file=ca.crt=ca.crt
+)
 ```
 
-On its first start, OpenBao initialises itself and creates that token with an administrator
-policy ([gitops/openbao/bootstrap/init.yaml](../../gitops/openbao/bootstrap/init.yaml)). Give the
-operator the same token and the CA, in the Kubernetes namespace where its configuration lives:
-
-```bash
-kubectl -n obco-gitops create secret generic gitops-bootstrap \
-  --from-literal=token="$(kubectl -n openbao get secret openbao-e2e -o jsonpath='{.data.token}' | base64 -d)"
-kubectl -n obco-gitops create configmap openbao-ca --from-file=ca.crt=ca.crt
-```
-
-Delete the server key from your disk; the Secret holds it now. Keep this shell in the
-`openbao-tls` directory: the last steps use `ca.crt`.
-
-```bash
-rm tls.key
-```
+Keep this shell in the `openbao-tls` directory for the certificate checks that use `ca.crt`.
 
 !!! warning "Lab material only"
     The Secret `openbao-e2e` holds the static unseal key next to a token that can do everything in
@@ -184,8 +180,10 @@ Four `AppProject`s limit what each Application may deploy and where:
 | `gitops-operator` | the operator | the operator chart's objects in `openbao-config-operator-system`, its CRDs and cluster roles |
 | `gitops-config` | the configuration | the operator's kinds in `obco-gitops` and the cluster-scoped `BaoServer`; no Secrets, Deployments or RBAC |
 
-The configuration project is the narrowest. It shows how to keep the repository that holds OpenBao
-configuration from deploying anything else:
+None of these projects permits Argo CD to sync Kubernetes Secrets. Provision the Secrets
+from step 1 before syncing the Applications. The chart and connection reference them by name.
+
+The configuration project limits which operator resources the application repository can deploy.
 
 ```yaml title="gitops/argocd/projects/gitops-config.yaml"
 apiVersion: argoproj.io/v1alpha1

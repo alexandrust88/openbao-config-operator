@@ -14,7 +14,8 @@ metadata:
   namespace: openbao-config
 spec:
   allowedClients:
-  - clientID: example
+  - clientRef:
+      name: example
   connectionRef:
     kind: BaoConnection
     name: openbao

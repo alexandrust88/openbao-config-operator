@@ -102,6 +102,13 @@ func TestEndToEnd(t *testing.T) {
 	if err := c.k8s.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil {
 		t.Fatal(err)
 	}
+	// envtest has no controller-manager to publish the namespace's Kubernetes CA.
+	if err := c.k8s.Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "kube-root-ca.crt", Namespace: ns},
+		Data:       map[string]string{"ca.crt": string(c.cfg.CAData)},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	createInputSecrets(t, kit, assets, c.kubeconfig, ns)
 
 	var pluginBin string

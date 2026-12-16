@@ -65,39 +65,23 @@ kubectl -n openbao-config wait authmount/kubernetes --for=condition=Ready --time
 
 ## 2. Configure token review
 
-OpenBao checks each login by sending the workload's token to the Kubernetes TokenReview API. A
-`KubernetesAuthConfig` gives it the API server address, the cluster CA and the token of a
-ServiceAccount bound to `system:auth-delegator`. Save this as `auth-config.yaml`:
+OpenBao validates workload tokens through the Kubernetes TokenReview API. This example
+runs OpenBao in the workload cluster and uses its projected ServiceAccount token. Check
+that OpenBao's ServiceAccount can create TokenReviews. Adjust the namespace and name
+for your installation.
+
+```bash
+kubectl auth can-i create tokenreviews.authentication.k8s.io \
+  --as=system:serviceaccount:openbao:openbao
+```
+
+If the answer is `no`, have the cluster administrator grant TokenReview access to the
+OpenBao server. The OpenBao chart provides the `server.authDelegator.enabled` option.
+
+Save this as `auth-config.yaml`. The operator reads the Kubernetes API CA from the
+ConfigMap in `openbao-config` and reconciles the mount when that bundle rotates.
 
 ```yaml
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: openbao-token-reviewer
-  namespace: openbao-config
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: openbao-token-reviewer
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: system:auth-delegator
-subjects:
-  - kind: ServiceAccount
-    name: openbao-token-reviewer
-    namespace: openbao-config
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: openbao-token-reviewer
-  namespace: openbao-config
-  annotations:
-    kubernetes.io/service-account.name: openbao-token-reviewer
-type: kubernetes.io/service-account-token
----
 apiVersion: auth.obco.dev/v1alpha1
 kind: KubernetesAuthConfig
 metadata:
@@ -107,23 +91,11 @@ spec:
   connectionRef:
     name: openbao
   mountPath: kubernetes
-  kubernetesHost: <kubernetes-api-url>
-  kubernetesCACert: |
-    <cluster-ca-pem>
-  tokenReviewerJWTSecretRef:
-    name: openbao-token-reviewer
-    key: token
-  disableLocalCAJWT: true
-```
-
-Replace `<kubernetes-api-url>` with the API server address as OpenBao reaches it, and
-`<cluster-ca-pem>` with the cluster CA certificate in PEM form, indented like the placeholder.
-These commands print the address and the CA certificate your kubeconfig uses:
-
-```bash
-kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
-kubectl config view --raw --minify \
-  -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d
+  kubernetesHost: https://kubernetes.default.svc:443
+  kubernetesCACertFrom:
+    configMapKeyRef:
+      name: kube-root-ca.crt
+      key: ca.crt
 ```
 
 ```bash
@@ -131,23 +103,30 @@ kubectl apply -f auth-config.yaml
 kubectl -n openbao-config wait kubernetesauthconfig/kubernetes --for=condition=Ready --timeout=2m
 ```
 
-If OpenBao runs as a pod in the same cluster, it can review tokens with its own ServiceAccount
-instead: apply only the `KubernetesAuthConfig`, set only
-`kubernetesHost: https://kubernetes.default.svc:443`, leave out `kubernetesCACert`,
-`tokenReviewerJWTSecretRef` and `disableLocalCAJWT`, and bind OpenBao's ServiceAccount to
-`system:auth-delegator`. The [quickstart](../get-started/quickstart.md) works that way.
-The OpenBao Helm chart creates this binding by default (`server.authDelegator.enabled: true`);
-otherwise create it:
+### Choose the CA source
 
-```bash
-kubectl create clusterrolebinding openbao-auth-delegator \
-  --clusterrole=system:auth-delegator \
-  --serviceaccount=<openbao-namespace>:<openbao-serviceaccount>
+Both `KubernetesAuthConfig` and `KubernetesSecretsConfig` accept one CA source.
+
+| Source | When to use it |
+| --- | --- |
+| `kubernetesCACertFrom.configMapKeyRef` | A controller publishes a public CA bundle in the resource's namespace. |
+| `kubernetesCACertFrom.secretKeyRef` | A certificate controller publishes a Secret. Select only the CA certificate key. |
+| `kubernetesCACert` | Your configuration already supplies inline PEM. Keep the existing multiline string. |
+| Omitted | OpenBao uses its mounted cluster CA when local fallback is enabled. |
+
+To use a Secret instead, replace the entire `kubernetesCACertFrom` block with this fragment.
+
+```yaml
+kubernetesCACertFrom:
+  secretKeyRef:
+    name: workload-cluster-ca
+    key: ca.crt
 ```
 
-Replace `<openbao-namespace>` with the Kubernetes namespace OpenBao runs in and
-`<openbao-serviceaccount>` with its ServiceAccount, which the OpenBao Helm chart names after the
-release (`openbao` by default).
+The referenced key must contain only PEM certificates, up to 65,536 bytes.
+OpenBao returns the CA on read. Never select a private key. When OpenBao runs outside
+the workload cluster, use a reachable API address, set `disableLocalCAJWT: true`, and
+supply a reviewer JWT through `tokenReviewerJWTSecretRef` with a rotation mechanism.
 
 ## 3. Create a role
 
@@ -239,7 +218,7 @@ The response lists `app-read` in the token's policies.
 |---------|-------|
 | `AuthMount` or `KubernetesAuthConfig` reports `Conflict` | the mount or its configuration exists already, for example from Connect to OpenBao: skip steps 1 and 2, or set `creationPolicy: Adopt` (step 1) |
 | `AuthMount` reports `PermissionDenied` | enabling and tuning an auth method needs `sudo` on `sys/auth/kubernetes` and `sys/auth/kubernetes/tune` |
-| `KubernetesAuthConfig` reports `ReferenceNotReady` | the Secret `openbao-token-reviewer` and its key `token` exist in the Kubernetes namespace of the resource |
+| `KubernetesAuthConfig` reports `ReferenceNotReady` | verify the referenced CA bundle and any reviewer JWT key in the resource's namespace |
 | role reports `ReferenceNotReady` | the `ACLPolicy` in `policyRefs` exists in the role's Kubernetes namespace and is `Ready` |
 | role reports `ReconcileError` and names a policy | the `ACLPolicy` uses the same `connectionRef` and `spec.openbaoNamespace` as the role |
 | login fails with `permission denied` and `service account name not authorized` | `boundServiceAccountNames` and `boundServiceAccountNamespaces` |

@@ -75,7 +75,7 @@ spec:
                     description: Selects auth mounts by exactly one of an accessor, a mount path, an AuthMount object or a label selector over AuthMount objects.
                     properties:
                       mountAccessor:
-                        description: 'mountAccessor is the accessor of an auth mount. Example: `auth_userpass_1a2b3c4d`.'
+                        description: mountAccessor is the accessor of an auth mount. Prefer mountRef for an operator-managed mount.
                         maxLength: 128
                         type: string
                       mountPath:

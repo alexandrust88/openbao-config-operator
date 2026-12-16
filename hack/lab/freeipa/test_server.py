@@ -91,12 +91,24 @@ class ServerTests(unittest.TestCase):
         self.assertIn("group-add-member team-alpha-admin --users=alpha-admin", result.stdout)
         self.assertNotIn("example", result.stdout)
 
-    def test_cleanup_retries_container_without_retaining_its_secret(self):
+    def test_cleanup_retries_transient_podman_removal_failure(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(server, "run") as run, patch.object(server.time, "sleep"):
+            name = "obco-ipa-" + "0" * 24
+            state = Path(temp, "freeipa-id")
+            state.write_text(name)
+            run.side_effect = [RuntimeError("busy"), None, None]
+            server.cleanup(state)
+            self.assertEqual(run.call_args_list[0], run.call_args_list[1])
+            run.assert_called_with("podman", "secret", "rm", "--ignore", name)
+            self.assertFalse(state.exists())
+
+    @patch.object(server.time, "sleep", return_value=None)
+    def test_cleanup_retries_container_without_retaining_its_secret(self, _sleep):
         with tempfile.TemporaryDirectory() as temp, patch.object(server, "run") as run:
             name = "obco-ipa-" + "0" * 24
             state = Path(temp, "freeipa-id")
             state.write_text(name)
-            run.side_effect = [RuntimeError("busy"), None, None, None]
+            run.side_effect = [RuntimeError("busy"), RuntimeError("busy"), None, None, None]
             with self.assertRaisesRegex(RuntimeError, "busy"):
                 server.cleanup(state)
             run.assert_called_with("podman", "secret", "rm", "--ignore", name)

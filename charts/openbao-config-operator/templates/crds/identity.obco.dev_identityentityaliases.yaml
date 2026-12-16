@@ -167,7 +167,7 @@ spec:
                     - Observe
                   type: string
                 mountAccessor:
-                  description: 'mountAccessor is the accessor of the auth mount (`mount_accessor`). Immutable. Example: `auth_userpass_1a2b3c4d`.'
+                  description: mountAccessor is the accessor of the auth mount (`mount_accessor`). Immutable. Prefer mountRef for an operator-managed mount.
                   maxLength: 128
                   minLength: 1
                   type: string

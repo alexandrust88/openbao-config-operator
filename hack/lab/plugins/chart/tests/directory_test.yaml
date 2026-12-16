@@ -8,3 +8,12 @@ tests:
       - matchRegex:
           path: spec.template.spec.containers[0].args[0]
           pattern: '(?s)ulimit -n 1024.*-Tadd.*exec "\$slapd"'
+  - it: runs slapd without the image binary's privileged-port capability
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          value: ["ALL"]
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '(?s)slapd=/data/slapd.*install -m 0500 /opt/bitnami/openldap/sbin/slapd "\$slapd".*-Tadd.*exec "\$slapd"'

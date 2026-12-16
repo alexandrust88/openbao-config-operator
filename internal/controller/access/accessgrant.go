@@ -11,8 +11,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	accessv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/access/v1alpha1"
+	sysv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/sys/v1alpha1"
 	"github.com/alexandrust88/openbao-config-operator/internal/engine"
 	"github.com/alexandrust88/openbao-config-operator/internal/openbao"
 	"github.com/alexandrust88/openbao-config-operator/internal/refs"
@@ -20,6 +22,8 @@ import (
 
 // accessorPlaceholder stands in Desired for the Kubernetes auth accessor, which only a read can resolve.
 const accessorPlaceholder = "<kubernetes-auth-accessor>"
+
+const grantAccessorKey = "mount_accessor"
 
 // defaultGrantTokenTTL matches the CRD default of spec.tokenTTL.
 const defaultGrantTokenTTL = 15 * time.Minute
@@ -37,7 +41,7 @@ func SetupAccessGrant(mgr ctrl.Manager, conns engine.Connections, opts engine.Op
 		mgr.GetScheme(),
 		mgr.GetEventRecorder("accessgrant-controller"),
 		conns,
-		AccessGrantAdapter{Reader: mgr.GetClient()},
+		AccessGrantAdapter{Reader: mgr.GetClient(), Conns: conns},
 		func() *accessv1alpha1.AccessGrant { return &accessv1alpha1.AccessGrant{} },
 		opts,
 	)
@@ -51,16 +55,29 @@ type AccessGrantAdapter struct {
 	// Reader reads the AuthMount named by spec.authMountRef and finds the other resources that own a planned child; nil
 	// skips that check.
 	Reader refs.Reader
+	Conns  engine.Connections
 }
 
 var (
-	_ engine.Adapter[*accessv1alpha1.AccessGrant]      = AccessGrantAdapter{}
-	_ engine.Observer[*accessv1alpha1.AccessGrant]     = AccessGrantAdapter{}
-	_ engine.Writer[*accessv1alpha1.AccessGrant]       = AccessGrantAdapter{}
-	_ engine.Deleter[*accessv1alpha1.AccessGrant]      = AccessGrantAdapter{}
-	_ engine.StatusWriter[*accessv1alpha1.AccessGrant] = AccessGrantAdapter{}
-	_ engine.DriftTier                                 = AccessGrantAdapter{}
+	_ engine.ReferenceWatcher[*accessv1alpha1.AccessGrant] = AccessGrantAdapter{}
+	_ engine.Adapter[*accessv1alpha1.AccessGrant]          = AccessGrantAdapter{}
+	_ engine.Observer[*accessv1alpha1.AccessGrant]         = AccessGrantAdapter{}
+	_ engine.Writer[*accessv1alpha1.AccessGrant]           = AccessGrantAdapter{}
+	_ engine.Deleter[*accessv1alpha1.AccessGrant]          = AccessGrantAdapter{}
+	_ engine.StatusWriter[*accessv1alpha1.AccessGrant]     = AccessGrantAdapter{}
+	_ engine.DriftTier                                     = AccessGrantAdapter{}
 )
+
+func (AccessGrantAdapter) ReferencedKinds() []client.Object {
+	return []client.Object{&sysv1alpha1.AuthMount{}}
+}
+
+func (AccessGrantAdapter) References(g *accessv1alpha1.AccessGrant) []engine.ObjectReference {
+	if ref := g.Spec.AuthMountRef; ref != nil {
+		return []engine.ObjectReference{{Kind: refs.AuthMount.GVK.Kind, Name: ref.Name}}
+	}
+	return nil
+}
 
 // Path implements engine.Adapter.
 func (AccessGrantAdapter) Path(g *accessv1alpha1.AccessGrant) string {
@@ -68,7 +85,7 @@ func (AccessGrantAdapter) Path(g *accessv1alpha1.AccessGrant) string {
 }
 
 // Desired implements engine.Adapter. The policy text carries a placeholder for the auth accessor.
-func (AccessGrantAdapter) Desired(ctx context.Context, r engine.Resolver, g *accessv1alpha1.AccessGrant) (engine.Payload, error) {
+func (a AccessGrantAdapter) Desired(ctx context.Context, r engine.Resolver, g *accessv1alpha1.AccessGrant) (engine.Payload, error) {
 	levels, err := resolveLevels(ctx, r.Object, g.Namespace, grantLevels(g))
 	if err != nil {
 		return nil, err
@@ -81,6 +98,14 @@ func (AccessGrantAdapter) Desired(ctx context.Context, r engine.Resolver, g *acc
 	desired := engine.Payload{
 		childKey(policyChild("", policy)): renderPolicy(grantOwner(g), rules, accessorPlaceholder),
 		staleKey:                          []any{},
+	}
+	// Include the referenced accessor in the desired hash even though the policy uses a placeholder.
+	if ref := g.Spec.AuthMountRef; ref != nil {
+		accessor, err := refs.For(a.Reader, a.Conns, g).One(ctx, refs.AuthMount, refs.Ref{ObjectName: ref.Name})
+		if err != nil {
+			return nil, err
+		}
+		desired[grantAccessorKey] = accessor
 	}
 	for i, subject := range g.Spec.Subjects {
 		role, err := grantRolePayload(subject, policy, g.Spec.TokenTTL)
@@ -109,6 +134,9 @@ func (a AccessGrantAdapter) Observe(ctx context.Context, c openbao.Client, g *ac
 	}
 	planned := grantChildren(g, mountPath)
 	observed := engine.Payload{}
+	if g.Spec.AuthMountRef != nil {
+		observed[grantAccessorKey] = accessor
+	}
 	var existing []accessv1alpha1.AccessChild
 	for _, child := range planned {
 		data, ok, err := readIfExists(ctx, c, child.Path)

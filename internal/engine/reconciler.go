@@ -210,6 +210,21 @@ func (r *Reconciler[T]) SetupWithManager(mgr ctrl.Manager, opts ...SetupOption) 
 		// Metadata only: the engine needs to know that a Secret changed, never to cache its data.
 		b = b.Watches(&corev1.Secret{}, enqueue, builder.OnlyMetadata)
 	}
+	if refs, ok := any(r.adapter).(interface{ ConfigMapRefs(T) []string }); ok {
+		const index = ".spec.configMapRefs"
+		if err := mgr.GetFieldIndexer().IndexField(context.Background(), r.newObj(), index, func(obj client.Object) []string {
+			return refs.ConfigMapRefs(obj.(T))
+		}); err != nil {
+			return fmt.Errorf("index configmap refs of %s: %w", gvk.Kind, err)
+		}
+		enqueue, err := enqueueByIndex(mgr.GetClient(), r.scheme, r.newObj(), index, func(cm client.Object) []string {
+			return []string{cm.GetName()}
+		})
+		if err != nil {
+			return err
+		}
+		b = b.Watches(&corev1.ConfigMap{}, enqueue, builder.OnlyMetadata)
+	}
 	if refs, ok := any(r.adapter).(ReferenceWatcher[T]); ok {
 		if err := indexReferences(context.Background(), mgr.GetFieldIndexer(), r.newObj(), refs); err != nil {
 			return fmt.Errorf("%s: %w", gvk.Kind, err)

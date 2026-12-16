@@ -221,3 +221,28 @@ type Managed interface {
 	GetResourceSpec() *ResourceSpec
 	GetResourceStatus() *ResourceStatus
 }
+
+// ConfigMapKeySelector names a key in a ConfigMap in the resource's namespace.
+type ConfigMapKeySelector struct {
+	// Name of the ConfigMap. Example: kube-root-ca.crt
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +required
+	Name string `json:"name"`
+	// Key containing the CA bundle in data or binaryData. Example: ca.crt
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +required
+	Key string `json:"key"`
+}
+
+// CACertificateSource selects a PEM certificate bundle from one local Kubernetes object.
+// +kubebuilder:validation:ExactlyOneOf=configMapKeyRef;secretKeyRef
+type CACertificateSource struct {
+	// ConfigMap containing the CA bundle. Example: {name: kube-root-ca.crt, key: ca.crt}
+	// +optional
+	ConfigMapKeyRef *ConfigMapKeySelector `json:"configMapKeyRef,omitempty"`
+	// Secret containing only public certificates in the selected key. OpenBao returns this field on read.
+	// +optional
+	SecretKeyRef *SecretKeySelector `json:"secretKeyRef,omitempty"`
+}

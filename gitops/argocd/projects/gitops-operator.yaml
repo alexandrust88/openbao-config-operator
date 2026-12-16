@@ -16,8 +16,6 @@ spec:
     - group: ""
       kind: ServiceAccount
     - group: ""
-      kind: Secret
-    - group: ""
       kind: ConfigMap
     - group: apps
       kind: Deployment

@@ -20,6 +20,11 @@ external networking disabled. Neither test needs an environment secret or a publ
 | [Dependency-Track](../../.github/workflows/dependency-track.yml) | Chart CycloneDX for the selected tag, defaulting to the latest release | After asynchronous processing, the project version and set of component names and versions match the SBOM. |
 | [GUAC](../../.github/workflows/guac.yml) | Attested v1.0.0 amd64 SPDX | An empty graph gains the expected operator dependencies on the OpenBao API and controller-runtime at the published versions. |
 
+The Dependency-Track v5 lab starts PostgreSQL in the same isolated network namespace as
+the API server. It waits for the server to report ready, then requires a completed import
+before comparing the stored components with the release SBOM. The runner removes both
+containers and their volumes on exit.
+
 Both run on relevant pull requests and weekly. To repeat the checks on the default branch, run
 
 ```sh

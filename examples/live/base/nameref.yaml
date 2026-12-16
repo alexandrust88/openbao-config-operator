@@ -17,6 +17,10 @@ nameReference:
     fieldSpecs:
       - path: spec/caBundle/configMapRef/name
         kind: BaoServer
+      - path: spec/kubernetesCACertFrom/configMapKeyRef/name
+        kind: KubernetesAuthConfig
+      - path: spec/kubernetesCACertFrom/configMapKeyRef/name
+        kind: KubernetesSecretsConfig
   - kind: BaoNamespace
     fieldSpecs:
       - path: spec/name

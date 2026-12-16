@@ -23,10 +23,10 @@ func TestKindClusterPrerequisites(t *testing.T) {
 		kind, name string
 		absent     []string
 	}{
-		{"KubernetesAuthConfig", "root-min-k8s-config", []string{"kubernetesCACert", "tokenReviewerJWTSecretRef"}},
-		{"KubernetesAuthConfig", "child-min-k8s-config", []string{"kubernetesCACert", "tokenReviewerJWTSecretRef"}},
-		{"KubernetesSecretsConfig", "root-min-k8ss-config", []string{"kubernetesHost", "kubernetesCACert", "serviceAccountJWTSecretRef"}},
-		{"KubernetesSecretsConfig", "child-min-k8ss-config", []string{"kubernetesHost", "kubernetesCACert", "serviceAccountJWTSecretRef"}},
+		{"KubernetesAuthConfig", "root-min-k8s-config", []string{"kubernetesCACert", "kubernetesCACertFrom", "tokenReviewerJWTSecretRef"}},
+		{"KubernetesAuthConfig", "child-min-k8s-config", []string{"kubernetesCACert", "kubernetesCACertFrom", "tokenReviewerJWTSecretRef"}},
+		{"KubernetesSecretsConfig", "root-min-k8ss-config", []string{"kubernetesHost", "kubernetesCACert", "kubernetesCACertFrom", "serviceAccountJWTSecretRef"}},
+		{"KubernetesSecretsConfig", "child-min-k8ss-config", []string{"kubernetesHost", "kubernetesCACert", "kubernetesCACertFrom", "serviceAccountJWTSecretRef"}},
 		{"JWTAuthConfig", "root-full-jwt-k8s-config", nil},
 		{"JWTAuthConfig", "child-full-jwt-k8s-config", nil},
 		{"RaftAutopilot", "root-full-sys-autopilot", nil},
@@ -54,5 +54,21 @@ func TestKindClusterPrerequisites(t *testing.T) {
 				}
 			}
 		})
+	}
+	for _, prefix := range []string{"root-full-", "child-full-"} {
+		for _, mount := range []string{"k8s", "k8ss"} {
+			for suffix, source := range map[string]string{"configmap": "configMapKeyRef", "secret": "secretKeyRef"} {
+				name := prefix + mount + "-ca-" + suffix + "-config"
+				obj := byName[name]
+				if obj == nil {
+					t.Errorf("kind must exercise %s", name)
+					continue
+				}
+				key, _, _ := unstructured.NestedString(obj.Object, keySpec, "kubernetesCACertFrom", source, "key")
+				if key != "ca.crt" {
+					t.Errorf("%s must read ca.crt from %s", name, source)
+				}
+			}
+		}
 	}
 }

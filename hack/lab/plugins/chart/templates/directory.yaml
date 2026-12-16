@@ -52,7 +52,9 @@ spec:
             - |
               # The custom command bypasses the image's descriptor cap. slapd sizes its connection table from it.
               ulimit -n 1024
-              slapd=/opt/bitnami/openldap/sbin/slapd
+              # The image binary carries CAP_NET_BIND_SERVICE, which this high-port pod drops.
+              slapd=/data/slapd
+              install -m 0500 /opt/bitnami/openldap/sbin/slapd "$slapd"
               if [ ! -f /data/data.mdb ]; then
                 "$slapd" -Tadd -f /config/slapd.conf -l /seed/users.ldif
               fi

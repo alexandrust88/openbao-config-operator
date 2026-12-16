@@ -15,6 +15,7 @@ read; each line is "<secret> <key> <generator>". Generators:
   password          32 random letters and digits
   literal=<value>   the value itself (non-secret settings such as a user name)
   base32            a random 20-byte key, base32 encoded (TOTP seeds)
+  totp-url          an otpauth URI with a random 64-byte SHA512 seed
   rsa-key           a 2048-bit RSA private key, PKCS#8 PEM
   rsa-key-pkcs1     a 2048-bit RSA private key, PKCS#1 PEM
   ec-key            a P-256 EC private key, SEC1 PEM
@@ -26,7 +27,7 @@ read; each line is "<secret> <key> <generator>". Generators:
   bcrypt=<key>      the bcrypt hash of the value generated for <key> of the same Secret (needs htpasswd)
   ca-cert-for=<key> a self-signed CA certificate of the private key generated for <key> of the same Secret
 
-Values are never printed. Needs kubectl and openssl; ssh-key needs ssh-keygen, bcrypt needs htpasswd, base32 and
+Values are never printed. Needs kubectl and openssl; ssh-key needs ssh-keygen, bcrypt needs htpasswd, base32, totp-url and
 pem-json need python3.
 EOF
 }
@@ -102,6 +103,11 @@ generate() {
     password) openssl rand -base64 64 | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32 >"$out" ;;
     literal=*) printf '%s' "${generator#literal=}" >"$out" ;;
     base32) openssl rand 20 | python3 -c 'import base64,sys; sys.stdout.write(base64.b32encode(sys.stdin.buffer.read()).decode())' >"$out" ;;
+    totp-url)
+      python3 -c 'import base64, secrets, sys
+seed = base64.b32encode(secrets.token_bytes(64)).decode().rstrip("=")
+sys.stdout.write(f"otpauth://totp/Example:carol@example.com?secret={seed}&issuer=Example&algorithm=SHA512&digits=8&period=30")' >"$out"
+      ;;
     rsa-key) openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$out" 2>/dev/null ;;
     rsa-key-pkcs1) openssl genrsa -traditional -out "$out" 2048 2>/dev/null ;;
     ec-key) openssl ecparam -name prime256v1 -genkey -noout -out "$out" 2>/dev/null ;;

@@ -24,9 +24,10 @@ import (
 
 // Desired state of the Kubernetes auth method configuration at auth/<mountPath>/config. OpenBao replaces the whole configuration on every write, so fields left unset are reset to their OpenBao defaults. deletionPolicy must be Orphan.
 //
+// +kubebuilder:validation:XValidation:rule="!has(self.kubernetesCACertFrom) || !has(self.kubernetesCACert)",message="use only one of kubernetesCACert and kubernetesCACertFrom"
 // +kubebuilder:validation:XValidation:rule="has(self.mountPath) == has(oldSelf.mountPath) && (!has(self.mountPath) || self.mountPath == oldSelf.mountPath)",message="mountPath is immutable"
 // +kubebuilder:validation:XValidation:rule="!has(self.deletionPolicy) || self.deletionPolicy == 'Orphan'",message="deletionPolicy must be Orphan: the auth method configuration cannot be deleted, only replaced"
-// +kubebuilder:validation:XValidation:rule="!has(self.disableLocalCAJWT) || !self.disableLocalCAJWT || has(self.kubernetesCACert)",message="kubernetesCACert is required when disableLocalCAJWT is true"
+// +kubebuilder:validation:XValidation:rule="!has(self.disableLocalCAJWT) || !self.disableLocalCAJWT || has(self.kubernetesCACert) || has(self.kubernetesCACertFrom)",message="kubernetesCACert is required when disableLocalCAJWT is true unless kubernetesCACertFrom is set"
 type KubernetesAuthConfigSpec struct {
 	commonv1alpha1.ResourceSpec `json:",inline"`
 
@@ -49,6 +50,10 @@ type KubernetesAuthConfigSpec struct {
 	// +optional
 	KubernetesCACert string `json:"kubernetesCACert,omitempty"`
 
+	// Read the Kubernetes API CA bundle from a ConfigMap or Secret in this resource's namespace. Use instead of kubernetesCACert. Changes trigger reconciliation. The selected key must contain only PEM certificates, up to 65536 bytes.
+	// +optional
+	KubernetesCACertFrom *commonv1alpha1.CACertificateSource `json:"kubernetesCACertFrom,omitempty"`
+
 	// Secret key holding the JWT OpenBao uses as bearer token to call the TokenReview API. When unset, OpenBao uses its local ServiceAccount token, or else the JWT of the client logging in. Read from this Secret key; the value is never stored in status. Write-only: only a hash is kept in status.writeOnlyHash and a change of the Secret forces a write. Maps to `token_reviewer_jwt`. Example: {name: openbao-reviewer, key: token}
 	// +optional
 	TokenReviewerJWTSecretRef *commonv1alpha1.SecretKeySelector `json:"tokenReviewerJWTSecretRef,omitempty"`
@@ -60,7 +65,7 @@ type KubernetesAuthConfigSpec struct {
 	// +optional
 	PEMKeys []string `json:"pemKeys,omitempty"`
 
-	// When true, OpenBao does not fall back to its pod's local CA certificate and ServiceAccount token; kubernetesCACert is then required. Defaults to false. Maps to `disable_local_ca_jwt`. Example: true
+	// When true, OpenBao does not fall back to its pod's local CA certificate and ServiceAccount token; kubernetesCACert or kubernetesCACertFrom is then required. Defaults to false. Maps to `disable_local_ca_jwt`. Example: true
 	// +optional
 	DisableLocalCAJWT *bool `json:"disableLocalCAJWT,omitempty"`
 }

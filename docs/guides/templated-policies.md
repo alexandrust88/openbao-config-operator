@@ -107,11 +107,10 @@ accessor from `sys/auth` at every reconcile.
 
 A Kubernetes login creates an entity named `entity_<random>`, unless an alias already links the
 ServiceAccount to a named entity. With the default alias name source (`serviceaccount_uid`), the
-alias name is the ServiceAccount UID. Create the ServiceAccount `billing` and print its UID:
+alias name is the ServiceAccount UID. Create the ServiceAccount `billing` before binding it:
 
 ```bash
 kubectl -n apps create serviceaccount billing --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n apps get serviceaccount billing -o jsonpath='{.metadata.uid}'
 ```
 
 Save this as `entity-templates.yaml`:
@@ -174,10 +173,13 @@ spec:
     }
 ```
 
-Replace `<service-account-uid>` with the UID the last command printed, then apply the file:
+Use [yq v4](https://github.com/mikefarah/yq) to insert the current UID at apply time.
+The file stays portable across clusters. The operator resolves the mount and entity by name.
 
 ```bash
-kubectl apply -f entity-templates.yaml
+sa_uid=$(kubectl -n apps get serviceaccount billing -o jsonpath='{.metadata.uid}') &&
+  SA_UID="${sa_uid:?}" yq '(select(.kind == "IdentityEntityAlias").spec.aliasName) = strenv(SA_UID)' entity-templates.yaml |
+  kubectl apply -f -
 kubectl -n openbao-config wait identityentityalias/billing-kubernetes --for=condition=Ready --timeout=2m
 kubectl -n openbao-config wait identitygroupmembership/developers-billing --for=condition=Ready --timeout=2m
 kubectl -n openbao-config wait aclpolicies.sys.obco.dev/entity-own-folder --for=condition=Ready --timeout=2m

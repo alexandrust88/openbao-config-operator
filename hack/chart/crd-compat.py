@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +27,29 @@ def load(directory):
     return crds
 
 
+def normalized_validations(rules, *, adding_ca_source=False):
+    # controller-gen v0.23 counts the same two presence tests with ternaries.
+    result = []
+    for item in rules:
+        # Existing objects cannot have the new field. Evaluate only these exact guards with it absent.
+        if adding_ca_source:
+            if item["rule"] == "!has(self.kubernetesCACertFrom) || !has(self.kubernetesCACert)":
+                continue
+            original = "!has(self.disableLocalCAJWT) || !self.disableLocalCAJWT || has(self.kubernetesCACert)"
+            if item["rule"] == original + " || has(self.kubernetesCACertFrom)":
+                item = {**item, "rule": original,
+                        "message": item.get("message", "").removesuffix(" unless kubernetesCACertFrom is set")}
+        match = re.fullmatch(
+            r"\[(has\(self\.[a-zA-Z0-9_]+\)),(has\(self\.[a-zA-Z0-9_]+\))\]"
+            r"\.filter\(x,x==true\)\.size\(\) (==|<=) 1", item["rule"]
+        )
+        if match:
+            a, b, operator = match.groups()
+            item = {**item, "rule": f"({a}?1:0)+({b}?1:0) {operator} 1"}
+        result.append(item)
+    return result
+
+
 def schema_changes(old, new, path):
     fields = new.get("properties", {})
     for name, child in old.get("properties", {}).items():
@@ -48,6 +72,14 @@ def schema_changes(old, new, path):
             and ("enum" not in new or all(value in new[key] for value in old[key]))
         ):
             continue
+        elif key == "x-kubernetes-validations" and key in old and key in new:
+            adding_ca_source = (
+                "kubernetesCACertFrom" not in old.get("properties", {})
+                and "kubernetesCACertFrom" in fields
+                and "default" not in fields["kubernetesCACertFrom"]
+            )
+            if normalized_validations(old[key]) != normalized_validations(new[key], adding_ca_source=adding_ca_source):
+                yield f"{path}: changed {key}"
         elif key not in old or key not in new or old[key] != new[key]:
             yield f"{path}: changed {key}"
 
@@ -123,7 +155,33 @@ def self_test():
         for change in changes(base, {"example": {"versions": [version, incompatible]}})
     ):
         sys.exit("accepted an incompatible new version")
-    print("6 CRD compatibility checks passed")
+    def validation(rule, message="test"):
+        return {"x-kubernetes-validations": [{"rule": rule, "message": message}]}
+
+    for op in ("==", "<="):
+        before = validation(f"[has(self.a),has(self.b)].filter(x,x==true).size() {op} 1")
+        after = f"(has(self.a)?1:0)+(has(self.b)?1:0) {op} 1"
+        if list(schema_changes(before, validation(after), "spec")):
+            sys.exit("rejected equivalent presence checks")
+        for changed in (
+            validation(after.replace("self.b", "self.c")),
+            validation(after.replace(op, "<=" if op == "==" else "==")),
+            validation(after, "other"),
+            validation(after + " || true"),
+            {},
+        ):
+            if not list(schema_changes(before, changed, "spec")):
+                sys.exit("accepted changed CEL validation")
+    guard = "!has(self.disableLocalCAJWT) || !self.disableLocalCAJWT || has(self.kubernetesCACert)"
+    existing = validation(guard)
+    proposed = validation(guard + " || has(self.kubernetesCACertFrom)")
+    proposed["properties"] = {"kubernetesCACertFrom": {"type": "object"}}
+    if list(schema_changes(existing, proposed, "spec")):
+        sys.exit("rejected optional CA source")
+    proposed["properties"]["kubernetesCACertFrom"]["default"] = {}
+    if not list(schema_changes(existing, proposed, "spec")):
+        sys.exit("accepted defaulted CA source")
+    print("CRD compatibility checks passed")
 
 
 if __name__ == "__main__":

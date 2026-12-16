@@ -37,6 +37,14 @@ class ArgoTests(unittest.TestCase):
         self.assertTrue(all(len(value) == 64 for value in digests))
         self.assertIn('server:\n  enabled: true', values)
 
+    def test_projects_do_not_allow_secret_sync(self):
+        for path in sorted((argocd.EXAMPLES / 'projects').glob('gitops-*.yaml')):
+            with self.subTest(project=path.stem):
+                spec = argocd.read_object(path)['spec']
+                allowed = {rule['kind'] for rule in spec['namespaceResourceWhitelist']
+                           if rule['group'] in ('', '*')}
+                self.assertFalse({'Secret', '*'} & allowed)
+
     def test_config_project_cannot_manage_workloads_or_secrets(self):
         project = argocd.read_object(argocd.EXAMPLES / 'projects/gitops-config.yaml')['spec']
         allowed = {item['kind'] for item in project['namespaceResourceWhitelist']}

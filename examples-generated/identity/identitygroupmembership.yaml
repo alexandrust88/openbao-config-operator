@@ -21,7 +21,9 @@ spec:
   deletionPolicy: Orphan
   driftDetection: Enabled
   driftInterval: 1h
-  entityID: example
-  groupID: example
+  entityRef:
+    name: example
+  groupRef:
+    name: example
   managementPolicy: Manage
   openbaoNamespace: example

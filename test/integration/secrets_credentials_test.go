@@ -55,6 +55,18 @@ func TestIntegrationSecretsCredentials(t *testing.T) {
 	t.Run("rabbitmqconfig", func(t *testing.T) { testRabbitMQConfig(ctx, t, e) })
 	t.Run("rabbitmqrole", func(t *testing.T) { testRabbitMQRole(ctx, t, e) })
 	t.Run("kubernetessecretsconfig", func(t *testing.T) { testKubernetesSecretsConfig(ctx, t, e) })
+	t.Run("kubernetessecretsconfig-ca", func(t *testing.T) {
+		testKubernetesCARotation(ctx, t, e, func(t *testing.T, mount string, from *commonv1alpha1.CACertificateSource) (engine.Object, string) {
+			mustWrite(ctx, t, e.bao, "sys/mounts/"+mount, map[string]any{"type": "kubernetes"})
+			return &secretsv1alpha1.KubernetesSecretsConfig{
+				ObjectMeta: metav1.ObjectMeta{Name: mount, Namespace: namespace},
+				Spec: secretsv1alpha1.KubernetesSecretsConfigSpec{
+					ResourceSpec: secCredSpec(), MountPath: mount, KubernetesHost: "https://kubernetes.invalid:6443",
+					KubernetesCACertFrom: from, DisableLocalCAJWT: new(true),
+				},
+			}, mount + "/config"
+		})
+	})
 	t.Run("kubernetessecretsrole", func(t *testing.T) { testKubernetesSecretsRole(ctx, t, e) })
 }
 

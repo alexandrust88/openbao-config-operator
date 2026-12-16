@@ -109,7 +109,13 @@ def cleanup(state):
     if not re.fullmatch(r"obco-ipa-[0-9a-f]{24}", name):
         raise RuntimeError("invalid FreeIPA fixture identifier")
     try:
-        run("podman", "rm", "--force", "--ignore", "--volumes", name)
+        # Rootless Podman can finish unmounting the anonymous volume after the first removal returns.
+        remove = ("podman", "rm", "--force", "--ignore", "--volumes", name)
+        try:
+            run(*remove)
+        except RuntimeError:
+            time.sleep(2)
+            run(*remove)
     finally:
         run("podman", "secret", "rm", "--ignore", name)
     state.unlink()

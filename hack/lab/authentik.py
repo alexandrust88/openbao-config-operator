@@ -166,6 +166,26 @@ def configure(api, values):
             api.request('POST', f'/api/v3/core/tokens/{machine_name}/set_key/', {'key': values[machine_name]})
 
 
+def server_failure():
+    # Only report fixed categories. Provider output can contain credentials.
+    try:
+        log = identity.kube('-n', NAMESPACE, 'logs', 'deployment/authentik-server',
+                            '-c', 'server', '--previous', '--tail=100').lower()
+    except (identity.KubectlError, subprocess.TimeoutExpired):
+        return 'no previous server logs'
+    for marker, category in (
+        ('failed to listen', 'listener startup'),
+        ('permission denied', 'filesystem or socket permissions'),
+        ('operationalerror', 'database connection'),
+        ('improperlyconfigured', 'Django configuration'),
+        ('worker failed to boot', 'Gunicorn worker startup'),
+        ('server has exited unexpectedly', 'Gunicorn process exit'),
+    ):
+        if marker in log:
+            return category
+    return 'unknown server startup failure'
+
+
 def up():
     existing = identity.kube('get', 'namespace', NAMESPACE, '--ignore-not-found', '-o', 'name').strip()
     if existing:
@@ -179,7 +199,7 @@ def up():
         'authentik', CHART_VERSION, 'authentik', '--kube-context', identity.CONTEXT, '-n', NAMESPACE, '--values', str(VALUES_FILE), '--wait', '--timeout', '10m'],
         text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=660)
     if result.returncode:
-        raise RuntimeError('Authentik Helm installation failed; inspect pod readiness')
+        raise RuntimeError('Authentik Helm installation failed: ' + server_failure())
     with identity.forward(NAMESPACE, 'authentik', 9000) as port:
         api = API(port, values['bootstrap-token'])
         wait_defaults(api)

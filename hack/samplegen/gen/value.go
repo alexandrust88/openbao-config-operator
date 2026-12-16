@@ -214,6 +214,10 @@ func (g *generator) refString(name, parent string) string {
 		return ""
 	}
 	switch {
+	case parent == "configMapKeyRef" && name == nameKey:
+		return "kube-root-ca.crt"
+	case parent == "configMapKeyRef" && name == "key":
+		return "ca.crt"
 	case name == "namespace":
 		return SampleNamespace
 	case name == "key":
@@ -239,6 +243,8 @@ func namedString(name string) string {
 		return false
 	}
 	switch {
+	case name == "kubernetesHost":
+		return "https://kubernetes.default.svc:443"
 	case strings.HasSuffix(n, "ref"):
 		return ""
 	case n == "policy":

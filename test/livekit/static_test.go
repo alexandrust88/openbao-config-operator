@@ -286,6 +286,8 @@ func checkRef(t *testing.T, id string, r ref, prefix string, names, inputs map[s
 		if !slices.Contains([]string{p["rootServiceAccount"], p["tenantServiceAccount"], p["childServiceAccount"]}, r.name) {
 			t.Errorf("%s: serviceAccountRef %q is not a ServiceAccount from the live-params literals", id, r.name)
 		}
+	case r.field == "configMapKeyRef" && r.name == "kube-root-ca.crt":
+		return
 	case r.field == "configMapRef":
 		if r.name != p["caConfigMap"] && !names[r.name] {
 			t.Errorf("%s: configMapRef %q is neither caConfigMap nor in the build", id, r.name)

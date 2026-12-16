@@ -93,15 +93,17 @@ class Harness:
         return json.loads(raw) if raw else {}
 
     def bootstrap(self):
+        token = secrets.token_urlsafe(32)
         self.apply({'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {'name': NAMESPACE}})
         self.apply({'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'openbao-e2e', 'namespace': 'openbao'},
-                    'stringData': {'seal-key': secrets.token_hex(32), 'token': secrets.token_urlsafe(32)}})
-    def connect_credentials(self):
-        token = self.get('secret', 'openbao-e2e', 'openbao')['data']['token']
-        self.apply({'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'gitops-bootstrap', 'namespace': NAMESPACE}, 'data': {'token': token}})
+                    'stringData': {'seal-key': secrets.token_hex(32), 'token': token}})
+        return token
+
+    def connect_credentials(self, token):
+        self.apply({'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'gitops-bootstrap', 'namespace': NAMESPACE},
+                    'stringData': {'token': token}})
         ca = self.get('configmap', 'openbao-ca', 'openbao')['data']['ca.crt']
         self.apply({'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'openbao-ca', 'namespace': NAMESPACE}, 'data': {'ca.crt': ca}})
-        return base64.b64decode(token).decode()
 
     def wait_resources(self):
         for obj in fixtures():
@@ -213,7 +215,7 @@ def main():
     parser.add_argument('provider', choices=('argocd', 'flux'))
     args = parser.parse_args()
     h = Harness()
-    h.bootstrap()
+    token = h.bootstrap()
     print('Private bootstrap material ready', flush=True)
     if args.provider == 'argocd':
         import argocd as provider
@@ -225,7 +227,7 @@ def main():
     provider.wait(h, h.revision, phase='infrastructure')
     eventually(lambda: statefulset_ready(h.get('statefulset', 'openbao', 'openbao')),
                'OpenBao StatefulSet current generation and all replicas Ready', timeout=300)
-    token = h.connect_credentials()
+    h.connect_credentials(token)
     provider.wait(h, h.revision, phase='all')
     with identity.forward('openbao', 'openbao-active', 8200) as bao_port:
         ca = h.get('configmap', 'openbao-ca', 'openbao')['data']['ca.crt']

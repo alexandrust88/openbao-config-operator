@@ -49,6 +49,18 @@ func TestIntegrationBuiltinAuth(t *testing.T) {
 	caPEM, pubPEM := builtinAuthPEMs(t)
 
 	t.Run("kubernetesauthconfig", func(t *testing.T) { testKubernetesAuthConfig(ctx, t, e, caPEM, pubPEM) })
+	t.Run("kubernetesauthconfig-ca", func(t *testing.T) {
+		testKubernetesCARotation(ctx, t, e, func(t *testing.T, mount string, from *commonv1alpha1.CACertificateSource) (engine.Object, string) {
+			mustWrite(ctx, t, e.bao, "sys/auth/"+mount, map[string]any{authITType: taclAuthMount})
+			return &authv1alpha1.KubernetesAuthConfig{
+				ObjectMeta: metav1.ObjectMeta{Name: mount, Namespace: namespace},
+				Spec: authv1alpha1.KubernetesAuthConfigSpec{
+					ResourceSpec: builtinAuthSpec(), MountPath: mount, KubernetesHost: "https://kubernetes.default.svc",
+					KubernetesCACertFrom: from, DisableLocalCAJWT: new(true),
+				},
+			}, "auth/" + mount + "/config"
+		})
+	})
 	t.Run("kubernetesauthrole", func(t *testing.T) { testKubernetesAuthRole(ctx, t, e) })
 	t.Run("jwtauthconfig", func(t *testing.T) { testJWTAuthConfig(ctx, t, e, pubPEM) })
 	t.Run("jwtauthrole", func(t *testing.T) { testJWTAuthRole(ctx, t, e) })

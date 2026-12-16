@@ -154,9 +154,10 @@ spec:
                 - Observe
                 type: string
               mountAccessor:
-                description: 'Accessor of the Kubernetes auth method the roles are
+                description: Accessor of the Kubernetes auth method the roles are
                   created on, as listed by sys/auth. Set exactly one of mountPath,
-                  mountAccessor and authMountRef. Example: auth_kubernetes_1a2b3c4d'
+                  mountAccessor and authMountRef. Prefer authMountRef for an operator-managed
+                  mount.
                 maxLength: 128
                 minLength: 1
                 type: string

@@ -43,9 +43,13 @@ func (KubernetesSecretsConfigAdapter) Path(c *secretsv1alpha1.KubernetesSecretsC
 
 // Desired implements engine.Adapter.
 func (KubernetesSecretsConfigAdapter) Desired(ctx context.Context, r engine.Resolver, c *secretsv1alpha1.KubernetesSecretsConfig) (engine.Payload, error) {
+	ca, err := engine.ResolveCertificate(ctx, r, c.Namespace, c.Spec.KubernetesCACert, c.Spec.KubernetesCACertFrom)
+	if err != nil {
+		return nil, err
+	}
 	p := engine.Payload{}
 	optString(p, "kubernetes_host", c.Spec.KubernetesHost)
-	orString(p, "kubernetes_ca_cert", c.Spec.KubernetesCACert, "")
+	orString(p, "kubernetes_ca_cert", ca, "")
 	orFalse(p, "disable_local_ca_jwt", c.Spec.DisableLocalCAJWT)
 	if ref := c.Spec.ServiceAccountJWTSecretRef; ref != nil {
 		jwt, err := r.SecretValue(ctx, c.Namespace, *ref)
@@ -64,8 +68,20 @@ func (KubernetesSecretsConfigAdapter) Fields() engine.FieldSpec {
 
 // SecretRefs implements engine.SecretReferencer.
 func (KubernetesSecretsConfigAdapter) SecretRefs(c *secretsv1alpha1.KubernetesSecretsConfig) []string {
-	if c.Spec.ServiceAccountJWTSecretRef == nil {
-		return nil
+	var names []string
+	if ref := c.Spec.ServiceAccountJWTSecretRef; ref != nil {
+		names = append(names, ref.Name)
 	}
-	return []string{c.Spec.ServiceAccountJWTSecretRef.Name}
+	if from := c.Spec.KubernetesCACertFrom; from != nil && from.SecretKeyRef != nil {
+		names = append(names, from.SecretKeyRef.Name)
+	}
+	return names
+}
+
+// ConfigMapRefs indexes the CA source so rotation triggers reconciliation.
+func (KubernetesSecretsConfigAdapter) ConfigMapRefs(c *secretsv1alpha1.KubernetesSecretsConfig) []string {
+	if from := c.Spec.KubernetesCACertFrom; from != nil && from.ConfigMapKeyRef != nil {
+		return []string{from.ConfigMapKeyRef.Name}
+	}
+	return nil
 }

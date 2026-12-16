@@ -57,6 +57,12 @@ class AuthentikTests(unittest.TestCase):
                           if path == '/api/v3/core/users/' and body.get('type') == 'service_account'})
         self.assertTrue(all(token['intent'] == 'app_password' for token in tokens))
 
+    def test_startup_diagnostics_never_echo_provider_output(self):
+        with patch.object(authentik.identity, 'kube', return_value='private details: failed to listen on [::]:9000'):
+            self.assertEqual(authentik.server_failure(), 'listener startup')
+        with patch.object(authentik.identity, 'kube', return_value='private details'):
+            self.assertEqual(authentik.server_failure(), 'unknown server startup failure')
+
     def test_postgres_mount_includes_versioned_data_directory(self):
         objects = authentik.deployment_objects(authentik.new_credentials())
         deployment = next(obj for obj in objects if obj["kind"] == "Deployment")
@@ -74,6 +80,8 @@ class AuthentikTests(unittest.TestCase):
         self.assertFalse(values['postgresql']['enabled'])
         for workload in ('server', 'worker'):
             self.assertIs(values[workload]['automountServiceAccountToken'], False)
+        env = {item['name']: item['value'] for item in values['global']['env']}
+        self.assertEqual(env['AUTHENTIK_OUTPOSTS__DISABLE_EMBEDDED_OUTPOST'], 'true')
         forbidden = {'password', 'secret_key', 'bootstrap_password', 'bootstrap_token'}
         def check_no_inline_credentials(value):
             if isinstance(value, dict):

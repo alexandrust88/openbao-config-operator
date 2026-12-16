@@ -373,3 +373,56 @@ func TestAccessGrantObserveMissingNamespace(t *testing.T) {
 		t.Fatalf("found=%v err=%v, want the namespace error", found, err)
 	}
 }
+
+func TestAccessGrantMountIndex(t *testing.T) {
+	g := newGrant()
+	watcher, ok := any(AccessGrantAdapter{}).(engine.ReferenceWatcher[*accessv1alpha1.AccessGrant])
+	if !ok {
+		t.Fatal("AccessGrant does not watch AuthMount references")
+	}
+	index := engine.ReferencesIndexFunc(watcher)
+	if got := index(g); len(got) != 0 {
+		t.Fatalf("literal path indexed: %v", got)
+	}
+	g.Spec.MountPath = ""
+	g.Spec.AuthMountRef = &commonv1alpha1.LocalObjectReference{Name: "falcon"}
+	if got := index(g); !slices.Equal(got, []string{"AuthMount/falcon"}) {
+		t.Fatalf("wrong mount index: %v", got)
+	}
+	if got := watcher.ReferencedKinds(); !reflect.DeepEqual(got, []client.Object{&sysv1alpha1.AuthMount{}}) {
+		t.Fatalf("unexpected watches: %v", got)
+	}
+}
+
+func TestAccessGrantMountReplacement(t *testing.T) {
+	f := newFakeBao()
+	seedAuthTable(f)
+	g := newGrant()
+	g.Spec.MountPath = ""
+	g.Spec.AuthMountRef = &commonv1alpha1.LocalObjectReference{Name: "kubernetes"}
+	plan := func(accessor string) (AccessGrantAdapter, engine.Payload) {
+		t.Helper()
+		k8s := fakeClient(t, readyAuthMount("kubernetes", "", accessor), newLevel("read", readLevel), newLevel("write", writeLevel))
+		a := AccessGrantAdapter{Reader: k8s, Conns: fakeConns{f}}
+		desired, err := a.Desired(t.Context(), engine.NewResolver(k8s), g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a, desired
+	}
+	a, desired := plan(k8sAccessor)
+	if _, err := a.Write(t.Context(), f, g, desired, false); err != nil {
+		t.Fatal(err)
+	}
+	observed, found, err := a.Observe(t.Context(), f, g)
+	if err != nil || !found {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	if diff := engine.Diff(desired, observed, a.Fields()); len(diff) != 0 {
+		t.Fatalf("grant did not converge: %v", diff)
+	}
+	_, next := plan("rotated")
+	if reflect.DeepEqual(desired, next) {
+		t.Fatal("mount replacement did not change desired state")
+	}
+}

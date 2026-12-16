@@ -61,7 +61,7 @@ type GroupMatch struct {
 // Selects auth mounts by exactly one of an accessor, a mount path, an AuthMount object or a label selector over AuthMount objects.
 // +kubebuilder:validation:XValidation:rule="[has(self.mountAccessor), has(self.mountPath), has(self.mountRef), has(self.mountSelector)].filter(x, x).size() == 1",message="set exactly one of mountAccessor, mountPath, mountRef and mountSelector"
 type AuthMountMatch struct {
-	// mountAccessor is the accessor of an auth mount. Example: `auth_userpass_1a2b3c4d`.
+	// mountAccessor is the accessor of an auth mount. Prefer mountRef for an operator-managed mount.
 	// +kubebuilder:validation:MaxLength=128
 	// +optional
 	MountAccessor string `json:"mountAccessor,omitempty"`
