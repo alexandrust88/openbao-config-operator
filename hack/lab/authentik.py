@@ -30,7 +30,7 @@ ISSUER = ORIGIN + '/application/o/openbao/'
 CHART_VERSION = '2026.11.0'
 VALUES_FILE = identity.ROOT / 'hack/lab/authentik/values.yaml'
 # renovate: datasource=docker depName=docker.io/library/postgres
-POSTGRES = 'docker.io/library/postgres:16.16-alpine@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e'
+POSTGRES = 'docker.io/library/postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b'
 
 
 def credentials():

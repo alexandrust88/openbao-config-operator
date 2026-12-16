@@ -28,7 +28,7 @@ ISSUER = 'http://zitadel.obco-lab-zitadel.svc:8080'
 CHART_VERSION = '10.5.0'
 CHART_SHA256 = 'e216ca1a9b19e9e2982e76a2cf49c446eeb3a02cdf167834977978acb880f019'
 # renovate: datasource=docker depName=docker.io/library/postgres
-POSTGRES_IMAGE = 'docker.io/library/postgres:16.16-alpine@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e'
+POSTGRES_IMAGE = 'docker.io/library/postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b'
 
 
 def password():
