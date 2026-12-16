@@ -361,7 +361,7 @@ KIND_VERSION ?= v0.33.0
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/kind version=v0.33.0
 KIND_SHA256_linux_amd64 ?= aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
 # renovate: datasource=go depName=golang.org/x/vuln
-GOVULNCHECK_VERSION ?= v1.9.0
+GOVULNCHECK_VERSION ?= v1.10.0
 # renovate: datasource=github-releases depName=helm/helm
 HELM_VERSION ?= v4.3.1
 # helm publishes its archives on get.helm.sh; refresh these from helm-<version>-<os>-<arch>.tar.gz.sha256sum with the bump.
