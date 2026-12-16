@@ -102,10 +102,21 @@ def issued(bao, tenant, token, admin):
         lab.expect(status, 204, "revoke RabbitMQ lease")
 
 
-def connect(pika, port, account):
-    credentials = pika.PlainCredentials(account["username"], account["password"])
-    return pika.BlockingConnection(pika.ConnectionParameters("127.0.0.1", port, credentials=credentials,
-                                                             socket_timeout=10, blocked_connection_timeout=15))
+@contextmanager
+def connect(pika, account, phase):
+    # A broker disconnect can terminate kubectl port-forward. Do not reuse its listener.
+    with lab.forward(lab.NAMESPACE, "comet", 5672) as port:
+        params = pika.ConnectionParameters(
+            "127.0.0.1", port, credentials=pika.PlainCredentials(account["username"], account["password"]),
+            socket_timeout=10, blocked_connection_timeout=15)
+        try:
+            connection = pika.BlockingConnection(params)
+        except pika.exceptions.ProbableAuthenticationError:
+            raise
+        except pika.exceptions.AMQPConnectionError as err:
+            raise RuntimeError(f"AMQP connection failed during {phase} ({type(err).__name__})") from None
+        with connection:
+            yield connection
 
 
 def denied(pika, operation):
@@ -137,31 +148,31 @@ def topics(pika, connection, tenant):
             denied(pika, lambda: channel.basic_publish("amq.topic", foreign, b"probe"))
 
 
-def verify_revoked(pika, port, account):
+def verify_revoked(pika, account):
     try:
-        with connect(pika, port, account):
+        with connect(pika, account, "revocation check"):
             raise RuntimeError("revoked RabbitMQ account still accepted")
     except pika.exceptions.ProbableAuthenticationError as error:
         if "ACCESS_REFUSED" not in str(error):
             raise RuntimeError("ambiguous RabbitMQ authentication failure") from None
 
 
-def exercise(pika, port, bao, tenant, admin):
+def exercise(pika, bao, tenant, admin):
     verify_config(bao, tenant, admin)
     with workload(bao, tenant) as token, issued(bao, tenant, token, admin) as (other_lease, other):
         with issued(bao, tenant, token, admin) as (lease, account):
             if lease == other_lease or account["username"] == other["username"]:
                 raise RuntimeError("RabbitMQ issuance reused a lease or identity")
-            with connect(pika, port, account) as connection:
+            with connect(pika, account, "initial login") as connection:
                 topics(pika, connection, tenant)
             status, reply = bao.request(tenant, "POST", "sys/leases/renew", {"lease_id": lease, "increment": 300}, admin)
             lab.expect(status, 200, "renew RabbitMQ lease")
             if reply["lease_id"] != lease or reply["lease_duration"] <= 0:
                 raise RuntimeError("invalid RabbitMQ renewal")
-            with connect(pika, port, account):
+            with connect(pika, account, "renewal"):
                 pass
-        verify_revoked(pika, port, account)
-        with connect(pika, port, other) as connection:
+        verify_revoked(pika, account)
+        with connect(pika, other, "independent lease") as connection:
             topics(pika, connection, tenant)
     print(f"{tenant}: RabbitMQ topic isolation, independent leases, renewal and revocation passed")
 
@@ -173,8 +184,8 @@ if __name__ == "__main__":
     try:
         deploy()
         admin = lab.read_secret("lab-bootstrap", lab.NAMESPACE)["token"]
-        with lab.forward("openbao", "openbao-active", 8200) as api, lab.forward(lab.NAMESPACE, "comet", 5672) as port:
+        with lab.forward("openbao", "openbao-active", 8200) as api:
             for tenant in lab.TENANTS:
-                exercise(pika, port, lab.Bao(api), tenant, admin)
+                exercise(pika, lab.Bao(api), tenant, admin)
     except (pika.exceptions.AMQPError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         raise SystemExit(f"RabbitMQ lab failed ({type(error).__name__}), details withheld") from None

@@ -50,6 +50,8 @@ spec:
           command: [/bin/bash, -ec]
           args:
             - |
+              # The custom command bypasses the image's descriptor cap. slapd sizes its connection table from it.
+              ulimit -n 1024
               slapd=/opt/bitnami/openldap/sbin/slapd
               if [ ! -f /data/data.mdb ]; then
                 "$slapd" -Tadd -f /config/slapd.conf -l /seed/users.ldif

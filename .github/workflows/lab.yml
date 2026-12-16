@@ -203,7 +203,10 @@ jobs:
               ownership) make lab-ownership ;;
               rabbitmq) make lab-rabbitmq ;;
               audit) make lab-audit ;;
-              freeipa) make lab-freeipa ;;
+              freeipa)
+                trap 'hack/lab/freeipa/down.sh' EXIT
+                make lab-freeipa
+                ;;
               ldap)
                 make lab-ldap-test
                 ;;
@@ -216,6 +219,9 @@ jobs:
           if [ -f ".tmp/lab/openbao-config-operator-lab/kubeconfig" ]; then
             kubectl --kubeconfig .tmp/lab/openbao-config-operator-lab/kubeconfig get pods -A -o wide \
               > "$RUNNER_TEMP/lab-pods.txt"
+            kubectl --kubeconfig .tmp/lab/openbao-config-operator-lab/kubeconfig get pods -A \
+              -o 'custom-columns=NS:.metadata.namespace,POD:.metadata.name,REASON:.status.containerStatuses[*].lastState.terminated.reason,EXIT:.status.containerStatuses[*].lastState.terminated.exitCode' \
+              >> "$RUNNER_TEMP/lab-pods.txt"
           fi
       # Never upload the lab state directory: it can contain fixture credentials and kubeconfigs.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

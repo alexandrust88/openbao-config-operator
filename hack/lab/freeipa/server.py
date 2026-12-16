@@ -108,8 +108,10 @@ def cleanup(state):
     name = state.read_text().strip()
     if not re.fullmatch(r"obco-ipa-[0-9a-f]{24}", name):
         raise RuntimeError("invalid FreeIPA fixture identifier")
-    run("podman", "rm", "--force", "--ignore", "--volumes", name)
-    run("podman", "secret", "rm", "--ignore", name)
+    try:
+        run("podman", "rm", "--force", "--ignore", "--volumes", name)
+    finally:
+        run("podman", "secret", "rm", "--ignore", name)
     state.unlink()
 
 

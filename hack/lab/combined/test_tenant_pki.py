@@ -49,6 +49,8 @@ class TenantPKITest(unittest.TestCase):
                              '-addext', 'basicConstraints=critical,CA:TRUE')
                 (Path(tmp) / 'ca.pem').write_text(ca)
                 entity = '03e19906-8373-49e1-9b41-2089887f0594'
+                if tenant != 'root':
+                    entity += '.Ab39Zx'
                 outcomes = []
 
                 def request(scope, method, path, payload, token):

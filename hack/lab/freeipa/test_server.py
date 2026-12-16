@@ -91,6 +91,19 @@ class ServerTests(unittest.TestCase):
         self.assertIn("group-add-member team-alpha-admin --users=alpha-admin", result.stdout)
         self.assertNotIn("example", result.stdout)
 
+    def test_cleanup_retries_container_without_retaining_its_secret(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(server, "run") as run:
+            name = "obco-ipa-" + "0" * 24
+            state = Path(temp, "freeipa-id")
+            state.write_text(name)
+            run.side_effect = [RuntimeError("busy"), None, None, None]
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                server.cleanup(state)
+            run.assert_called_with("podman", "secret", "rm", "--ignore", name)
+            self.assertTrue(state.exists())
+            server.cleanup(state)
+            self.assertFalse(state.exists())
+
     def test_cleanup_rejects_unowned_resources(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(server, "run") as run:
             state = Path(temp, "freeipa-id")

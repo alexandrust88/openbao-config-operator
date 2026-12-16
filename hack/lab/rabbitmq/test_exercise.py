@@ -68,15 +68,26 @@ class RabbitMQTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "did not deliver"):
             mq.topics(PIKA, connection, "beta")
 
+    def test_reconnect_uses_a_fresh_listener(self):
+        from contextlib import nullcontext
+        pika = MagicMock()
+        account = {"username": "pilot", "password": object()}
+        with patch.object(mq.lab, "forward", side_effect=[nullcontext(1111), nullcontext(2222)]):
+            for phase in ("initial login", "renewal"):
+                with mq.connect(pika, account, phase):
+                    pass
+        self.assertEqual([call.args[:2] for call in pika.ConnectionParameters.call_args_list],
+                         [("127.0.0.1", 1111), ("127.0.0.1", 2222)])
+
     def test_revocation_requires_authentication_failure(self):
         with patch.object(mq, "connect") as connect:
             with self.assertRaisesRegex(RuntimeError, "still accepted"):
-                mq.verify_revoked(PIKA, 1, {})
+                mq.verify_revoked(PIKA, {})
             connect.side_effect = Refused("ACCESS_REFUSED")
-            mq.verify_revoked(PIKA, 1, {})
+            mq.verify_revoked(PIKA, {})
             connect.side_effect = Refused("timeout")
             with self.assertRaisesRegex(RuntimeError, "ambiguous"):
-                mq.verify_revoked(PIKA, 1, {})
+                mq.verify_revoked(PIKA, {})
 
     def test_probe_failure_revokes_both_leases_and_token(self):
         bao = Mock()
@@ -92,7 +103,7 @@ class RabbitMQTests(unittest.TestCase):
                 patch.object(mq, "connect", return_value=MagicMock()), \
                 patch.object(mq, "topics", side_effect=RuntimeError("probe failed")):
             with self.assertRaisesRegex(RuntimeError, "probe failed"):
-                mq.exercise(PIKA, 1, bao, "root", object())
+                mq.exercise(PIKA, bao, "root", object())
         calls = bao.request.call_args_list
         self.assertEqual([c.args[3]["lease_id"] for c in calls if c.args[2] == "sys/leases/revoke"], ids[::-1])
         self.assertEqual(calls[-1].args[2], "auth/token/revoke-self")

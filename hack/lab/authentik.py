@@ -76,7 +76,7 @@ def deployment_objects(values):
                         {'name': 'POSTGRES_PASSWORD', 'valueFrom': {'secretKeyRef': {'name': 'authentik-lab-users', 'key': 'postgres-password'}}}],
                 'readinessProbe': {'exec': {'command': ['pg_isready', '-U', 'authentik']}, 'periodSeconds': 3},
                 'resources': {'requests': {'cpu': '100m', 'memory': '128Mi'}, 'limits': {'memory': '512Mi'}},
-                'volumeMounts': [{'name': 'data', 'mountPath': '/var/lib/postgresql/data'}]}
+                'volumeMounts': [{'name': 'data', 'mountPath': '/var/lib/postgresql'}]}
     return [identity.secret('authentik-config', NAMESPACE, env),
             obj('Deployment', 'authentik-postgres', api='apps/v1', spec={'replicas': 1,
                 'selector': {'matchLabels': {'app': 'authentik-postgres'}},

@@ -378,12 +378,23 @@ func testTokenPolicyBoundaries(ctx context.Context, t *testing.T, e env) {
 			if err := e.k8s.Update(ctx, role); err != nil {
 				t.Fatal(err)
 			}
+			// A cached read can still return the previous generation and its matching Ready condition.
+			updatedGeneration := role.Generation
 			waitFor(t, "removed token policy glob", func() error {
 				if err := expectReady(ctx, e.k8s, role); err != nil {
 					return err
 				}
-				if role.Status.ObservedGeneration != role.Generation {
-					return errors.New("waiting for token role update")
+				if role.Generation != updatedGeneration || !engine.Reconciled(role) {
+					return fmt.Errorf("waiting for token role generation %d", updatedGeneration)
+				}
+				data, err := bao.Read(ctx, path)
+				if err != nil {
+					return err
+				}
+				value, present := data["allowed_policies_glob"]
+				globs, list := value.([]any)
+				if !present || (value != nil && (!list || len(globs) != 0)) {
+					return errors.New("OpenBao has not cleared allowed_policies_glob")
 				}
 				return nil
 			})

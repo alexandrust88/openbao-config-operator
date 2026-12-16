@@ -57,6 +57,12 @@ class AuthentikTests(unittest.TestCase):
                           if path == '/api/v3/core/users/' and body.get('type') == 'service_account'})
         self.assertTrue(all(token['intent'] == 'app_password' for token in tokens))
 
+    def test_postgres_mount_includes_versioned_data_directory(self):
+        objects = authentik.deployment_objects(authentik.new_credentials())
+        deployment = next(obj for obj in objects if obj["kind"] == "Deployment")
+        postgres = deployment["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(postgres["volumeMounts"], [{"name": "data", "mountPath": "/var/lib/postgresql"}])
+
     def test_static_values_pin_image_and_keep_credentials_outside_chart(self):
         yq = os.environ.get('YQ') or str(authentik.identity.ROOT / 'bin/yq')
         values = json.loads(subprocess.check_output([yq, '-o=json', '.', str(authentik.VALUES_FILE)], text=True))

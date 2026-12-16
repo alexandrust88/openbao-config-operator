@@ -57,8 +57,12 @@ def issue(bao, tenant, token):
     if code != 200 or not response.get('data', {}).get('entity_id'):
         raise RuntimeError(f'{tenant} caller has no associated entity')
     entity = response['data']['entity_id']
-    if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', entity):
-        raise RuntimeError(f'{tenant} entity ID is not a DNS label')
+    # OpenBao appends a case-sensitive base62 namespace ID to child entity UUIDs.
+    entity_id = r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
+    if tenant != 'root':
+        entity_id += r'\.[A-Za-z0-9]{6}'
+    if not re.fullmatch(entity_id, entity):
+        raise RuntimeError(f'{tenant} entity ID has an unexpected format')
     with tempfile.TemporaryDirectory() as tmp:
         def sign(role, host, expected):
             csr = subprocess.check_output([
@@ -82,7 +86,7 @@ def issue(bao, tenant, token):
         leaf = sign('workload', _host(tenant), 200)
         sign('workload', _host('alpha' if tenant != 'alpha' else 'beta'), 400)
         sign('entity', f'{entity}.{tenant}.example.test', 200)
-        other = entity[:-1] + ('1' if entity.endswith('0') else '0')
+        other = ('1' if entity.startswith('0') else '0') + entity[1:]
         sign('entity', f'{other}.{tenant}.example.test', 400)
     _authorities[tenant] = authority
     return leaf
