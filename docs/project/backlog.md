@@ -174,7 +174,7 @@ Status: open
 [ADR 0023](../adr/0023-openbao-api-changes-and-crd-lifecycle.md) turns every OpenBao minor into a failing pull
 request. Done:
 
-- Renovate tracks `BAO_VERSION` in the Makefile (`# renovate: datasource=github-releases depName=openbao/openbao`,
+- Renovate tracks `BAO_VERSION` in `inventory/tools.mk` (`# renovate: datasource=github-releases depName=openbao/openbao`,
   matched by the Makefile custom manager in `renovate.json`); its pull request runs integration and API coverage.
 - Server version from `sys/health` on `BaoServer` status (`status.version` in
   `api/core/v1alpha1/baoserver_types.go`), and acquired objects bound to their server by cluster id with reason

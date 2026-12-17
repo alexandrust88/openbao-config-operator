@@ -345,7 +345,7 @@ OpenBao has no long-term-support releases, so the operator follows the upstream 
 minor supports, and when a minor is added or dropped, is stated once in
 [compatibility](../reference/compatibility.md#openbao). When OpenBao releases a new minor: add its snapshot with
 `hack/apicoverage/snapshot.sh`, classify the new paths, run `make test-integration` against it, move the pin
-(`BAO_VERSION` in the Makefile), and ship support in the next operator minor. Announce a dropped minor in the
+(`BAO_VERSION` in `inventory/tools.mk`), and ship support in the next operator minor. Announce a dropped minor in the
 release notes of the operator minor before.
 
 ### Kubernetes versions

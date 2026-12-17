@@ -68,7 +68,7 @@ additive with a deprecation period.
 | no-write conformance gate and adapter read fixtures | changed defaults and read shapes | in place |
 | integration suite against the pinned `BAO_VERSION` | behaviour changes on typed kinds | in place |
 | field-level coverage: every request parameter of a typed path maps to a CRD field or is excluded with a reason | new fields on typed kinds | to do (BL-014) |
-| Renovate bumps `BAO_VERSION`; that pull request refreshes the snapshot and runs every check above | starts the work without a person watching releases | partly in place. A `Makefile` change selects full conformance alongside integration and API coverage. The [API coverage check](../api-coverage.md) uses committed snapshots. Refreshing them is still manual (BL-014). |
+| Renovate bumps `BAO_VERSION`; that pull request refreshes the snapshot and runs every check above | starts the work without a person watching releases | partly in place. An `inventory/tools.mk` change selects full conformance alongside integration and API coverage. The [API coverage check](../api-coverage.md) uses committed snapshots. Refreshing them is still manual (BL-014). |
 | nightly integration run against every supported minor (today 2.6 and 2.7) | regressions on the older minor | to do (BL-014) |
 | integration run logged in with the documented least-privilege operator policy, not a root token | new capabilities or `sudo` requirements | to do (BL-014) |
 | `api-coverage diff <old> <new>`: paths and fields added, removed, changed | release-note input and triage list | to do (BL-014) |

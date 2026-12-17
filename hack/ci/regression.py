@@ -16,7 +16,9 @@ NIGHTLY = {"test", "namespaces", "livekit", "e2e", "saas-browser-harness"}
 def affected(path):
     if path in {".github/workflows/ci.yml", ".github/workflows/regression-scope.yml"}:
         return CORE | CHECKS
-    if path == ".github/workflows/helm.yml":
+    if path == "inventory/releases.json":
+        return CHECKS
+    if path in {".github/workflows/helm.yml", "inventory/quality.pins", "hack/ci/quality-pins.sh"}:
         return CHECKS | {"manifests"}
     if path == "gitops/flux/operator/source.yaml":
         return {"lint", "docs-examples", "manifests"}
@@ -103,7 +105,7 @@ def changed(base):
 
 
 def isolated_update(paths):
-    if paths == ["Makefile"] or ("go.mod" in paths and set(paths) <= {"go.mod", "go.sum"}):
+    if paths in (["Makefile"], ["inventory/tools.mk"]) or ("go.mod" in paths and set(paths) <= {"go.mod", "go.sum"}):
         diff = subprocess.check_output(["git", "diff", "-U0", "HEAD^1", "HEAD", "--", *paths])
         return pin_jobs(os.fsdecode(diff))
     return None

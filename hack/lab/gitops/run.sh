@@ -26,7 +26,7 @@ clusters=$("$kind" get clusters)
 if grep -Fxq "$cluster" <<<"$clusters"; then
  echo 'GitOps regression requires a fresh cluster name; refusing to reuse an existing cluster' >&2; exit 1
 fi
-node_image=$(awk '$1=="KIND_NODE_IMAGE" && $2=="?=" {print $3}' Makefile)
+node_image=$(awk '$1=="KIND_NODE_IMAGE" && $2=="?=" {print $3}' inventory/tools.mk)
 cluster_created=0
 cleanup() {
   result=$?

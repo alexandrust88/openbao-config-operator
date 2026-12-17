@@ -31,8 +31,8 @@ Rules every workflow follows:
   never as `${{ }}` inside `run:`.
 - Every action is pinned to a full commit SHA with a `# vX.Y.Z` comment; every container image is pinned by digest;
   every binary the Makefile or a workflow downloads itself has its version and SHA-256 recorded in the repository
-  (bao, actionlint and ocm per OS and architecture in the Makefile, which refuses a platform without a pin;
-  helm-unittest, pinact and poutine in the workflow `env:`), or is built with `go install` at an exact version (the
+  (bao, actionlint and ocm per OS and architecture in `inventory/tools.mk`, Helm scanners in
+  `inventory/quality.pins`, and pinact and poutine in the workflow `env:`), or is built with `go install` at an exact version (the
   Go checksum database verifies it). The envtest control-plane binaries are fetched by `setup-envtest`, which checks
   them against its release index, and cosign by the SHA-pinned `sigstore/cosign-installer` action.
 - Cosign signing is keyless (OIDC to Sigstore), so the repository holds no cosign key. Release automation reads three environment

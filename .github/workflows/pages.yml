@@ -54,7 +54,7 @@ jobs:
           build=true
           if [[ -n "$BASE" && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]]; then
             changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
-            grep -qE '^(\.github/artifacthub-repo\.yml|\.github/pgp-public-key\.asc|\.github/workflows/(pages|lab)\.yml|README\.md|charts/openbao-config-operator/values|config/crd/bases/|docs/|examples/|examples-generated/|gitops/|hack/coverage-evidence/spec-fields\.csv|hack/docs/|hack/release/check-version\.sh|mkdocs\.yml)' <<<"$changed" ||
+            grep -qE '^(\.github/artifacthub-repo\.yml|\.github/pgp-public-key\.asc|\.github/actions/setup-cosign/|\.github/workflows/(pages|lab)\.yml|README\.md|charts/openbao-config-operator/values|config/crd/bases/|docs/|examples/|examples-generated/|gitops/|hack/coverage-evidence/spec-fields\.csv|hack/docs/|hack/release/check-version\.sh|mkdocs\.yml)' <<<"$changed" ||
               build=false
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
@@ -71,9 +71,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - if: steps.changes.outputs.build == 'true'
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
+        uses: ./.github/actions/setup-cosign # zizmor: ignore[self-repository]
       - id: pages
         # GitHub Pages is not available for a private repository on the free plan; the build still runs as a check.
         if: github.event_name != 'pull_request' && !github.event.repository.private && steps.changes.outputs.build == 'true'

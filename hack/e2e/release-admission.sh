@@ -6,7 +6,8 @@ case "$controller" in
   kyverno | sigstore) ;;
   *) echo "usage: $0 kyverno|sigstore [tag]" >&2; exit 2 ;;
 esac
-repo=alexandrust88/openbao-config-operator
+inventory=inventory/releases.json
+repo=$(jq -er .repository "$inventory")
 image=ghcr.io/$repo
 tag=${2:-}
 mkdir -p .tmp
@@ -14,8 +15,11 @@ work=$(mktemp -d "$PWD/.tmp/admission.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
 if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
-  tag=v1.0.0
-  release="$image@sha256:1921599d6dea562ff0e2033324a1645be1a0cc5e77fb05a0cf3ec1bab82a7c82"
+  tag=$(jq -er .fixture "$inventory")
+  hack/release/check-version.sh "$tag"
+  digest=$(jq -er '.releases[.fixture].imageDigest' "$inventory")
+  [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+  release="$image@$digest"
 else
   if [[ ${GITHUB_EVENT_NAME:-} == workflow_run ]]; then
     : "${tag:?missing release tag}" "${EXPECTED_SHA:?missing release commit}"
@@ -42,7 +46,7 @@ else
   }
 fi
 policy="$work/policy.yaml"
-sed "s|@refs/tags/v1[.]0[.]0$|@refs/tags/$tag|" "config/admission/$controller.yaml" > "$policy"
+sed "s|@refs/tags/v[0-9][0-9.]*$|@refs/tags/$tag|" "config/admission/$controller.yaml" > "$policy"
 grep -qF "subject: https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag" "$policy"
 echo "Checking $tag ($release)"
 other=ghcr.io/sigstore/policy-controller/policy-controller@sha256:0492bb264fb1d9bdc8e3f343ef542cc85b7dd7c7fd8d9524b453c2bd31a1d128

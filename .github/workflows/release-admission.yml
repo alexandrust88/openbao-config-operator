@@ -13,6 +13,7 @@ on:
     types: [completed]
   pull_request:
     paths:
+      - inventory/releases.json
       - .github/workflows/release-admission.yml
       - .github/workflows/release.yml
       - config/admission/**

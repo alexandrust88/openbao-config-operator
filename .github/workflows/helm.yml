@@ -13,6 +13,7 @@ on:
       - hack/release/check-version.sh
       - .github/workflows/helm.yml
       - Makefile
+      - inventory/tools.mk
   push:
     branches:
       - main
@@ -27,6 +28,7 @@ on:
       - hack/release/check-version.sh
       - .github/workflows/helm.yml
       - Makefile
+      - inventory/tools.mk
   schedule:
     - cron: "36 5 * * 1"
   workflow_dispatch:

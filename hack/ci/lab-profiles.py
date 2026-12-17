@@ -96,6 +96,10 @@ def profiles(event, requested):
     if event == "pull_request":
         changed = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"])
         paths = changed.decode(errors="surrogateescape").split("\0")[:-1]
+        if "inventory/tools.mk" in paths:
+            diff = subprocess.check_output(["git", "diff", "-U0", "HEAD^1", "HEAD", "--", "inventory/tools.mk"])
+            if not diff or any(line.startswith((b"+KIND_", b"-KIND_")) for line in diff.splitlines()):
+                return DEFAULT
         if "Makefile" in paths:
             diff = subprocess.check_output(["git", "diff", "-U0", "HEAD^1", "HEAD", "--", "Makefile"])
             if not any(b"lab-" in line or b"hack/lab/" in line for line in diff.splitlines()):

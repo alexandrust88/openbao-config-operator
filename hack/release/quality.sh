@@ -21,6 +21,6 @@ done
 failed=0
 for arch in amd64 arm64; do
   "$tools/trivy" sbom --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
-    "$assets/sbom-$arch.spdx.json" || failed=1
+    "${SCAN_DIRECTORY:-$assets}/sbom-$arch.spdx.json" || failed=1
 done
 exit "$failed"

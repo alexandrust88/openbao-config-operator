@@ -114,6 +114,13 @@ class Profiles(unittest.TestCase):
                 self.assertEqual(lab.profiles("pull_request", ""), expected)
                 self.assertIn("--no-renames", diff.call_args_list[0].args[0])
 
+    def test_tool_inventory(self):
+        for pin, expected in (("KIND_NODE_IMAGE", lab.DEFAULT), ("KIND_VERSION", lab.DEFAULT),
+                              ("SYFT_VERSION", []), ("GRYPE_SHA256_linux_amd64", [])):
+            with self.subTest(pin=pin), patch.object(lab.subprocess, "check_output",
+                    side_effect=[b"inventory/tools.mk\0", f"+{pin} ?= update".encode()]):
+                self.assertEqual(lab.profiles("pull_request", ""), expected)
+
     def test_schedule_and_dispatch(self):
         self.assertEqual(len(lab.DEFAULT), 19)
         self.assertIn("applications", lab.affected(["internal/controller/identity/identityentity.go"]))

@@ -27,7 +27,7 @@ helm=${HELM:-$repo_root/bin/helm}
 [[ -x $helm ]] || make helm
 [[ -x $kind ]] || make kind
 # Reuse the centrally maintained Kubernetes version/digest instead of adding a second pin.
-node_image=${KIND_NODE_IMAGE:-$(awk '$1 == "KIND_NODE_IMAGE" && $2 == "?=" { print $3 }' Makefile)}
+node_image=${KIND_NODE_IMAGE:-$(awk '$1 == "KIND_NODE_IMAGE" && $2 == "?=" { print $3 }' inventory/tools.mk)}
 [[ -n $node_image ]] || { echo "KIND_NODE_IMAGE is missing" >&2; exit 1; }
 clusters=$("$kind" get clusters)
 if grep -Fxq -- "$cluster" <<<"$clusters"; then

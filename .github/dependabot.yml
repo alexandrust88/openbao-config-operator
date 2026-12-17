@@ -47,6 +47,7 @@ updates:
     directories:
       - /
       - /.github/actions/browser-deps
+      - /.github/actions/setup-cosign
       - /.github/actions/setup-go
       - /.github/actions/release-quality
     schedule:

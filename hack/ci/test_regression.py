@@ -19,6 +19,8 @@ class Regression(unittest.TestCase):
             "docs/guides/flux.md": {"docs-examples", "actionlint", "lint"},
             "docs/guide.md": {"docs-examples", "actionlint"},
             "renovate.json": CHECKS,
+            "inventory/quality.pins": CHECKS | {"manifests"},
+            "inventory/releases.json": CHECKS,
             ".github/actions/setup-go/action.yml": CHECKS | {"test", "lint"},
             "test/integration/example.go": {"lint", "integration-shard"},
         }.items():
