@@ -1,6 +1,7 @@
 """Regression cases for the integration lab matrix."""
 from importlib import import_module
 import unittest
+from unittest.mock import patch
 
 lab = import_module("lab-profiles")
 
@@ -62,7 +63,7 @@ class Profiles(unittest.TestCase):
         self.assertEqual(lab.affected(paths), ["authentik", "zitadel", "db-postgresql"])
 
     def test_database_helpers(self):
-        self.assertEqual(lab.affected(["hack/lab/databases/provider_utils.py"]), lab.DATABASES)
+        self.assertEqual(lab.affected(["hack/lab/databases/provider_utils.py"]), ["applications"] + lab.DATABASES)
         self.assertEqual(lab.affected(["hack/lab/databases/sql_common.py"]),
                          ["db-postgresql", "db-mysql", "db-mariadb"])
 
@@ -75,7 +76,7 @@ class Profiles(unittest.TestCase):
     def test_scope(self):
         self.assertEqual(lab.affected(["internal/engine/reconcile.go", "go.mod", "hack/e2e/postgres.yaml"]), ["ownership"])
         self.assertEqual(lab.affected(["hack/lab/identity-up.sh"]), ["identity"])
-        self.assertEqual(lab.affected(["hack/lab/saas/operator_lab.py"]), lab.IDENTITY + ["eso"])
+        self.assertEqual(lab.affected(["hack/lab/saas/operator_lab.py"]), ["applications"] + lab.IDENTITY + ["eso"])
         self.assertEqual(lab.affected(["hack/lab/keycloak.yaml", "README.md"]), ["identity", "ldap", "groups"])
         self.assertEqual(lab.affected(["hack/lab/provider-test.sh"]), ["authentik", "zitadel"])
         self.assertEqual(lab.affected(["hack/lab/saas/okta.py", "hack/lab/hsm/run.sh", "hack/lab/eso.py"]), ["eso"])
@@ -99,6 +100,19 @@ class Profiles(unittest.TestCase):
                 self.assertEqual(lab.affected([path]), expected)
                 for profile in expected:
                     self.assertEqual(lab.profiles("workflow_dispatch", profile), [profile])
+
+    def test_merge_diff(self):
+        for changed, expected in (
+            (b"README.md\0", []),
+            (b"hack/ci/kind-mirror.sh\0", ["applications"]),
+            (b"hack/ci/docker-mirror.sh\0", ["applications"]),
+            (b"docs/file.md\0" * 301 + b"hack/lab/freeipa/server.py\0", ["freeipa"]),
+            (b"Makefile\0", []),
+        ):
+            with self.subTest(changed=changed[:40]), patch.object(lab.subprocess, "check_output",
+                    side_effect=[changed, b"+SYFT_VERSION ?= v1.2.3"]) as diff:
+                self.assertEqual(lab.profiles("pull_request", ""), expected)
+                self.assertIn("--no-renames", diff.call_args_list[0].args[0])
 
     def test_schedule_and_dispatch(self):
         self.assertEqual(len(lab.DEFAULT), 19)

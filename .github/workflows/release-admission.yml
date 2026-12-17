@@ -56,6 +56,7 @@ jobs:
           tools-only: "true"
           tool-set: kind-helm
       - run: shellcheck hack/e2e/release-admission.sh
+      - run: hack/ci/docker-mirror.sh
       - name: Check release admission
         env:
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}

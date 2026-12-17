@@ -151,6 +151,7 @@ jobs:
           (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
         timeout-minutes: 12
         run: |
+          hack/ci/docker-mirror.sh
           make kind
           hack/release/smoke-chart.sh "$TAG" "$RUNNER_TEMP/published"
 

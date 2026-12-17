@@ -233,9 +233,17 @@ func (r Resolver) readyStatus(ctx context.Context, kind string, obj client.Objec
 	}
 	status := managed.GetResourceStatus()
 	ready := meta.FindStatusCondition(status.Conditions, commonv1alpha1.ConditionReady)
-	if ready == nil || ready.Status != metav1.ConditionTrue || ready.ObservedGeneration != obj.GetGeneration() ||
-		status.ID == "" {
+	if !obj.GetDeletionTimestamp().IsZero() || ready == nil || ready.Status != metav1.ConditionTrue ||
+		ready.ObservedGeneration != obj.GetGeneration() || status.ID == "" {
 		return nil, fmt.Errorf("%s %s/%s is not ready: %w", kind, obj.GetNamespace(), obj.GetName(),
+			engine.ErrReferenceNotReady)
+	}
+	// A failed sync can leave an earlier Ready intact. Pause and observed drift preserve a usable ID.
+	observe := managed.GetResourceSpec().ManagementPolicy == commonv1alpha1.ManagementPolicyObserve
+	synced := meta.FindStatusCondition(status.Conditions, commonv1alpha1.ConditionSynced)
+	if synced != nil && synced.ObservedGeneration == obj.GetGeneration() && synced.Status == metav1.ConditionFalse &&
+		synced.Reason != commonv1alpha1.ReasonPaused && (!observe || synced.Reason != commonv1alpha1.ReasonDrifted) {
+		return nil, fmt.Errorf("%s %s/%s is not synced (%s): %w", kind, obj.GetNamespace(), obj.GetName(), synced.Reason,
 			engine.ErrReferenceNotReady)
 	}
 	if r.OpenBao == nil {
@@ -253,14 +261,13 @@ func (r Resolver) readyStatus(ctx context.Context, kind string, obj client.Objec
 		return nil, fmt.Errorf("%s %s/%s was reconciled on OpenBao server %q, not %q like the referring resource: %w",
 			kind, obj.GetNamespace(), obj.GetName(), status.ServerID, id, engine.ErrReferenceNotReady)
 	}
-	if status.Path == "" && status.Namespace == "" &&
-		managed.GetResourceSpec().ManagementPolicy == commonv1alpha1.ManagementPolicyObserve {
+	if observe && status.Path == "" && status.Namespace == "" {
 		return nil, fmt.Errorf("%s %s/%s has no observed OpenBao namespace: %w",
 			kind, obj.GetNamespace(), obj.GetName(), engine.ErrReferenceNotReady)
 	}
 	if want := canonicalNamespace(c.Namespace()); canonicalNamespace(status.Namespace) != want {
-		return nil, fmt.Errorf("%s %s/%s is in OpenBao namespace %q, not %q like the referring resource",
-			kind, obj.GetNamespace(), obj.GetName(), status.Namespace, want)
+		return nil, fmt.Errorf("%s %s/%s is in OpenBao namespace %q, not %q like the referring resource: %w",
+			kind, obj.GetNamespace(), obj.GetName(), status.Namespace, want, engine.ErrReferenceNotReady)
 	}
 	return status, nil
 }

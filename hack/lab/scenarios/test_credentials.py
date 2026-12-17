@@ -23,12 +23,30 @@ class CredentialsTests(unittest.TestCase):
         for scope in app.SCOPES:
             specs = {o["kind"]: o["spec"] for o in items if o["metadata"]["name"] == "falcon-" + scope}
             self.assertEqual(specs["KubernetesAuthRole"]["boundServiceAccountNames"], ["falcon-" + scope])
-            self.assertEqual(specs["KubernetesAuthConfig"]["kubernetesCACertFrom"]["configMapKeyRef"],
-                             {"name": "kube-root-ca.crt", "key": "ca.crt"})
+            source = ({"configMapKeyRef": {"name": "kube-root-ca.crt", "key": "ca.crt"}} if scope == "root"
+                      else {"secretKeyRef": {"name": "falcon-talon-ca", "key": "ca.crt"}})
+            self.assertEqual(specs["KubernetesAuthConfig"]["kubernetesCACertFrom"], source)
+            self.assertEqual(specs["KubernetesAuthRole"]["boundServiceAccountNamespaces"], ["obco-lab"])
             self.assertEqual(specs["SSHRole"]["allowedUsers"], ["pilot"])
             self.assertFalse(specs["TOTPKey"]["generate"]["exported"])
             for spec in specs.values():
                 self.assertEqual(spec.get("openbaoNamespace"), None if scope == "root" else "lab-talon")
+
+    def test_prepare_copies_only_the_namespace_ca(self):
+        ca = "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n"
+        with patch.object(app.lab, "kube", return_value=ca) as kube, patch.object(app.lab, "apply") as apply:
+            app.prepare()
+        kube.assert_called_once_with("-n", "obco-lab", "get", "configmap", "kube-root-ca.crt",
+                                     "-o", r"jsonpath={.data.ca\.crt}")
+        items = apply.call_args.args[0]
+        self.assertEqual([o for o in items if o["kind"] == "Secret"],
+                         [app.lab.secret("falcon-talon-ca", "obco-lab", {"ca.crt": ca})])
+        self.assertEqual({o["metadata"]["name"] for o in items if o["kind"] == "ServiceAccount"},
+                         {"falcon-root", "falcon-talon"})
+        with patch.object(app.lab, "kube", return_value=""), patch.object(app.lab, "apply") as apply:
+            with self.assertRaisesRegex(RuntimeError, "CA"):
+                app.prepare()
+            apply.assert_not_called()
 
     def test_real_openssh_certificate(self):
         with tempfile.TemporaryDirectory() as temp:

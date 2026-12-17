@@ -302,7 +302,7 @@ applies the new text to every token that carries the policy on its next request.
 |---------|-------|
 | the policy reports `InvalidSpec` | every `${accessor:...}` name in the policy appears in `accessorRefs` |
 | the policy reports `ReferenceNotReady` | the `AuthMount` in `accessorRefs` exists in the policy's Kubernetes namespace and is `Ready`, or, with `mountPath`, the auth method exists in the connection's OpenBao namespace |
-| an `IdentityEntityAlias` or `IdentityGroupMembership` reports `ReferenceNotReady` | the entity, group or mount it names; it retries with a backoff from 2 seconds up to 30 seconds, and a referent that becomes `Ready` does not start an earlier retry |
+| an `IdentityEntityAlias` or `IdentityGroupMembership` reports `ReferenceNotReady` | check the entity, group or mount it names. Changes to a referenced Kubernetes object queue a retry. Otherwise the backoff grows from 2 to 30 seconds. |
 | a ServiceAccount gets `403` on its own path | the accessor matches the auth mount that issued the token; after a remount, wait for `accessorRefs` to rewrite the policy |
 | `IdentityEntityAlias` reports `Conflict` | a login created the alias first: delete that alias in OpenBao, or adopt it with `creationPolicy: CreateOrAdopt` |
 | a group-templated path returns `403` | the entity is a member of the group (`IdentityGroupMembership` is `Ready`); the group ID is the `IdentityGroup`'s `status.id` |

@@ -43,8 +43,9 @@ name paths and the keys that differed, never values.
 - A failed pass with an error leaves an existing `Ready` condition as it was. A resource can
   therefore show `Ready=True` (for an earlier generation) and `Synced=False` while OpenBao refuses
   a change.
-- Annotation changes do not bump the generation. Only `obco.dev/paused` and
-  `obco.dev/allow-destructive-delete` start a pass when they change.
+- Annotation changes do not bump the generation. Changing `obco.dev/paused` or
+  `obco.dev/allow-destructive-delete` triggers reconciliation. For `AccessLayout`,
+  changing `obco.dev/allow-disruptive-update` also triggers reconciliation.
 
 ### Reasons
 
@@ -62,7 +63,7 @@ The retry column is what the engine does after the pass. "Drift interval" means
 | `Conflict` | `False` | `False` | another resource or cluster owns the path, or `creationPolicy: Create` found an object it does not own; the claim in status is dropped | drift interval | give the path one owner, or set `Adopt` or `CreateOrAdopt` to take an unowned object over |
 | `ConnectionNotReady` | `False` | `False` | the connection does not exist, is being deleted or is not `Ready` for its current generation | 2 s, growing to 1 min; a connection change re-queues at once | check the connection's own reason |
 | `ConnectionDenied` | `False` | `False` | the `ClusterBaoConnection` does not select this Kubernetes namespace, or the `BaoServer` no longer admits the `BaoConnection` | drift interval | `allowedNamespaces` and the labels of the Kubernetes namespace |
-| `ReferenceNotReady` | `False` | `False` | a referenced Secret, key or resource is missing or not `Ready`, the OpenBao namespace does not exist yet, or OpenBao has no route for the path yet (the mount is missing) | 2 s, growing to 30 s; a change of a referenced Secret, of the `Plugin` behind a mount's `pluginRef`, of the `AuthMount` behind an `ACLPolicy`'s `accessorRefs` or of a cited `AccessLevel` re-queues at once; other referents are picked up by the backoff | create the referent named in the message, or wait for the `BaoNamespace` or mount resource that creates it |
+| `ReferenceNotReady` | `False` | `False` | a dependency is missing, terminating, unavailable or in a different OpenBao namespace, or a CA source is invalid | 2 s, growing to 30 s. Changes to [watched references](../architecture.md#references) also queue a retry. | check the named resource, its connection, its conditions and the requested key |
 | `PermissionDenied` | `False` if no `Ready` yet | `False` | OpenBao answered 403: the connection's policy does not allow the request | backoff | extend the OpenBao policy of the connection identity ([OpenBao policy](../operate/openbao-policy.md)) |
 | `ReconcileError` | `False` if no `Ready` yet | `False` | OpenBao or Kubernetes returned another error | backoff | read the message; a 400 is usually an invalid value ([common OpenBao errors](../operate/troubleshooting.md#common-openbao-errors)) |
 | `InvalidSpec` | `False` | `False` | the spec, or a Secret it references, passed the schema but can never work as written, such as a `spec.openbaoNamespace` that starts with `root` or a payload that is not a JSON object | none until the spec or a referenced Secret changes | fix the spec or the Secret |

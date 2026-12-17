@@ -542,10 +542,17 @@ purpose, release it: clear its status (`kubectl patch <kind> <name> --subresourc
   label selector over such objects (`entitySelector`, `mountSelector`). CEL enforces exactly one.
   Kubernetes referents must be `Ready` for their current generation, provide the value in
   `status.id`, and have been reconciled on the referrer's server (`status.serverID`) and OpenBao
-  namespace. A referent change re-queues the referrer at once only for the kinds whose adapter implements
-  `ReferenceWatcher` (`ACLPolicy`, `AuthMount`, `SecretsMount`) and for `AccessGrant` and `AccessLayout`, which watch
-  `AccessLevel`. Other referrers resolve references again on their next reconcile,
-  including a retry after `ReferenceNotReady` or a scheduled drift check.
+  namespace. The resolver rejects terminating objects and current sync failures. A paused
+  object or an observed object reporting drift can still supply an otherwise valid ID.
+- The engine indexes Kubernetes references by kind and name. A selector watches changes to
+  any object of its target kind in the same Kubernetes namespace. These watches cover
+  `ACLPolicy`, `AuthMount`, `SecretsMount`, `AccessGrant`, both identity alias kinds,
+  `IdentityGroupMembership`, `MFALoginEnforcement`, `OIDCAssignment` and `OIDCProvider`.
+  Both `AccessGrant` and `AccessLayout` also watch the `AccessLevel` they cite.
+  OpenBao names and paths are resolved again during reconciliation.
+- For `KubernetesAuthConfig` and `KubernetesSecretsConfig`, changing a ConfigMap or Secret
+  referenced by `kubernetesCACertFrom` queues the dependent resources. The operator reads
+  the selected key and validates the PEM certificate bundle before sending it to OpenBao.
 - One-time outputs use `writeSecretRef: {name}`. The operator writes the Secret only if it is
   absent or already owned by the CR, and sets the CR as owner; it refuses any other Secret.
   Every `OutputWriter` adapter also implements `OutputSecretNamer`, so that refusal comes before

@@ -49,7 +49,8 @@ jobs:
       - run: make lint-config lint
       - name: Validate local lab scripts
         run: |
-          shellcheck -x hack/lab/*.sh hack/lab/federation/*.sh hack/lab/freeipa/*.sh hack/lab/plugins/*.sh hack/lab/rabbitmq/*.sh hack/lab/saas/*.sh hack/lab/gitops/*.sh
+          git ls-files -z 'hack/lab/*.sh' | xargs -0 shellcheck -x
+          git ls-files -z 'hack/lab/*.mjs' | xargs -0 -n1 node --check
           python3 - <<'PYTHON'
           import ast
           from pathlib import Path
@@ -57,7 +58,6 @@ jobs:
               if "node_modules" not in path.parts:
                   ast.parse(path.read_text(), filename=str(path))
           PYTHON
-          node --check hack/lab/browser/oidc.mjs
           make yq helm
           python3 -m unittest discover -s hack/lab -p 'test_*.py' -v
           python3 -m unittest discover -s hack/lab/saas -p 'test_*.py' -v

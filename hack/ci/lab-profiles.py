@@ -11,7 +11,7 @@ DIRECTORIES = ["ldap", "freeipa"]
 DEFAULT = ["applications"] + IDENTITY + ["freeipa", "ownership", "audit", "rabbitmq", "transit", "eso", "pki"] + DATABASES
 DB_FILES = {
     "common.py": DATABASES,
-    "provider_utils.py": DATABASES,
+    "provider_utils.py": ["applications"] + DATABASES,
     "sql_common.py": SQL,
     "postgresql_lifecycle.py": ["db-postgresql"],
     **{profile[3:] + ".py": [profile] for profile in DATABASES},
@@ -23,6 +23,7 @@ def for_path(path):
     if path in ("hack/ci/lab-profiles-test.py", "hack/lab/test_kubectl.py"):
         return []
     if path.startswith(("gitops/scenarios/", "hack/lab/scenarios/", "test/chainsaw/")) or path in (
+            "hack/ci/docker-mirror.sh", "hack/ci/kind-mirror.sh",
             "gitops/flux/flux-instance.yaml", "gitops/flux/bootstrap/source.yaml", "hack/lab/gitops/flux.py", "hack/lab/gitops/common.py"):
         return ["applications"]
     if path in ("Makefile", "hack/e2e/openbao.yaml"):
@@ -54,7 +55,7 @@ def for_path(path):
         (("hack/lab/authentik.py", "hack/lab/authentik/*", "hack/lab/test_authentik.py"), ["authentik"]),
         (("hack/lab/zitadel.py", "hack/lab/zitadel/*", "hack/lab/test_zitadel.py"), ["zitadel"]),
         (("hack/lab/provider-test.sh", "hack/lab/saas/jwt_*.py"), ["authentik", "zitadel"]),
-        (("hack/lab/saas/operator_lab.py",), IDENTITY + ["eso"]),
+        (("hack/lab/saas/operator_lab.py",), ["applications"] + IDENTITY + ["eso"]),
         (("hack/lab/saas/browser.mjs",), ["authentik", "zitadel", "ldap", "groups"]),
         (("hack/lab/saas/*",), []),
         (("hack/lab/browser/*", ".github/actions/browser-deps/*"), IDENTITY),

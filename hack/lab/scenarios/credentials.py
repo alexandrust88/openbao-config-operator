@@ -13,8 +13,12 @@ CODE = "falcon-totp/code/pilot"
 
 
 def prepare():
-    lab.apply([lab.obj("ServiceAccount", "falcon-" + scope, automountServiceAccountToken=False)
-               for scope in SCOPES])
+    ca = lab.kube("-n", lab.NAMESPACE, "get", "configmap", "kube-root-ca.crt", "-o", r"jsonpath={.data.ca\.crt}")
+    if not ca.startswith("-----BEGIN CERTIFICATE-----"):
+        raise RuntimeError("missing Kubernetes namespace CA")
+    accounts = [lab.obj("ServiceAccount", "falcon-" + scope, automountServiceAccountToken=False)
+                for scope in SCOPES]
+    lab.apply([*accounts, lab.secret("falcon-talon-ca", lab.NAMESPACE, {"ca.crt": ca})])
 
 
 def keygen(*args, data=None):

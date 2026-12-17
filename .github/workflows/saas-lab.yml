@@ -51,6 +51,11 @@ jobs:
           npm ci --ignore-scripts --prefix hack/lab/browser
       - name: Check browser image and lockfile before provisioning
         run: python3 -B hack/lab/test_keycloak_oidc.py KeycloakOIDCTests.test_browser_image_matches_locked_playwright
+      - name: Start the disposable cluster before provisioning external identities
+        timeout-minutes: 18
+        run: |
+          hack/ci/docker-mirror.sh
+          hack/lab/up.sh raft
       - name: Load provisioning credential
         env:
           SAAS_CREDENTIALS_JSON: ${{ secrets.SAAS_CREDENTIALS_JSON }}
@@ -79,12 +84,10 @@ jobs:
             --credentials "$RUNNER_TEMP/saas/credentials.json" \
             --state "$RUNNER_TEMP/saas/state.json" \
             --prefix "obco-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --apply
-      - name: Deploy OpenBao and reconcile operator CRDs
+      - name: Reconcile operator CRDs
         id: deploy
         timeout-minutes: 18
-        run: |
-          hack/lab/up.sh raft
-          hack/lab/saas/run.sh apply --state "$RUNNER_TEMP/saas/state.json"
+        run: hack/lab/saas/run.sh apply --state "$RUNNER_TEMP/saas/state.json"
       - name: Human OIDC and operator access regression
         if: always() && steps.deploy.outcome == 'success'
         timeout-minutes: 16

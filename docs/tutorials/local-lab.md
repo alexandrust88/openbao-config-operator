@@ -14,6 +14,11 @@ Open **Actions → integration lab → Run workflow** and choose a branch. Selec
 `applications` for the Flux scenarios below or leave `all` selected to run every
 profile in sequence on one disposable kind cluster.
 
+On pull requests, the selector checks the complete merge diff. The cluster starts
+only when at least one profile matches. A change to the shared Python image, for
+example, runs both the database profiles and the RADIUS application test.
+The nightly run covers every profile.
+
 From a checkout of a pushed branch, run
 
 ```bash
@@ -38,7 +43,7 @@ and resource conditions, it calls OpenBao as each application or user.
 | --- | --- | --- |
 | `approle` | Root and `lab-kestrel` | Log in with delivered and response-wrapped credentials. A revoked token loses access. |
 | `cert-auth` | Root and `lab-cirrus` | Accept a trusted client certificate and reject a foreign issuer, wrong SAN or revoked serial. |
-| `credentials` | Root and `lab-talon` | Authenticate a Kubernetes ServiceAccount, sign an allowed SSH principal, reject a forbidden one and prevent TOTP reuse. |
+| `credentials` | Root and `lab-talon` | Authenticate a ServiceAccount using a CA from a ConfigMap in root and a Secret in the child namespace, sign an allowed SSH principal, reject a forbidden one and prevent TOTP reuse. |
 | `mfa` | Root and `lab-nimbus` | Require a second factor after password login. Reject incorrect and reused codes. |
 | `provider` | `lab-orion` | Exchange an OIDC code with PKCE, verify the ID token and UserInfo claims, and reject the observer and code replay. |
 | `radius` | Root and `lab-vega` | Wait for both authentication mounts before applying RADIUS users and configuration. Verify mapped and fallback policies and reject incorrect passwords. |
