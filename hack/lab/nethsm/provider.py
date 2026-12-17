@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Explicitly dispatched NetHSM compatibility profile; credentials stay in memory."""
+"""NetHSM compatibility profile for disposable GitHub Actions clusters."""
 
 import base64
 import datetime
@@ -134,11 +134,14 @@ def main():
         exercise.STAGE = "NetHSM operator credential checks"
         check_operator(port, certificate, pin)
         exercise.STAGE = "OpenBao PKCS#11 plugin rollout"
+        # NetHSM login is session-local. OpenBao looks up keys in fresh sessions.
         config = {"log_level": "Error", "disable_thread_pool": True, "slots": [{
-            "label": "NetHSM", "operator": {"username": "operator"},
+            "label": "NetHSM", "operator": {"username": "operator", "password": pin},
             "instances": [{"url": f"https://nethsm.{NAMESPACE}.svc:8443/api/v1",
                            "sha256_fingerprints": [fingerprint]}], "timeout_seconds": 10}]}
-        lab.apply([lab.secret("nethsm-client", "openbao", {"p11nethsm.conf": json.dumps(config)})])
+        secret = lab.secret("nethsm-client", "openbao", {"p11nethsm.conf": json.dumps(config)})
+        secret["immutable"] = True
+        lab.kube("create", "-f", "-", data=json.dumps(secret))
         hsm.rollout(os.environ["LAB_HSM_IMAGE"], "nethsm", LIBRARY,
                     ["P11NETHSM_CONFIG_FILE=/etc/nethsm/p11nethsm.conf"],
                     secret_mount=("nethsm-client", "/etc/nethsm"))

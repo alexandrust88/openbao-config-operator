@@ -62,6 +62,10 @@ BouncyHSM; NetHSM's test container is disposable, not a persistence or HA test.
 OpenBao uses the lab CA and HTTPS. BouncyHSM's simulator RPC and administration API stay inside the
 isolated kind network; they are not exposed as production services. NetHSM uses its bootstrapped
 certificate for HTTPS and a pinned certificate fingerprint for the PKCS#11 client.
+NetHSM authenticates each session separately. The lab mounts the generated operator
+credential in a read-only configuration file from an immutable Kubernetes Secret so
+OpenBao can look up keys in new sessions. The administrator credential stays with the
+provisioning process.
 
 ## Run the workflow
 

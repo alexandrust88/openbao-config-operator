@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import ssl
 import unittest
@@ -72,6 +73,30 @@ class ClientTests(unittest.TestCase):
         with patch.object(profile, "Client", return_value=good):
             with self.assertRaises(profile.APIError):
                 profile.check_operator(8443, "certificate", "correct-password")
+
+    def test_fresh_pkcs11_sessions_have_operator_access(self):
+        pin = profile.secrets.token_urlsafe(32)
+        with patch.dict(profile.os.environ, GITHUB_ACTIONS="true", LAB_HSM_IMAGE="fixture"), \
+                patch.object(profile, "deploy", return_value="certificate"), \
+                patch.object(profile.ssl, "PEM_cert_to_DER_cert", return_value=b"fixture"), \
+                patch.object(profile.lab, "forward"), patch.object(profile, "Client"), \
+                patch.object(profile, "prepare", return_value=(pin, b"public")), \
+                patch.object(profile, "check_operator"), patch.object(profile.lab, "kube") as kube, \
+                patch.object(profile.hsm, "rollout") as rollout, patch.object(profile.exercise, "run") as run:
+            profile.main()
+
+        self.assertEqual(kube.call_args.args, ("create", "-f", "-"))
+        secret = json.loads(kube.call_args.kwargs["data"])
+        self.assertEqual(secret["kind"], "Secret")
+        self.assertIs(secret["immutable"], True)
+        self.assertEqual(secret["metadata"]["namespace"], "openbao")
+        self.assertEqual(rollout.call_args.kwargs["secret_mount"], (secret["metadata"]["name"], "/etc/nethsm"))
+        self.assertNotIn(pin, repr(rollout.call_args))
+        slot, = json.loads(secret["stringData"]["p11nethsm.conf"])["slots"]
+        self.assertNotIn("administrator", slot)
+        self.assertEqual(slot["operator"]["username"], "operator")
+        self.assertTrue(slot["operator"].get("password") == pin == run.call_args.args[1]["pin"])
+        self.assertEqual(slot["instances"][0]["sha256_fingerprints"], [profile.hashlib.sha256(b"fixture").hexdigest()])
 
     def test_seed_uses_supported_rsa_mechanisms(self):
         client = Mock()
