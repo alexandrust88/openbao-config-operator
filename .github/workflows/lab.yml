@@ -86,7 +86,7 @@ jobs:
           tool-set: kind-helm
       - name: Install shared lab tools
         run: |
-          make kind helm yq kustomize chainsaw
+          make kind helm yq kustomize chainsaw-lint CHAINSAW_DIRS="test/lab test/chainsaw"
           echo "$PWD/bin" >> "$GITHUB_PATH"
       - if: needs.select.outputs.browser == 'true'
         uses: ./.github/actions/browser-deps # zizmor: ignore[self-repository]

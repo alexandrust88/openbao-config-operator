@@ -59,27 +59,16 @@ jobs:
 
       - name: Validate Chainsaw scenarios and runner
         run: |
-          make chainsaw yq
-          shellcheck hack/e2e/run.sh hack/e2e/check-kind.sh hack/e2e/bin/* test/kind/*/*.sh test/docs-kind/run.sh test/livekit/kind.sh
+          make chainsaw-lint yq CHAINSAW_DIRS="test/kind test/docs-kind test/livekit/chainsaw"
+          shellcheck hack/ci/prepare-kind.sh hack/e2e/run.sh hack/e2e/check-kind.sh hack/e2e/bin/* test/kind/*/*.sh test/docs-kind/run.sh test/livekit/kind.sh
           python3 -B -m unittest discover -s test/kind/core
           python3 -B -m unittest discover -s test/docs-kind
-          bin/chainsaw lint test -f test/livekit/chainsaw/chainsaw-test.yaml
-          bin/chainsaw lint test -f test/docs-kind/chainsaw-test.yaml
-          bin/chainsaw lint configuration -f test/kind/.chainsaw.yaml
-          for test in test/kind/*/chainsaw-test.yaml; do bin/chainsaw lint test -f "$test"; done
 
       - name: Create kind cluster and build the operator image
-        run: |
-          { make setup-test-e2e && make helm kustomize yq; } >"$RUNNER_TEMP/setup.log" 2>&1 &
-          setup_pid=$!
-          make docker-build-host IMG="$E2E_IMG"
-          E2E_IMG=$(hack/ci/local-image.sh "$E2E_IMG")
-          echo "E2E_IMG=$E2E_IMG" >> "$GITHUB_ENV"
-          setup_status=0
-          wait "$setup_pid" || setup_status=$?
-          cat "$RUNNER_TEMP/setup.log"
-          [ "$setup_status" -eq 0 ]
-          bin/kind load docker-image "$E2E_IMG" --name "$KIND_CLUSTER"
+        id: setup
+        env:
+          ARTIFACTS_DIR: ${{ runner.temp }}
+        run: hack/ci/prepare-kind.sh E2E_IMG
 
       - name: Run Chainsaw regressions
         timeout-minutes: 40
@@ -104,10 +93,14 @@ jobs:
       # another Helm release in the first one. Deleting that cluster first keeps the runner to one kind node, and the
       # node image and the operator image are already local, so this adds a few minutes and no rebuild.
       - name: Verify the quickstart, tutorials and uninstall with Chainsaw
+        id: quickstart
         run: |
           set -o pipefail
           make cleanup-test-e2e KIND_CLUSTER="$KIND_CLUSTER"
-          make setup-test-e2e KIND_CLUSTER="$QUICKSTART_CLUSTER"
+          echo "removed=true" >> "$GITHUB_OUTPUT"
+          make create-test-e2e KIND_CLUSTER="$QUICKSTART_CLUSTER"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          hack/ci/kind-mirror.sh "$QUICKSTART_CLUSTER"
           bin/kind load docker-image "$E2E_IMG" --name "$QUICKSTART_CLUSTER"
           umask 077
           export KUBECONFIG="$RUNNER_TEMP/quickstart-kubeconfig"
@@ -149,11 +142,12 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Delete kind clusters
-        if: always()
-        run: |
-          make cleanup-test-e2e
-          make cleanup-test-e2e KIND_CLUSTER="$QUICKSTART_CLUSTER"
+      - name: Delete regression cluster
+        if: always() && steps.setup.outputs.created == 'true' && steps.quickstart.outputs.removed != 'true'
+        run: make cleanup-test-e2e
+      - name: Delete documentation cluster
+        if: always() && steps.quickstart.outputs.created == 'true'
+        run: make cleanup-test-e2e KIND_CLUSTER="$QUICKSTART_CLUSTER"
 
   e2e:
     needs: [scope, kind-tests]

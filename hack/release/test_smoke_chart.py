@@ -16,7 +16,11 @@ IMAGE = REPO + "@sha256:" + "a" * 64
 def pod(image=IMAGE, ready=True):
     return {
         "spec": {"containers": [{"name": "manager", "image": image}]},
-        "status": {"containerStatuses": [{"name": "manager", "ready": ready}]},
+        "status": {
+            "phase": "Running",
+            "conditions": [{"type": "Ready", "status": "True"}],
+            "containerStatuses": [{"name": "manager", "ready": ready}],
+        },
     }
 
 
@@ -27,6 +31,8 @@ class ChartSmoke(unittest.TestCase):
         self.root = Path(tmp.name)
         (self.root / "hack/release").mkdir(parents=True)
         (self.root / "hack/release/check-version.sh").symlink_to(RELEASE / "check-version.sh")
+        (self.root / "hack/ci").mkdir()
+        (self.root / "hack/ci/kind-mirror.sh").symlink_to(RELEASE.parent / "ci/kind-mirror.sh")
         (self.root / "hack/e2e").mkdir()
         checker = self.root / "hack/e2e/check-kind.sh"
         checker.write_text("""#!/bin/sh
@@ -45,7 +51,10 @@ set -eu
 echo "${0##*/} $*" >>calls
 case "${0##*/} $*" in
     "yq "*) echo "$INSTALL_IMAGE" ;;
-    "make setup-test-e2e "*) echo "$KUBECONFIG" >config-path; touch "$KUBECONFIG" ;;
+    "make create-test-e2e "*)
+        echo "$KUBECONFIG" >config-path
+        if [ "$OCCUPIED" = 1 ]; then exit 1; fi
+        touch "$KUBECONFIG" ;;
     "kubectl config current-context") echo "kind-obco-release-42-1" ;;
     "kubectl -n openbao-config-operator get pods "*) echo "$PODS" ;;
     "helm install "*) exit 0 ;;
@@ -55,7 +64,7 @@ esac
 """)
             stub.chmod(0o700)
 
-    def smoke(self, pods, expected=IMAGE):
+    def smoke(self, pods, expected=IMAGE, occupied=False):
         (self.root / "calls").write_text("")
         result = subprocess.run(
             ["bash", RELEASE / "smoke-chart.sh", "v1.0.0", "assets"],
@@ -65,15 +74,21 @@ esac
                 "TMPDIR": str(self.root),
                 "GITHUB_REPOSITORY": "Example/openbao-config-operator",
                 "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1",
-                "INSTALL_IMAGE": expected, "PODS": json.dumps({"items": pods}),
+                "OCCUPIED": str(int(occupied)), "INSTALL_IMAGE": expected, "PODS": json.dumps({"items": pods}),
             },
         )
         calls = (self.root / "calls").read_text().splitlines()
         if expected == IMAGE:
-            self.assertEqual(calls[-1], "kind delete cluster --name obco-release-42-1")
+            if not occupied:
+                self.assertEqual(calls[-1], "kind delete cluster --name obco-release-42-1")
             config = Path((self.root / "config-path").read_text().strip())
             self.assertFalse(config.parent.exists(), "temporary kubeconfig directory leaked")
         return result, calls
+
+    def test_failed_creation_preserves_existing_cluster(self):
+        result, calls = self.smoke([], occupied=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(call.startswith(("kind delete", "helm install")) for call in calls))
 
     def test_verified_install(self):
         result, calls = self.smoke([pod(), pod()])
@@ -82,7 +97,12 @@ esac
                       "--verify --keyring .github/pgp-public-key.asc", "\n".join(calls))
 
     def test_rejects_wrong_image_unready_or_empty_rollout(self):
-        for pods in ([pod(), pod(REPO + "@sha256:" + "b" * 64)], [pod(), pod(ready=False)], []):
+        terminating = pod()
+        terminating["metadata"] = {"deletionTimestamp": "2026-01-01T00:00:00Z"}
+        unready = pod()
+        unready["status"]["conditions"][0]["status"] = "False"
+        for pods in ([pod(), pod(REPO + "@sha256:" + "b" * 64)], [pod(), pod(ready=False)],
+                     [terminating], [unready], []):
             with self.subTest(pods=pods):
                 result, _ = self.smoke(pods)
                 self.assertNotEqual(result.returncode, 0)

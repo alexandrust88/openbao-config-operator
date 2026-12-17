@@ -18,8 +18,8 @@ def get(namespace, *args):
     return json.loads(output('kubectl', '-n', namespace, 'get', *args, '-o', 'json'))
 
 
-def eventually(check):
-    deadline = time.monotonic() + 150
+def eventually(check, timeout=150):
+    deadline = time.monotonic() + timeout
     while True:
         try:
             result = check()
@@ -54,8 +54,10 @@ def routed_leader(pods, endpoints):
     return leaders[0]
 
 
-def topology():
+def topology(replaced_uid=None):
     pods = get(BAO, 'pods', '-l', 'app.kubernetes.io/name=openbao')['items']
+    if replaced_uid and any(pod['metadata']['uid'] == replaced_uid for pod in pods):
+        return None
     slices = get(BAO, 'endpointslices', '-l', 'kubernetes.io/service-name=openbao-active')['items']
     active = routed_leader(pods, [e for s in slices for e in (s.get('endpoints') or [])])
     if active:
@@ -100,7 +102,7 @@ def failover():
         return len(pods) == 1 and pods[0]['metadata']['name'] != active
 
     eventually(elected)
-    eventually(topology)
+    eventually(lambda: topology(uid))
     if not all(before) or get(BAO, 'pod', active)['metadata']['uid'] == uid or snapshot() != before:
         raise RuntimeError('expected a replacement pod with the original PVC, cluster and KV version')
 
@@ -119,6 +121,7 @@ def manager():
 
 if __name__ == '__main__':
     if sys.argv[1] == 'topology':
-        eventually(topology)
+        previous_uid = sys.argv[2] if len(sys.argv) > 2 else None
+        print(eventually(lambda: topology(previous_uid), timeout=300))
     else:
         {'tls': verify_tls, 'raft': failover, 'manager': manager}[sys.argv[1]]()

@@ -14,7 +14,7 @@ spec:
           spec:
             replicas: ($profile == 'softhsm' && `1` || `3`)
     - assert:
-        resource: &key
+        resource:
           apiVersion: secrets.obco.dev/v1alpha1
           kind: TransitKey
           metadata:
@@ -27,16 +27,20 @@ spec:
           ((status.conditions[?type == 'Ready' && status == 'True'].observedGeneration | [0]) == metadata.generation): true
     - assert:
         resource:
-          <<: *key
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
           metadata:
             namespace: (env('LAB_NAMESPACE'))
             name: (join('', [$profile, '-root-signing']))
           spec:
             type: external-key
             externalKeyRef: (join('', [$profile, '-root:signing']))
+          (metadata.deletionTimestamp == `null`): true
+          ((status.conditions[?type == 'Ready' && status == 'True'].observedGeneration | [0]) == metadata.generation): true
     - assert:
         resource:
-          <<: *key
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
           metadata:
             namespace: (env('LAB_NAMESPACE'))
             name: (join('', [$profile, '-alpha-aes']))
@@ -44,9 +48,12 @@ spec:
             type: external-key
             openbaoNamespace: lab-alpha
             externalKeyRef: (join('', [$profile, '-alpha:aes']))
+          (metadata.deletionTimestamp == `null`): true
+          ((status.conditions[?type == 'Ready' && status == 'True'].observedGeneration | [0]) == metadata.generation): true
     - assert:
         resource:
-          <<: *key
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
           metadata:
             namespace: (env('LAB_NAMESPACE'))
             name: (join('', [$profile, '-alpha-signing']))
@@ -54,3 +61,5 @@ spec:
             type: external-key
             openbaoNamespace: lab-alpha
             externalKeyRef: (join('', [$profile, '-alpha:signing']))
+          (metadata.deletionTimestamp == `null`): true
+          ((status.conditions[?type == 'Ready' && status == 'True'].observedGeneration | [0]) == metadata.generation): true

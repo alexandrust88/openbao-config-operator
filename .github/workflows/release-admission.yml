@@ -63,8 +63,7 @@ jobs:
           tool-set: kind-helm
       - name: Validate release admission controls
         run: |
-          make chainsaw
-          bin/chainsaw lint test -f test/admission-kind/chainsaw-test.yaml
+          make chainsaw-lint CHAINSAW_DIRS="test/admission-kind"
           shellcheck hack/e2e/release-admission.sh test/admission-kind/check.sh
           python3 -B -m unittest discover -s test/admission-kind
       - run: hack/ci/docker-mirror.sh

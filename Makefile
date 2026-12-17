@@ -166,21 +166,25 @@ test-livekit: setup-envtest kustomize ## Check the live kit: render, coverage, f
 
 KIND_CLUSTER ?= openbao-config-operator-test-e2e
 
+create_kind_cluster = "$(KIND)" create cluster --name "$(KIND_CLUSTER)" --image "$(KIND_NODE_IMAGE)"
+
+.PHONY: create-test-e2e
+create-test-e2e: kind
+	$(create_kind_cluster)
+
 .PHONY: setup-test-e2e
-setup-test-e2e: kind ## Set up a Kind cluster for e2e tests if it does not exist
-	@clusters=$$("$(KIND)" get clusters); \
+setup-test-e2e: kind ## Set up a kind cluster for e2e tests if it does not exist.
+	@clusters=$$("$(KIND)" get clusters) || exit 1; \
 	if ! grep -Fxq -- "$(KIND_CLUSTER)" <<< "$$clusters"; then \
-		"$(KIND)" create cluster --name "$(KIND_CLUSTER)" --image "$(KIND_NODE_IMAGE)" && \
-		hack/ci/kind-mirror.sh "$(KIND_CLUSTER)"; \
+		$(create_kind_cluster) && hack/ci/kind-mirror.sh "$(KIND_CLUSTER)"; \
 	fi
 
 .PHONY: test-e2e
-test-e2e: kind ## Run Chainsaw on a disposable kind cluster, including cleanup on failure.
-	@clusters=$$("$(KIND)" get clusters); \
-	if grep -Fxq -- "$(KIND_CLUSTER)" <<< "$$clusters"; then \
-		echo "Cluster already exists. Use make test-e2e-run to keep it." >&2; exit 1; \
-	fi; \
-	trap '$(MAKE) cleanup-test-e2e' EXIT; $(MAKE) test-e2e-run
+test-e2e: kind helm yq chainsaw ## Run Chainsaw on a disposable kind cluster, including cleanup on failure.
+	@$(create_kind_cluster) || exit 1; \
+	trap '"$(KIND)" delete cluster --name "$(KIND_CLUSTER)" || exit 1' EXIT; \
+	hack/ci/kind-mirror.sh "$(KIND_CLUSTER)" && \
+	KIND="$(KIND)" KIND_CLUSTER="$(KIND_CLUSTER)" HELM="$(HELM)" hack/e2e/run.sh
 
 .PHONY: test-e2e-run
 test-e2e-run: setup-test-e2e helm yq chainsaw ## Run Chainsaw and keep the kind cluster.
@@ -188,7 +192,7 @@ test-e2e-run: setup-test-e2e helm yq chainsaw ## Run Chainsaw and keep the kind 
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: kind ## Tear down the Kind cluster used for e2e tests
-	@"$(KIND)" delete cluster --name $(KIND_CLUSTER)
+	@"$(KIND)" delete cluster --name "$(KIND_CLUSTER)"
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter
@@ -406,6 +410,15 @@ $(GOLANGCI_LINT): .custom-gcl.yml | $(LOCALBIN)
 	GOBIN="$$tmp" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION); \
 	"$$tmp/golangci-lint" custom --destination "$(LOCALBIN)" --name "$(notdir $(GOLANGCI_LINT))"; \
 	cp .custom-gcl.yml "$@.config"
+
+# Schema lint alone misses duplicate fields in expanded step templates.
+CHAINSAW_DIRS ?= test
+.PHONY: chainsaw-lint
+chainsaw-lint: chainsaw ## Validate all kind suites with the runtime loader without executing them.
+	@set -e; out=$$(mktemp -d); trap 'rm -rf -- "$$out"' EXIT; \
+	"$(CHAINSAW)" lint configuration -f test/kind/.chainsaw.yaml; \
+	"$(CHAINSAW)" test --no-cluster --exclude-test-regex '.*' --config test/kind/.chainsaw.yaml --report-path "$$out" $(CHAINSAW_DIRS); \
+	find $(CHAINSAW_DIRS) -name chainsaw-test.yaml -print0 | xargs -0 -n1 "$(CHAINSAW)" lint test -f
 
 .PHONY: chainsaw
 chainsaw: $(CHAINSAW) ## Download the pinned Chainsaw CLI for kind regression tests.

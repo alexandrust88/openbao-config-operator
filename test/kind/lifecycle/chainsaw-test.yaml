@@ -34,12 +34,7 @@ spec:
       cleanup:
         - script:
             timeout: 180s
-            content: |
-              set -eu
-              if ! e2e-bao-absent - sys/namespaces/e2e-lifecycle-retained; then
-                e2e-bao - namespace delete e2e-lifecycle-retained
-                e2e-eventually e2e-bao-absent - sys/namespaces/e2e-lifecycle-retained
-              fi
+            content: e2e-bao-delete-namespace e2e-lifecycle-retained
     - name: root policies and explicit adoption
       use: {template: policies.yaml}
       bindings: &root

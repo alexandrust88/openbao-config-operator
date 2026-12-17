@@ -5,20 +5,23 @@ metadata:
 spec:
   try:
     - assert:
-        resource: &application
+        resource:
           apiVersion: argoproj.io/v1alpha1
           kind: Application
           metadata: {namespace: argocd, name: gitops-root}
-          status:
+          status: &gitStatus
             health: &healthy {status: Healthy}
             sync: {status: Synced, revision: ($revision)}
     - assert:
         resource:
-          <<: *application
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
           metadata: {namespace: argocd, name: gitops-config}
+          status: *gitStatus
     - assert:
-        resource: &helm
-          <<: *application
+        resource:
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
           metadata: {namespace: argocd, name: gitops-openbao}
           (status.sync.revisions[0] == spec.sources[0].targetRevision): true
           status:
@@ -30,8 +33,10 @@ spec:
               (revisions[2]): ($revision)
     - assert:
         resource:
-          <<: *helm
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
           metadata: {namespace: argocd, name: gitops-operator}
+          (status.sync.revisions[0] == spec.sources[0].targetRevision): true
           status:
             health: *healthy
             sync:

@@ -64,6 +64,22 @@ class SuiteTests(unittest.TestCase):
             self.assertEqual(report.get('failures'), '2')
             self.assertEqual([item.get('name') for item in report][:2], ['db-mysql/database', 'db-postgresql/database'])
 
+    def test_summary_rejects_missing_empty_and_failed_reports(self):
+        for case in (None, '', '<testcase name="read"><failure/></testcase>',
+                     '<testcase name="read"><error/></testcase>', '<testcase name="read"><skipped/></testcase>'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as work, \
+                    patch.dict(os.environ, GITHUB_ACTIONS="true", LAB_CONTEXT=suite.CONTEXT,
+                               RUNNER_TEMP=work, GITHUB_OUTPUT=work + "/output", GITHUB_STEP_SUMMARY=work + "/summary"), \
+                    patch.object(subprocess, "check_output", return_value=""), patch.object(subprocess, "run"), \
+                    redirect_stdout(io.StringIO()):
+                if case is not None:
+                    folder = Path(work, 'lab-reports')
+                    folder.mkdir()
+                    (folder / 'audit.xml').write_text(f'<testsuites><testsuite name="audit">{case}</testsuite></testsuites>')
+                with self.assertRaisesRegex(SystemExit, "audit"):
+                    suite.run(["audit"])
+                self.assertIn("| audit | failed |", Path(work, "summary").read_text())
+
     @patch.object(suite, 'combine_reports', return_value=None)
     def test_build_once_and_keep_failure_after_later_success(self, combine):
         commands = []

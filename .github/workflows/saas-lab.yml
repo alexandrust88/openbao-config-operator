@@ -46,7 +46,7 @@ jobs:
           go mod download
           go mod verify
           git diff --exit-code -- go.mod go.sum
-          make kind helm yq chainsaw
+          make kind helm yq chainsaw-lint CHAINSAW_DIRS="test/lab/saas"
           echo "$PWD/bin" >> "$GITHUB_PATH"
           npm ci --ignore-scripts --prefix hack/lab/browser
       - name: Check browser image and lockfile before provisioning

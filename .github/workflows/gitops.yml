@@ -68,8 +68,7 @@ jobs:
         run: python3 -B -m unittest discover -s hack/lab -p test_chart_pins.py
       - name: Validate GitOps regression
         run: |
-          make chainsaw
-          bin/chainsaw lint test -f "test/gitops-kind/$PROVIDER/chainsaw-test.yaml"
+          make chainsaw-lint CHAINSAW_DIRS="test/gitops-kind"
       - name: Exercise the documented GitOps command
         run: |
           set -o pipefail

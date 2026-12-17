@@ -16,5 +16,9 @@ status=0
 rm -f -- "$out/$name.xml"
 chainsaw test --config test/kind/.chainsaw.yaml --kube-context "$context" \
   --report-path "$raw" --report-name "$name" "$suite" || status=$?
+if [[ ! -s "$raw/$name.xml" ]]; then
+  echo "Chainsaw produced no JUnit report for $suite (exit $status)" >&2
+  exit 1
+fi
 python3 hack/e2e/check-report.py "$raw/$name.xml" "$suite" "$out/$name.xml"
 exit "$status"

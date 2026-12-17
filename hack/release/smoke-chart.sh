@@ -16,10 +16,12 @@ digest=${expected#"$repo"@}
 }
 
 work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
 cluster=obco-release-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}
 export KUBECONFIG="$work/kubeconfig"
+make create-test-e2e KIND_CLUSTER="$cluster"
 trap 'bin/kind delete cluster --name "$cluster"; rm -rf -- "$work"' EXIT
-make setup-test-e2e KIND_CLUSTER="$cluster"
+hack/ci/kind-mirror.sh "$cluster"
 test "$(kubectl config current-context)" = "kind-$cluster"
 bin/helm install "$name" "$chart" --verify --keyring .github/pgp-public-key.asc \
   --namespace "$name" --create-namespace --wait --timeout 5m

@@ -54,8 +54,9 @@ other=ghcr.io/sigstore/policy-controller/policy-controller@sha256:0492bb264fb1d9
 make kind helm chainsaw yq
 cluster=obco-$controller-$(tr '[:upper:]' '[:lower:]' <<<"${work##*.}")
 export KUBECONFIG="$work/kubeconfig"
+make create-test-e2e KIND_CLUSTER="$cluster"
 trap 'bin/kind delete cluster --name "$cluster"; rm -rf -- "$work"' EXIT
-make setup-test-e2e KIND_CLUSTER="$cluster"
+hack/ci/kind-mirror.sh "$cluster"
 test "$(kubectl config current-context)" = "kind-$cluster"
 
 fetch() {

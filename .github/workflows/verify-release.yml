@@ -132,8 +132,7 @@ jobs:
       - uses: ./.github/actions/setup-cosign # zizmor: ignore[self-repository]
       - name: Install verification tools
         run: |
-          make helm crane yq ocm grype chainsaw
-          bin/chainsaw lint test -f test/helm-kind/smoke/chainsaw-test.yaml
+          make helm crane yq ocm grype chainsaw-lint CHAINSAW_DIRS="test/helm-kind/smoke"
           shellcheck test/helm-kind/smoke/pods.sh
       - id: verified
         name: Verify the immutable release, OCI signatures, source revision and every downloaded payload

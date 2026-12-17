@@ -85,7 +85,12 @@ python3 -B -m unittest discover -s hack/github
 
 ## Run the kind regression with Chainsaw
 
-Install Docker, kubectl, jq and Python 3. Make fetches the pinned Chainsaw release. Run `make test-e2e` to build
+Run `make chainsaw-lint` before starting kind. It checks the schemas and loads all
+suites and step templates with the pinned Chainsaw runtime. The loader excludes
+every test from execution, so its summary reports zero tests. This catches YAML
+overrides that pass schema validation without creating a cluster.
+
+For live tests, install Docker, kubectl, jq and Python 3. Run `make test-e2e` to build
 the manager once and run the [kind scenarios](https://github.com/alexandrust88/openbao-config-operator/tree/main/test/kind) on a disposable cluster.
 Use `make test-e2e-run` to retain the cluster and `make cleanup-test-e2e` to remove it.
 

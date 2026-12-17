@@ -122,8 +122,7 @@ jobs:
           shellcheck -x hack/lab/hsm/*.sh hack/lab/nethsm/*.sh hack/lab/pki-up.sh hack/lab/pki-test.sh
       - name: Install lab tools
         run: |
-          make kind helm chainsaw yq
-          for suite in hsm nethsm; do bin/chainsaw lint test -f "test/lab/$suite/chainsaw-test.yaml"; done
+          make kind helm chainsaw-lint yq CHAINSAW_DIRS="test/lab/hsm test/lab/nethsm test/lab/pki"
           echo "$PWD/bin" >> "$GITHUB_PATH"
       - name: Deploy and verify crypto integration
         run: |

@@ -60,7 +60,7 @@ spec:
               kind: BaoConnection
               metadata: {name: openbao, namespace: e2e-tenant}
               status:
-                <<: *ready
+                (conditions[?type == 'Ready'].status | [0]): "True"
                 authenticated: true
     - name: create-and-read-back
       try:
@@ -85,7 +85,7 @@ spec:
               kind: KVSecret
               metadata: {name: e2e-app, namespace: e2e-tenant}
               status:
-                <<: *ready
+                (conditions[?type == 'Ready'].status | [0]): "True"
                 pathCreated: true
         - assert:
             resource:

@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 expected = Counter()
 root = Path(sys.argv[2]) if len(sys.argv) > 2 else Path('test/kind')
 for path in sorted(root.rglob('chainsaw-test.yaml')):
-    test = json.loads(subprocess.check_output(['yq', '--yaml-fix-merge-anchor-to-spec', '-o=json', '.', path]))
+    test = json.loads(subprocess.check_output(['yq', '-o=json', '.', path]))
     spec = test['spec']
     for step in spec['steps']:
         expected[test['metadata']['name'], step['name']] += len(spec.get('scenarios') or [None])

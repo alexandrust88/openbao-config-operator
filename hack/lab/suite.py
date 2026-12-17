@@ -22,15 +22,9 @@ def selected(raw):
 
 
 def validate(profiles):
-    tests = {'database' if p.startswith('db-') else 'provider' if p in ('authentik', 'zitadel') else p
-             for p in profiles}
-    for name in sorted(tests - {'applications'}):
-        subprocess.run(['chainsaw', 'lint', 'test', '-f', f'test/lab/{name}/chainsaw-test.yaml'], check=True)
     suites = {p for p in profiles if p in ('pki', 'audit', 'groups', 'ownership', 'rabbitmq', 'freeipa', 'eso')}
     if 'applications' in profiles:
         suites.update(('scenarios', 'plugins'))
-        for test in sorted(Path('test/chainsaw').glob('*/chainsaw-test.yaml')):
-            subprocess.run(['chainsaw', 'lint', 'test', '-f', test], check=True)
     if 'ldap' in profiles:
         suites.add('federation')
     if {'ldap', 'freeipa'}.intersection(profiles):
@@ -73,13 +67,19 @@ def combine_reports(directory, profiles, failed):
     report = ET.Element('testsuites', name='shared-kind-lab')
     for profile in profiles:
         source = directory / 'lab-reports' / (profile + '.xml')
-        if source.exists():
-            for suite in ET.parse(source).iter('testsuite'):
-                suite.set('name', profile + '/' + suite.get('name'))
-                report.append(suite)
-        elif profile not in failed:
-            failed.append(profile)
-        if profile in failed:
+        try:
+            suites = ET.parse(source).findall('testsuite')
+        except (FileNotFoundError, ET.ParseError):
+            suites = []
+        for suite in suites:
+            suite.set('name', profile + '/' + suite.get('name', 'unnamed'))
+            report.append(suite)
+        cases = [case for suite in suites for case in suite.findall('testcase')]
+        failure = any(case.find(tag) is not None for case in cases for tag in ('failure', 'error'))
+        if not cases or failure or any(case.find('skipped') is not None for case in cases):
+            if profile not in failed:
+                failed.append(profile)
+        if profile in failed and not failure:
             suite = ET.SubElement(report, 'testsuite', name=profile, tests='1', failures='1')
             case = ET.SubElement(suite, 'testcase', name='profile-lifecycle')
             ET.SubElement(case, 'failure', message='See profile log for setup, execution or cleanup failure')
@@ -98,7 +98,7 @@ def run(profiles):
             print('created=true', file=output)
     os.environ['KUBECONFIG'] = str(Path('.tmp/lab', CONTEXT[5:], 'kubeconfig').resolve())
     subprocess.run(['hack/lab/up.sh', 'raft'], check=True)
-    failed, rows = [], []
+    failed, elapsed = [], {}
     for profile in profiles:
         start = time.monotonic()
         print(f'Running lab profile {profile}', flush=True)
@@ -123,12 +123,13 @@ def run(profiles):
                 print(f'::error::{profile} failed during cleanup (exit {error.returncode})')
                 if profile not in failed:
                     failed.append(profile)
-            result = 'failed' if profile in failed else 'passed'
-            rows.append(f'| {profile} | {result} | {time.monotonic() - start:.0f} |')
+            elapsed[profile] = time.monotonic() - start
     combine_reports(Path(os.environ['RUNNER_TEMP']), profiles, failed)
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
         print('\n| Profile | Result | Seconds |\n|---|---|---:|', file=summary)
-        print('\n'.join(rows), file=summary)
+        for profile in profiles:
+            result = 'failed' if profile in failed else 'passed'
+            print(f'| {profile} | {result} | {elapsed[profile]:.0f} |', file=summary)
     if failed:
         raise SystemExit('Failed profiles: ' + ', '.join(failed))
 

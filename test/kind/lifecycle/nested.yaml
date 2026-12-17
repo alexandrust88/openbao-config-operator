@@ -128,13 +128,4 @@ spec:
   cleanup:
     - script:
         timeout: 360s
-        content: |
-          set -eu
-          if ! e2e-bao-absent - sys/namespaces/e2e-lifecycle-parent; then
-            if ! e2e-bao-absent e2e-lifecycle-parent sys/namespaces/child; then
-              e2e-bao e2e-lifecycle-parent namespace delete child
-              e2e-eventually e2e-bao-absent e2e-lifecycle-parent sys/namespaces/child
-            fi
-            e2e-bao - namespace delete e2e-lifecycle-parent
-            e2e-eventually e2e-bao-absent - sys/namespaces/e2e-lifecycle-parent
-          fi
+        content: e2e-bao-delete-namespace e2e-lifecycle-parent child

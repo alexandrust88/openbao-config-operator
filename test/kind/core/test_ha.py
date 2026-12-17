@@ -32,3 +32,13 @@ class Routing(unittest.TestCase):
         ]:
             with self.subTest(change=change), patch.dict(self.pods[index][key], change):
                 self.assertIsNone(ha.routed_leader(self.pods, [self.endpoint]))
+
+    def test_require_replacement_before_reporting_recovery(self):
+        for index, pod in enumerate(self.pods):
+            pod['metadata']['uid'] = str(index)
+        with patch.object(ha, 'get', side_effect=lambda _, kind, *args: {
+            'pods': {'items': self.pods}, 'endpointslices': {'items': [{'endpoints': [self.endpoint]}]}
+        }[kind]), patch.object(ha, 'output', side_effect=['true', 'false', 'false']):
+            self.assertIsNone(ha.topology('1'))
+            self.pods[1]['metadata']['uid'] = 'replacement'
+            self.assertEqual(ha.topology('1'), 'bao-0')

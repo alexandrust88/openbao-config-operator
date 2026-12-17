@@ -138,7 +138,7 @@ spec:
             outputs:
               - name: aliases
                 value: (json_parse($stdout))
-        - command: &observe
+        - command:
             entrypoint: e2e-eventually
             args: [./observe.sh]
             env:
@@ -149,7 +149,8 @@ spec:
               - name: EXPECTED
                 value: (to_string({canonical_id:$ids.entity,mount_accessor:$ids.accessor}))
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - &groupPath
@@ -170,14 +171,16 @@ spec:
               metadata: *groupAlias
               spec: {groupID: ($ids.replacement)}
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - *entityPath
               - name: EXPECTED
                 value: (to_string({canonical_id:$ids.alternate,mount_accessor:$ids.accessor}))
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - *groupPath
@@ -209,7 +212,8 @@ spec:
                 groupID: ($ids.group)
                 memberGroupID: ($ids.subgroup)
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - &members
@@ -223,7 +227,8 @@ spec:
               kind: IdentityGroupMembership
               name: field-entity-member
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - *members
@@ -235,7 +240,8 @@ spec:
               kind: IdentityGroupMembership
               name: field-group-member
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - *members
@@ -256,7 +262,8 @@ spec:
                 entities: [{entityID: ($ids.entity)}]
                 groups: [{groupID: ($ids.group)}]
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - &assignment {name: TARGET, value: identity/oidc/assignment/field-assignment}
@@ -271,7 +278,8 @@ spec:
                 entities: []
                 groups: [{groupID: ($ids.subgroup)}]
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - *assignment
@@ -291,7 +299,8 @@ spec:
                 entities: [{entityID: ($ids.entity)}]
                 groups: [{groupID: ($ids.group)}]
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - &enforcement {name: TARGET, value: identity/mfa/login-enforcement/field-enforcement}
@@ -306,7 +315,8 @@ spec:
               metadata: {name: field-enforcement}
               spec: {entities: [], groups: []}
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - *enforcement
@@ -343,7 +353,8 @@ spec:
               metadata: {name: field-grant}
               status: *ready
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *remote
               - name: TARGET
@@ -375,7 +386,8 @@ spec:
                 blockInterval: 2s
                 inheritable: false
         - command:
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - &root {name: REMOTE, value: "-"}
               - &quota {name: TARGET, value: sys/quotas/rate-limit/field-quota}
@@ -388,7 +400,8 @@ spec:
               metadata: {name: field-quota}
               spec: {rate: "13", interval: 12s, blockInterval: null}
         - command: &checkQuota
-            <<: *observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
             env:
               - *root
               - *quota

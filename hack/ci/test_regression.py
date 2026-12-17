@@ -14,6 +14,7 @@ class Regression(unittest.TestCase):
             "gitops/flux/operator/source.yaml": {"lint", "docs-examples", "manifests"},
             "hack/ci/lab-profiles-test.py": {"lint", "actionlint"},
             "hack/lab/test_kubectl.py": {"lint", "actionlint"},
+            "hack/ci/prepare-kind.sh": CHECKS | {"manifests", "e2e"},
             "hack/ci/local-image.sh": CHECKS | {"manifests", "e2e"},
             "docs/guides/argocd.md": {"docs-examples", "actionlint", "lint"},
             "docs/guides/flux.md": {"docs-examples", "actionlint", "lint"},
@@ -46,9 +47,11 @@ class Regression(unittest.TestCase):
             self.assertEqual(select([suite + "/chainsaw-test.yaml"]), {"lint", "docs-examples"})
         self.assertEqual(select(["test/lab/saas/chainsaw-test.yaml"]), {"lint", "saas-browser-harness"})
         self.assertEqual(select(["test/admission-kind/check.sh"]), CHECKS | {"manifests"})
+        for suite in ("test/helm-kind/smoke", "test/admission-kind"):
+            self.assertIn("lint", select([suite + "/chainsaw-test.yaml"]))
         for path in ("hack/e2e/check-kind.sh", "hack/e2e/check-report.py", "test/kind/.chainsaw.yaml"):
             self.assertTrue({"e2e", "manifests"} <= select([path]))
-        self.assertEqual(pin_jobs("+CHAINSAW_VERSION ?= v0.2.15"), CHECKS | {"e2e", "manifests"})
+        self.assertEqual(pin_jobs("+CHAINSAW_VERSION ?= v0.2.15"), CHECKS | {"lint", "e2e", "manifests"})
         self.assertIsNone(pin_jobs(""))
 
     def test_build_tool_pins(self):

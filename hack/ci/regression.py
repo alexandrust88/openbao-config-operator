@@ -22,7 +22,7 @@ def affected(path):
         return CHECKS | {"manifests"}
     if path == "gitops/flux/operator/source.yaml":
         return {"lint", "docs-examples", "manifests"}
-    if path == "hack/ci/local-image.sh":
+    if path in {"hack/ci/local-image.sh", "hack/ci/prepare-kind.sh"}:
         return CHECKS | {"manifests", "e2e"}
     if path == ".github/workflows/e2e.yml":
         return CHECKS | {"e2e"}
@@ -73,7 +73,10 @@ def affected(path):
 def select(paths):
     if not paths:
         return CORE | CHECKS
-    return set().union(*(affected(path) for path in paths))
+    selected = set().union(*(affected(path) for path in paths))
+    if any(path.startswith(("test/helm-kind/", "test/admission-kind/")) and path.endswith(".yaml") for path in paths):
+        selected.add("lint")
+    return selected
 
 
 def pin_jobs(diff):
@@ -82,7 +85,7 @@ def pin_jobs(diff):
     if not edits:
         return None
     for tool, repo, jobs in [
-        ("CHAINSAW", "kyverno/chainsaw", {"e2e", "manifests"}),
+        ("CHAINSAW", "kyverno/chainsaw", {"lint", "e2e", "manifests"}),
         ("SYFT", "anchore/syft", {"syft"}),
         ("OCM", "open-component-model/ocm", {"ocm"}),
         ("HELM", "helm/helm", {"manifests"}),

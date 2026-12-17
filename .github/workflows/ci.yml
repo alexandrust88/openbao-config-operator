@@ -44,6 +44,7 @@ jobs:
         with:
           path: ~/go/pkg/mod/cache/download
           key: lint-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', '.custom-gcl.yml', 'test/livekit/pluginfixture/go.*') }}
+      - run: make chainsaw-lint
       - run: make fmt-check vet mod-check
       - run: go vet -tags conformance,load,docs ./test/...
       - run: make lint-config lint
@@ -58,10 +59,7 @@ jobs:
               if "node_modules" not in path.parts:
                   ast.parse(path.read_text(), filename=str(path))
           PYTHON
-          make yq helm chainsaw
-          for suite in test/lab/*/chainsaw-test.yaml; do
-            bin/chainsaw lint test -f "$suite"
-          done
+          make yq helm
           python3 -m unittest discover -s hack/lab -p 'test_*.py' -v
           python3 -m unittest discover -s hack/lab/saas -p 'test_*.py' -v
           command -v lua >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends lua5.4; }

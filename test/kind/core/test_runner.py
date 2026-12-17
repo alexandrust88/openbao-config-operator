@@ -29,7 +29,14 @@ class Runner(unittest.TestCase):
                 test "$BAO_SKIP_VERIFY" = false
                 case "$1" in
                     write) echo "$BAO_NAMESPACE"; cat ;;
-                    read) echo "$RESPONSE" >&2; exit 2 ;;
+                    read)
+                        if [ -f "${CALLS:-}" ] && grep -Fqx "$BAO_NAMESPACE namespace delete ${2##*/}" "$CALLS"; then
+                            echo "No value found at $2" >&2
+                            exit 2
+                        fi
+                        echo "$RESPONSE" >&2
+                        exit "${READ_EXIT:-2}" ;;
+                    namespace) echo "$BAO_NAMESPACE $*" >>"$CALLS" ;;
                 esac
             """,
         }.items():
@@ -50,3 +57,22 @@ class Runner(unittest.TestCase):
             result = subprocess.run(['e2e-bao-absent', '-', 'demo'], env=self.env | {'RESPONSE': response},
                                     capture_output=True, stdin=subprocess.DEVNULL)
             self.assertEqual(result.returncode == 0, missing, response)
+
+    def test_namespace_cleanup_rejects_failed_reads(self):
+        calls = Path(self.env['E2E_TOKEN_FILE']).parent / 'calls'
+        message = 'No value found at sys/namespaces/e2e-lifecycle-demo'
+        for response, code, expected in [(message, 2, 0), (message, 1, 2), ('permission denied', 2, 2)]:
+            with self.subTest(response=response, code=code):
+                result = subprocess.run(['e2e-bao-delete-namespace', 'e2e-lifecycle-demo', 'child'],
+                                        env=self.env | {'RESPONSE': response, 'READ_EXIT': str(code), 'CALLS': str(calls)},
+                                        capture_output=True, stdin=subprocess.DEVNULL)
+                self.assertEqual(result.returncode, expected)
+                self.assertFalse(calls.exists())
+
+    def test_namespace_cleanup_waits_for_child_before_parent(self):
+        calls = Path(self.env['E2E_TOKEN_FILE']).parent / 'calls'
+        subprocess.run(['e2e-bao-delete-namespace', 'e2e-lifecycle-demo', 'child'],
+                       env=self.env | {'RESPONSE': 'present', 'READ_EXIT': '0', 'CALLS': str(calls)},
+                       capture_output=True, stdin=subprocess.DEVNULL, check=True, timeout=10)
+        self.assertEqual(calls.read_text().splitlines(),
+                         ['e2e-lifecycle-demo namespace delete child', ' namespace delete e2e-lifecycle-demo'])

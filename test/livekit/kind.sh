@@ -75,26 +75,8 @@ overlay_dir() {
   esac
 }
 
-# Waits until every OpenBao pod is ready, exactly one is the raft leader and only that pod carries the openbao-active
-# label of the openbao-active Service, and sets active to that pod.
 wait_openbao() {
-  local deadline=$(($(date +%s) + 300)) i ready labelled
-  while :; do
-    ready=$(kubectl -n openbao get statefulset openbao -o 'jsonpath={.status.readyReplicas}')
-    labelled=$(kubectl -n openbao get pods -l openbao-active=true -o 'jsonpath={.items[*].metadata.name}')
-    active=()
-    for i in 0 1 2; do
-      if [ "$(kubectl -n openbao exec "openbao-$i" -- bao read -field=is_self sys/leader 2>/dev/null)" = true ]; then
-        active+=("openbao-$i")
-      fi
-    done
-    if [ "$ready" = 3 ] && [ "${#active[@]}" -eq 1 ] && [ "$labelled" = "${active[0]}" ]; then return 0; fi
-    if [ "$(date +%s)" -ge "$deadline" ]; then
-      err "OpenBao has ${ready:-0} of 3 pods ready, ${#active[@]} active and '$labelled' labelled active"
-      return 1
-    fi
-    sleep 3
-  done
+  active=$(python3 -B test/kind/core/ha.py topology "$@")
 }
 
 fixture() { kubectl -n openbao get secret openbao-e2e -o "jsonpath={.data.$1}" | base64 -d; }
@@ -144,9 +126,7 @@ not_ready() {
 # Waits until every applied object is Ready, sets failed to those that are not, and prints a table per mode, also to
 # the job summary. LIVEKIT_TIMEOUT is only the upper bound; observe names the mode of the root/full objects.
 settle() {
-  local title=$1 observe=$2 deadline best=-1 stalled=0 pending now ref kind name state label mode applied failed_n skipped_n
-  local report=apply
-  if $observe; then report=failover-observe; fi
+  local title=$1 report=$2 deadline best=-1 stalled=0 pending now ref kind name state label mode applied failed_n skipped_n
   local -a waiting
   case $timeout in *m) deadline=$((${timeout%m} * 60)) ;; *s) deadline=${timeout%s} ;; *) deadline=$timeout ;; esac
   deadline=$(($(date +%s) + deadline))
@@ -197,7 +177,7 @@ settle() {
   printf '\n### live kit on kind: %s\n\n| mode | applied | Ready | failed | not applied |\n|---|---|---|---|---|\n' "$title" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
   for label in "${labels[@]}"; do
     mode=$(overlay_dir "$label")
-    if [ "$label" = root-full ] && $observe; then mode=observe/full; fi
+    if [ "$label" = root-full ] && [ "$report" != apply ]; then mode=observe/full; fi
     applied=$(printf '%s\n' "${names[@]}" | grep -c "/$label-" || true)
     failed_n=$(printf '%s\n' "${failed[@]}" | grep -c "/$label-" || true)
     skipped_n=$(printf '%s\n' "${skipped[@]}" | grep -c "^$label|" || true)
@@ -213,7 +193,7 @@ plugin_health() {
     expected=secret
     case $path in auth/*) expected=auth ;; esac
     # shellcheck disable=SC2016 # the test token is expanded only inside the OpenBao pod
-    actual=$(kubectl -n openbao exec "${active[0]}" -- sh -ec 'BAO_TOKEN=$E2E_TOKEN bao read -field=type "$1/health"' sh "$path")
+    actual=$(kubectl -n openbao exec "$active" -- sh -ec 'BAO_TOKEN=$E2E_TOKEN bao read -field=type "$1/health"' sh "$path")
     [ "$actual" = "$expected" ] || { err "$path plugin health returned $actual, want $expected"; return 1; }
   done
 }
@@ -239,7 +219,7 @@ prepare() {
   helm_pid=$!
 
   wait_openbao
-  echo "OpenBao ready, active node ${active[0]}"
+  echo "OpenBao ready, active node $active"
   kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
   for sa in "$root_sa" "$tenant_sa" "$child_sa"; do
     kubectl -n "$namespace" create serviceaccount "$sa" --dry-run=client -o yaml | kubectl apply -f -
@@ -378,25 +358,28 @@ observe() {
   drop_skipped "$observed"
   "$yq" -i '(select(.spec.connectionRef != null) | .spec.driftInterval) = "31s"' "$observed"
   kubectl apply -f "$observed" >/dev/null
-  settle "after the Observe transition" true
+  settle "after the Observe transition" observe
   [ "${#failed[@]}" -eq 0 ] || exit 1
   operator_writes >"$writes_before"
 }
 
 failover() {
+  local previous_uid
   wait_openbao
-  echo "deleting the active OpenBao node ${active[0]} after root/full entered Observe"
-  kubectl -n openbao delete pod "${active[0]}" --wait=false
+  previous_uid=$(kubectl -n openbao get pod "$active" -o 'jsonpath={.metadata.uid}')
+  [[ -n $previous_uid ]] || exit 1
+  echo "deleting the active OpenBao node $active after root/full entered Observe"
+  kubectl -n openbao delete pod "$active" --wait=false
   # Refresh every generation without briefly reverting the observed objects to Manage.
   "$yq" -i 'select(.metadata.labels["live.obco.dev/overlay"] != "root-full")' "$rendered"
   "$yq" -i '(select(.spec.connectionRef != null) | .spec.driftInterval) = "31s"' "$rendered"
   kubectl apply -f "$rendered" >/dev/null
   "$yq" -i '(select(.spec.connectionRef != null) | .spec.driftInterval) = "32s"' "$observed"
   kubectl apply -f "$observed" >/dev/null
+  wait_openbao "$previous_uid"
+  settle "after the failover and Observe" failover-observe
   wait_openbao
-  settle "after the failover and Observe" true
-  wait_openbao
-  echo "OpenBao ready again, active node ${active[0]}"
+  echo "OpenBao ready again, active node $active"
   plugin_health
 
   operator_writes >"$writes_after"
@@ -414,7 +397,7 @@ case $1 in
   prepare) prepare ;;
   ready)
     inventory
-    settle "after apply" false
+    settle "after apply" apply
     [ "${#failed[@]}" -eq 0 ] || exit 1
     wait_openbao
     plugin_health ;;
