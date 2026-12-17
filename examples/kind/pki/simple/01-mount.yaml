@@ -1,0 +1,12 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: demo-pki
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  path: demo-pki
+  type: pki
+  maxLeaseTTL: 720h

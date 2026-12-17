@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	baoapi "github.com/openbao/openbao/api/v2"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -37,7 +39,7 @@ import (
 func TestAccess(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	e := setupAccess(ctx, t)
+	e, addr := setupAccess(ctx, t)
 
 	mustWrite(ctx, t, e.bao, "sys/auth/kubernetes", map[string]any{"type": "kubernetes"})
 	mustWrite(ctx, t, e.bao, "sys/auth/oidc", map[string]any{"type": "jwt"})
@@ -70,7 +72,7 @@ func TestAccess(t *testing.T) {
 	})
 
 	t.Run("accessgrant", func(t *testing.T) { testAccessGrant(ctx, t, e, read) })
-	t.Run("accesslayout", func(t *testing.T) { testAccessLayout(ctx, t, e) })
+	t.Run("accesslayout", func(t *testing.T) { testAccessLayout(ctx, t, e, addr) })
 	t.Run("child ownership", func(t *testing.T) { testChildOwnership(ctx, t, e) })
 }
 
@@ -176,7 +178,11 @@ func testAccessGrant(ctx context.Context, t *testing.T, e env, read *accessv1alp
 		if err := expectRolePolicy(ctx, e.bao, role0, "grant_default_itest-grant"); err != nil {
 			return err
 		}
-		return expectRolePolicy(ctx, e.bao, role1, "grant_default_itest-grant")
+		return builtinAuthExpect(ctx, e.bao, role1, map[string]any{
+			"token_policies":                           []any{"grant_default_itest-grant"},
+			"bound_service_account_names":              []any{"*"},
+			"bound_service_account_namespace_selector": `{"matchLabels":{"tier":"apps"}}`,
+		})
 	})
 	waitFor(t, "grant ready", func() error { return expectReady(ctx, e.k8s, grant) })
 	if want := []string{"grant_default_itest-grant_0", "grant_default_itest-grant_1"}; !slices.Equal(grant.Status.Roles, want) {
@@ -204,6 +210,22 @@ func testAccessGrant(ctx context.Context, t *testing.T, e env, read *accessv1alp
 			return fmt.Errorf("writes rose from %v to %v at rest", before, got)
 		}
 		return nil
+	})
+
+	if err := e.k8s.Get(ctx, client.ObjectKeyFromObject(grant), grant); err != nil {
+		t.Fatal(err)
+	}
+	grant.Spec.Subjects[1] = accessv1alpha1.AccessSubject{Name: "falcon", Namespace: "apps-gamma"}
+	if err := e.k8s.Update(ctx, grant); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "narrowing a subject clears its old namespace selector and wildcard", func() error {
+		return builtinAuthExpect(ctx, e.bao, role1, map[string]any{
+			"token_policies":                           []any{"grant_default_itest-grant"},
+			"bound_service_account_names":              []any{"falcon"},
+			"bound_service_account_namespaces":         []any{"apps-gamma"},
+			"bound_service_account_namespace_selector": "",
+		})
 	})
 
 	patchLevel(ctx, t, e.k8s, read, func(s *accessv1alpha1.AccessLevelSpec) {
@@ -269,14 +291,75 @@ func testAccessGrant(ctx context.Context, t *testing.T, e env, read *accessv1alp
 	waitFor(t, "released level gone", func() error { return expectGone(ctx, e.k8s, read) })
 }
 
-func testAccessLayout(ctx context.Context, t *testing.T, e env) {
-	const (
-		policyPath = "sys/policies/acl/layout_default_itest-layout_dev"
-		groupPath  = "identity/group/name/layout_default_itest-layout_dev_oidc"
-	)
+// Use the same short-lived token before and after each policy edit so a fresh login cannot hide stale access.
+func layoutClient(ctx context.Context, t *testing.T, addr, ns string) *baoapi.Client {
+	t.Helper()
+	c, err := baoapi.NewClient(&baoapi.Config{Address: addr, HttpClient: &http.Client{Timeout: 10 * time.Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ClearNamespace()
+	if ns != "" {
+		c.SetNamespace(ns)
+	}
+	c.SetToken(rootToken)
+	token, err := c.Auth().Token().CreateWithContext(ctx, &baoapi.TokenCreateRequest{
+		Policies: []string{"layout_default_itest-layout_dev"}, TTL: "5m",
+	})
+	if err != nil || token == nil || token.Auth == nil || token.Auth.ClientToken == "" {
+		t.Fatalf("issue layout policy token for %q: %v", ns, err)
+	}
+	c.SetToken(token.Auth.ClientToken)
+	t.Cleanup(func() {
+		if err := c.Auth().Token().RevokeSelfWithContext(ctx, c.Token()); err != nil {
+			t.Errorf("revoke layout policy token for %q: %v", ns, err)
+		}
+	})
+	return c
+}
+
+func layoutAccess(ctx context.Context, c *baoapi.Client, level string) error {
+	const data = "secret/data/teams/falcon/item"
+	const metadata = "secret/metadata/teams/falcon/item"
+	expected := map[string][]string{
+		data:                            {"deny"},
+		metadata:                        {"deny"},
+		"secret/data/other/falcon/item": {"deny"},
+	}
+	if level != "" {
+		expected[data], expected[metadata] = []string{"read"}, []string{"list"}
+	}
+	if level == "write" {
+		expected[data], expected[metadata] = []string{"create", "read", "update"}, []string{"list", "read"}
+	}
+	for _, op := range []string{"delete", "undelete", "destroy"} {
+		path := "secret/" + op + "/teams/falcon/item"
+		expected[path] = []string{"deny"}
+		if level == "write" {
+			expected[path] = []string{"update"}
+		}
+	}
+	for path, want := range expected {
+		got, err := c.Sys().CapabilitiesSelfWithContext(ctx, path)
+		if err != nil {
+			return err
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			return fmt.Errorf("namespace %q path %s capabilities %v, want %v", c.Namespace(), path, got, want)
+		}
+	}
+	return nil
+}
+
+const layoutGroupPath = "identity/group/name/layout_default_itest-layout_dev_oidc"
+
+func testAccessLayout(ctx context.Context, t *testing.T, e env, addr string) {
+	const policyPath = "sys/policies/acl/layout_default_itest-layout_dev"
 	teamA := e.bao.WithNamespace("team-a")
 	layout := &accessv1alpha1.AccessLayout{
-		ObjectMeta: metav1.ObjectMeta{Name: "itest-layout", Namespace: namespace},
+		ObjectMeta: metav1.ObjectMeta{Name: "itest-layout", Namespace: namespace,
+			Annotations: map[string]string{accessv1alpha1.AllowDisruptiveUpdateAnnotation: "true"}},
 		Spec: accessv1alpha1.AccessLayoutSpec{
 			ResourceSpec: commonv1alpha1.ResourceSpec{ConnectionRef: commonv1alpha1.ConnectionReference{Name: "dev"},
 				DeletionPolicy: commonv1alpha1.DeletionPolicyDelete},
@@ -301,7 +384,7 @@ func testAccessLayout(ctx context.Context, t *testing.T, e env) {
 			if err := expectPolicyContains(ctx, c.bao, policyPath, `path "secret/destroy/teams/+/*"`); err != nil {
 				return err
 			}
-			if err := expectGroupAlias(ctx, c.bao, groupPath, "team-dev", c.accessor); err != nil {
+			if err := expectGroupAlias(ctx, c.bao, c.accessor); err != nil {
 				return err
 			}
 		}
@@ -309,14 +392,14 @@ func testAccessLayout(ctx context.Context, t *testing.T, e env) {
 	})
 	waitFor(t, "layout ready", func() error { return expectReady(ctx, e.k8s, layout) })
 
-	group, err := teamA.Read(ctx, groupPath)
+	group, err := teamA.Read(ctx, layoutGroupPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	alias := group["alias"].(map[string]any)
 	mustWrite(ctx, t, teamA, "identity/group-alias/id/"+alias["id"].(string),
 		map[string]any{"name": "intruder", "mount_accessor": teamAccessor, "canonical_id": group["id"]})
-	waitFor(t, "alias drift repaired", func() error { return expectGroupAlias(ctx, teamA, groupPath, "team-dev", teamAccessor) })
+	waitFor(t, "alias drift repaired", func() error { return expectGroupAlias(ctx, teamA, teamAccessor) })
 
 	before := writesFor(t, "AccessLayout")
 	stayFor(t, "layout steady", 3*driftInterval, func() error {
@@ -329,6 +412,39 @@ func testAccessLayout(ctx context.Context, t *testing.T, e env) {
 	if err := e.k8s.Get(ctx, client.ObjectKeyFromObject(layout), layout); err != nil {
 		t.Fatal(err)
 	}
+	rootClient := layoutClient(ctx, t, addr, "")
+	childClient := layoutClient(ctx, t, addr, "team-a")
+	checkIsolation := func(childLevel string) error {
+		if err := layoutAccess(ctx, rootClient, "write"); err != nil {
+			return err
+		}
+		return layoutAccess(ctx, childClient, childLevel)
+	}
+	waitFor(t, "layout grants writes in both namespaces", func() error { return checkIsolation("write") })
+	narrow := &accessv1alpha1.AccessLevel{
+		ObjectMeta: metav1.ObjectMeta{Name: "falcon-reader", Namespace: namespace},
+		Spec: accessv1alpha1.AccessLevelSpec{
+			Data: []accessv1alpha1.AccessCapability{"read"}, Metadata: []accessv1alpha1.AccessCapability{"list"},
+		},
+	}
+	mustCreate(ctx, t, e.k8s, narrow)
+	delete(layout.Annotations, accessv1alpha1.AllowDisruptiveUpdateAnnotation)
+	layout.Spec.Roles[0].Levels[1].Level = narrow.Name
+	if err := e.k8s.Update(ctx, layout); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "child loses writes and version operations while root keeps them", func() error {
+		if err := checkIsolation("read"); err != nil {
+			return err
+		}
+		if err := expectReady(ctx, e.k8s, layout); err != nil {
+			return err
+		}
+		if layout.Status.ObservedGeneration != layout.Generation {
+			return fmt.Errorf("layout has not reconciled generation %d", layout.Generation)
+		}
+		return expectGroupAlias(ctx, teamA, teamAccessor)
+	})
 	layout.Spec.Roles[0].Levels = layout.Spec.Roles[0].Levels[:1]
 	if err := e.k8s.Update(ctx, layout); err != nil {
 		t.Fatal(err)
@@ -338,41 +454,54 @@ func testAccessLayout(ctx context.Context, t *testing.T, e env) {
 			return err
 		}
 		synced := meta.FindStatusCondition(layout.Status.Conditions, commonv1alpha1.ConditionSynced)
-		if synced == nil || synced.Status != metav1.ConditionFalse ||
+		if synced == nil || synced.ObservedGeneration != layout.Generation || synced.Status != metav1.ConditionFalse ||
 			!strings.Contains(synced.Message, accessv1alpha1.AllowDisruptiveUpdateAnnotation) {
 			return fmt.Errorf("synced = %+v, want the disruptive update refusal", synced)
 		}
 		return nil
 	})
 	stayFor(t, "blocked removal deletes nothing", 2*driftInterval, func() error {
-		_, err := teamA.Read(ctx, groupPath)
+		_, err := teamA.Read(ctx, layoutGroupPath)
 		return err
 	})
 
+	if err := checkIsolation("read"); err != nil {
+		t.Fatal(err)
+	}
 	layout.Annotations = map[string]string{accessv1alpha1.AllowDisruptiveUpdateAnnotation: "true"}
 	if err := e.k8s.Update(ctx, layout); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "allowed removal applied", func() error {
-		if err := expectAbsent(ctx, teamA, groupPath); err != nil {
+		if err := expectAbsent(ctx, teamA, layoutGroupPath); err != nil {
 			return err
 		}
-		return expectAbsent(ctx, teamA, policyPath)
+		if err := expectAbsent(ctx, teamA, policyPath); err != nil {
+			return err
+		}
+		if err := expectAbsent(ctx, teamA, "identity/group-alias/id/"+alias["id"].(string)); err != nil {
+			return err
+		}
+		if err := expectGroupAlias(ctx, e.bao, rootAccessor); err != nil {
+			return err
+		}
+		return checkIsolation("")
 	})
 
 	if err := e.k8s.Delete(ctx, layout); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "layout children deleted", func() error {
-		if err := expectAbsent(ctx, e.bao, groupPath); err != nil {
+		if err := expectAbsent(ctx, e.bao, layoutGroupPath); err != nil {
 			return err
 		}
 		return expectAbsent(ctx, e.bao, policyPath)
 	})
+	waitFor(t, "root policy no longer grants access", func() error { return layoutAccess(ctx, rootClient, "") })
 	waitFor(t, "layout resource gone", func() error { return expectGone(ctx, e.k8s, layout) })
 }
 
-func setupAccess(ctx context.Context, t *testing.T) env {
+func setupAccess(ctx context.Context, t *testing.T) (env, string) {
 	t.Helper()
 	ctrl.SetLogger(zap.New(zap.WriteTo(os.Stderr), zap.UseDevMode(true)))
 	root := repoRoot(t)
@@ -448,7 +577,7 @@ func setupAccess(ctx context.Context, t *testing.T) env {
 			t.Logf("manager: %v", err)
 		}
 	})
-	return env{k8s: mgr.GetClient(), bao: bao}
+	return env{k8s: mgr.GetClient(), bao: bao}, addr
 }
 
 func authAccessor(ctx context.Context, t *testing.T, bao openbao.Client, mount string) string {
@@ -521,14 +650,18 @@ func expectRolePolicy(ctx context.Context, bao openbao.Client, path, policy stri
 	return nil
 }
 
-func expectGroupAlias(ctx context.Context, bao openbao.Client, path, aliasName, accessor string) error {
-	data, err := bao.Read(ctx, path)
+func expectGroupAlias(ctx context.Context, bao openbao.Client, accessor string) error {
+	const aliasName = "team-dev"
+	data, err := bao.Read(ctx, layoutGroupPath)
 	if err != nil {
 		return err
 	}
 	alias, _ := data["alias"].(map[string]any)
+	if fmt.Sprint(data["policies"]) != "[layout_default_itest-layout_dev]" {
+		return fmt.Errorf("group %s has unexpected policies: %v", layoutGroupPath, data["policies"])
+	}
 	if alias["name"] != aliasName || alias["mount_accessor"] != accessor || data["type"] != "external" {
-		return fmt.Errorf("group %s: type %v alias %v, want alias %s on %s", path, data["type"], alias, aliasName, accessor)
+		return fmt.Errorf("group %s: type %v alias %v, want alias %s on %s", layoutGroupPath, data["type"], alias, aliasName, accessor)
 	}
 	return nil
 }

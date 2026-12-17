@@ -1,0 +1,8 @@
+image:
+  pullPolicy: Never
+  digest: ""
+crds:
+  keep: false
+extraArgs:
+  - --drift-interval-critical=10s
+  - --drift-interval-standard=10s

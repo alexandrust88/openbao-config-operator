@@ -6,13 +6,22 @@ from regression import CHECKS, CORE, RELEASE, plan, select, pin_jobs
 class Regression(unittest.TestCase):
     def test_isolated_changes(self):
         for path, expected in {
+            "hack/lab/plugins/chart/values.yaml": {"lint", "docs-examples", "manifests"},
+            "examples/kind/ldap/simple/config.yaml": {"lint", "docs-examples"},
             "hack/lab/databases/mariadb.yaml": {"lint", "docs-examples"},
             "hack/lab/authentik/values.yaml": {"lint", "docs-examples"},
             ".github/workflows/helm.yml": CHECKS | {"manifests"},
             "gitops/flux/operator/source.yaml": {"lint", "docs-examples", "manifests"},
+            "hack/ci/lab-profiles-test.py": {"lint", "actionlint"},
+            "hack/lab/test_kubectl.py": {"lint", "actionlint"},
+            "hack/ci/prepare-kind.sh": CHECKS | {"manifests", "e2e"},
             "hack/ci/local-image.sh": CHECKS | {"manifests", "e2e"},
+            "docs/guides/argocd.md": {"docs-examples", "actionlint", "lint"},
+            "docs/guides/flux.md": {"docs-examples", "actionlint", "lint"},
             "docs/guide.md": {"docs-examples", "actionlint"},
             "renovate.json": CHECKS,
+            "inventory/quality.pins": CHECKS | {"manifests"},
+            "inventory/releases.json": CHECKS,
             ".github/actions/setup-go/action.yml": CHECKS | {"test", "lint"},
             "test/integration/example.go": {"lint", "integration-shard"},
         }.items():
@@ -31,12 +40,19 @@ class Regression(unittest.TestCase):
                      ".github/workflows/ci.yml", "hack/ci/regression.py", "x\ndocs/example.md"]:
             self.assertTrue(CORE <= select(["renovate.json", path]))
 
-    def test_framework_only(self):
-        diff = "-\tgithub.com/onsi/gomega v1.38.1\n+\tgithub.com/onsi/gomega v1.38.2"
-        self.assertTrue(pin_jobs(diff))
-        for extra in ("+go 1.27", "+golang.org/x/net v0.64.0", "+replace bad", "-toolchain go1.26.12"):
-            self.assertFalse(pin_jobs(diff + "\n" + extra))
-        self.assertFalse(pin_jobs(""))
+    def test_chainsaw(self):
+        for path in ('test/kind/core/chainsaw-test.yaml', 'test/docs-kind/run.sh', 'hack/e2e/run.sh'):
+            self.assertIn('e2e', select([path]))
+        for suite in ("test/lab/pki", "test/chainsaw/approle", "test/gitops-kind/flux"):
+            self.assertEqual(select([suite + "/chainsaw-test.yaml"]), {"lint", "docs-examples"})
+        self.assertEqual(select(["test/lab/saas/chainsaw-test.yaml"]), {"lint", "saas-browser-harness"})
+        self.assertEqual(select(["test/admission-kind/check.sh"]), CHECKS | {"manifests"})
+        for suite in ("test/helm-kind/smoke", "test/admission-kind"):
+            self.assertIn("lint", select([suite + "/chainsaw-test.yaml"]))
+        for path in ("hack/e2e/check-kind.sh", "hack/e2e/check-report.py", "test/kind/.chainsaw.yaml"):
+            self.assertTrue({"e2e", "manifests"} <= select([path]))
+        self.assertEqual(pin_jobs("+CHAINSAW_VERSION ?= v0.2.15"), CHECKS | {"lint", "e2e", "manifests"})
+        self.assertIsNone(pin_jobs(""))
 
     def test_build_tool_pins(self):
         diff = "-SYFT_VERSION ?= v1.57.1\n+SYFT_VERSION ?= v1.57.2"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 profile=${1:-}
 case "$profile" in argocd|flux) ;; *) echo 'Usage: hack/lab/gitops/run.sh argocd|flux' >&2; exit 2 ;; esac
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
@@ -22,16 +23,17 @@ kind=${KIND:-$repo_root/bin/kind}
 [[ -x $kind ]] || make kind
 [[ -x "$repo_root/bin/helm" ]] || make helm
 [[ -x "$repo_root/bin/yq" ]] || make yq
+[[ -x "$repo_root/bin/chainsaw" ]] || make chainsaw
 clusters=$("$kind" get clusters)
 if grep -Fxq "$cluster" <<<"$clusters"; then
  echo 'GitOps regression requires a fresh cluster name; refusing to reuse an existing cluster' >&2; exit 1
 fi
-node_image=$(awk '$1=="KIND_NODE_IMAGE" && $2=="?=" {print $3}' Makefile)
+node_image=$(awk '$1=="KIND_NODE_IMAGE" && $2=="?=" {print $3}' inventory/tools.mk)
 cluster_created=0
 cleanup() {
   result=$?
   trap - EXIT
-  if ((result != 0)); then
+  if ((result != 0 && cluster_created == 1)); then
     python3 hack/lab/gitops/diagnostics.py || true
   fi
   if [[ $cluster_created == 1 && ${KEEP_GITOPS_LAB:-0} != 1 ]]; then
@@ -47,6 +49,7 @@ cleanup() {
 trap cleanup EXIT
 "$kind" create cluster --name "$cluster" --image "$node_image" --kubeconfig "$KUBECONFIG" --wait 180s
 cluster_created=1
+hack/ci/kind-mirror.sh "$cluster"
 chmod 600 "$KUBECONFIG"
 hack/e2e/tls.sh
 python3 hack/lab/gitops/common.py "$profile"

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,7 +116,7 @@ func readLedger(path string) ([]evidence, error) {
 	return rows, nil
 }
 
-// referenceExists checks the reference; a non-empty leaf requires a Go test file that names the field.
+// referenceExists checks the reference; a non-empty leaf requires a test that names the field.
 func referenceExists(root, reference, leaf string) error {
 	path, symbol, _ := strings.Cut(reference, "#")
 	if !filepath.IsLocal(path) || filepath.ToSlash(filepath.Clean(path)) != path || strings.HasPrefix(path, ".tmp/") {
@@ -131,9 +132,11 @@ func referenceExists(root, reference, leaf string) error {
 	if leaf == "" && symbol == "" {
 		return nil
 	}
-	title, ginkgo := strings.CutPrefix(symbol, "It:")
-	if !strings.HasSuffix(path, "_test.go") || (!strings.HasPrefix(symbol, "Test") && (!ginkgo || title == "")) {
-		return fmt.Errorf("test evidence requires a Go _test.go#TestFunction or _test.go#It:literal title reference: %q", reference)
+	if step, ok := strings.CutPrefix(symbol, "step:"); ok && step != "" && filepath.Base(path) == "chainsaw-test.yaml" {
+		return chainsawEvidence(filepath.Join(root, path), step, leaf)
+	}
+	if !strings.HasSuffix(path, "_test.go") || !strings.HasPrefix(symbol, "Test") {
+		return fmt.Errorf("test evidence requires _test.go#TestFunction or chainsaw-test.yaml#step:name: %q", reference)
 	}
 	source, err := parser.ParseFile(token.NewFileSet(), filepath.Join(root, path), nil, 0)
 	if err != nil {
@@ -142,35 +145,6 @@ func referenceExists(root, reference, leaf string) error {
 	if leaf != "" && !namesLeaf(source, leaf) {
 		return fmt.Errorf("%s does not name field %q in an identifier or string literal", path, leaf)
 	}
-	if ginkgo {
-		found := false
-		ast.Inspect(source, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok || len(call.Args) == 0 {
-				return true
-			}
-			name := ""
-			switch fn := call.Fun.(type) {
-			case *ast.Ident:
-				name = fn.Name
-			case *ast.SelectorExpr:
-				name = fn.Sel.Name
-			}
-			literal, ok := call.Args[0].(*ast.BasicLit)
-			if name != "It" || !ok || literal.Kind != token.STRING {
-				return true
-			}
-			value, err := strconv.Unquote(literal.Value)
-			if err == nil && value == title {
-				found = true
-			}
-			return true
-		})
-		if found {
-			return nil
-		}
-		return fmt.Errorf("Ginkgo It title %q not found in %s", title, path)
-	}
 	for _, decl := range source.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if ok && fn.Recv == nil && fn.Name.Name == symbol {
@@ -178,6 +152,64 @@ func referenceExists(root, reference, leaf string) error {
 		}
 	}
 	return fmt.Errorf("test symbol %q not found in %s", symbol, path)
+}
+
+func chainsawEvidence(path, name, leaf string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var test struct {
+		Kind string
+		Spec struct {
+			Steps []struct {
+				Name string
+				Try  []map[string]struct {
+					File     string
+					Content  string
+					Resource json.RawMessage
+				}
+			}
+		}
+	}
+	if err := yaml.Unmarshal(data, &test); err != nil {
+		return err
+	}
+	if test.Kind != "Test" {
+		return fmt.Errorf("expected Chainsaw Test in %s", path)
+	}
+	field := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(leaf) + `\b`)
+	for _, step := range test.Spec.Steps {
+		if step.Name != name {
+			continue
+		}
+		for _, action := range step.Try {
+			for _, op := range action {
+				if field.MatchString(op.Content) || field.Match(op.Resource) {
+					return nil
+				}
+				if op.File == "" {
+					continue
+				}
+				if !filepath.IsLocal(op.File) {
+					return fmt.Errorf("nonlocal fixture %q", op.File)
+				}
+				parsed, err := fixtureDocuments(filepath.Dir(path), op.File)
+				if err != nil {
+					return err
+				}
+				fixture, err := json.Marshal(parsed)
+				if err != nil {
+					return err
+				}
+				if field.Match(fixture) {
+					return nil
+				}
+			}
+		}
+		return fmt.Errorf("step %q does not name field %q", name, leaf)
+	}
+	return fmt.Errorf("step %q not found in %s", name, path)
 }
 
 func namesLeaf(source *ast.File, leaf string) bool {

@@ -217,7 +217,10 @@ nav:
       - Tech debt: project/tech-debt.md
       - Verification guide: project/verification.md
       - Labs:
+          - Choose an integration lab: tutorials/local-lab.md
           - Application labs: project/labs/application-labs.md
+          - Identity, PKI, audit and ownership: project/labs/ldap-pki.md
+          - Coverage gaps: project/labs/coverage-gaps.md
           - Database lab: project/labs/database-lab.md
           - External keys and PKI in CI: project/labs/crypto-lab.md
           - Live kit: operate/live-testing.md
@@ -226,7 +229,6 @@ nav:
               - Argo CD app-of-apps: how-to/argocd-lab.md
               - Flux delivery: how-to/flux-lab.md
           - Identity:
-              - Local lab: tutorials/local-lab.md
               - Permissions showcase: tutorials/oidc-showcase.md
               - SaaS identity lab: guides/saas-identity-lab.md
               - Auth0 provisioning: how-to/auth0-lab.md

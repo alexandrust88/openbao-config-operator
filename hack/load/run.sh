@@ -67,7 +67,7 @@ if [[ -z "${manager_bin}" || -z "${crd_dir}" ]]; then
   build_dir=$(mktemp -d)
   trap 'rm -rf "${build_dir}"' EXIT
   cp -R "${repo_root}/config/crd/bases" "${build_dir}/crds"
-  (cd "${repo_root}" && "${go_bin}" build -o "${build_dir}/manager" ./cmd/)
+  make -C "${repo_root}" build-manager MANAGER_OUTPUT="${build_dir}/manager"
   manager_bin="${build_dir}/manager"
   crd_dir="${build_dir}/crds"
 fi
@@ -81,9 +81,9 @@ for kinds in ${kind_sets}; do
     sizes=${tree_shapes}
   fi
   for size in ${sizes}; do
-    n=${size} shape= label=n${size}
+    n=${size} shape='' label=n${size}
     if [[ "${kinds}" == tree ]]; then
-      n= shape=${size} label=${size}
+      n='' shape=${size} label=${size}
     fi
     run_out="${out_dir}/${kinds}-${label}-mcr${max_concurrent}${write_budget:+-wb${write_budget}}"
     mkdir -p "${run_out}"

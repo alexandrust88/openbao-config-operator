@@ -67,6 +67,30 @@ class HSMConfigTests(unittest.TestCase):
             self.assertNotIn('--label', script)
         self.assertTrue(scripts[-1].startswith('cmp -s /tmp/hsm-plain /tmp/hsm-decrypted'))
 
+    def test_diagnostics_only_report_known_provider_reasons(self):
+        untrusted = 'CKR_PRIVATE_FIXTURE sensitive key material not found'
+        error = provider.lab.KubectlError(('exec',), untrusted)
+        self.assertEqual(provider.pkcs11_reason(error), 'no PKCS#11 reason reported')
+        for detail, suffix in [(untrusted, ''), ('CKR_USER_NOT_LOGGED_IN', ' (CKR_USER_NOT_LOGGED_IN)'),
+                               ('no objects found', ' (no objects found)')]:
+            with self.assertRaises(exercise.HarnessError) as raised:
+                exercise.check_response(400, {'errors': ['private payload ' + detail]}, 'POST', 'keys/aes', (200,))
+            self.assertEqual(str(raised.exception), 'POST keys/aes: unexpected HTTP 400' + suffix)
+
+    def test_http_success_cannot_mask_provider_errors(self):
+        for result in (None, [], {'errors': ['plugin failure']}, {'data': 'invalid'}):
+            with self.subTest(result=result), self.assertRaises(exercise.HarnessError):
+                exercise.check_response(200, result, 'POST', 'keys/aes', (200, 204))
+        self.assertEqual(exercise.check_response(204, {}, 'POST', 'keys/aes', (200, 204)), {})
+
+    def test_negative_checks_reject_mixed_results(self):
+        for result in ({'errors': ['missing grant', 'other']}, {'errors': ['missing grant'], 'data': {'id': 1}},
+                       {'errors': 'missing grant'}, {'errors': [None]}):
+            with self.assertRaises(exercise.HarnessError):
+                exercise.check_response(403, result, 'POST', 'keys/denied', (400, 403), 'missing grant')
+        with self.assertRaises(exercise.HarnessError):
+            exercise.check_response(404, {'data': {'key_id': 'still-present'}}, 'GET', 'keys/aes', (404,))
+
     def test_provider_failure_reports_step_and_pkcs11_code_only(self):
         stderr = ('Using decrypt algorithm AES-ECB\nerror: PKCS11 function C_DecryptInit failed: '
                   'rv = CKR_KEY_FUNCTION_NOT_PERMITTED (0x68)\nAborting.\npin=sensitive-value\n')
@@ -159,11 +183,14 @@ class HSMConfigTests(unittest.TestCase):
             bao = MagicMock()
             bao.request.side_effect = request
             with patch.object(exercise.lab, 'read_secret', return_value={'token': 'fixture'}), \
-                 patch.object(exercise.lab, 'apply', side_effect=capture), patch.object(exercise.lab, 'wait_ready'), \
+                 patch.object(exercise.lab, 'apply', side_effect=capture), patch.object(exercise.lab, 'wait_ready') as wait_ready, \
                  patch.object(exercise.lab, 'forward'), patch.object(exercise.lab, 'Bao', return_value=bao), \
                  patch.object(exercise, 'subject_key_id', return_value='fixture'), patch.object(exercise.subprocess, 'run'):
                 with self.assertRaises(CapturedRole):
                     exercise.run('test', {}, b'public', lambda: None, lambda: None, signing_options=options)
+            batches = [[obj['kind'] for obj in call.args[0]] for call in wait_ready.call_args_list]
+            self.assertLess(next(i for i, batch in enumerate(batches) if 'PKIKey' in batch),
+                            next(i for i, batch in enumerate(batches) if 'PKIIssuer' in batch))
             issuer = next(obj for obj in captured if obj['kind'] == 'PKIIssuer')['spec']['certificate']
             role = next(obj for obj in captured if obj['kind'] == 'PKIRole')['spec']
             for spec in (issuer, role):

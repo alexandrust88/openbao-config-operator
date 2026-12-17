@@ -1,0 +1,119 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: kubernetes-namespace-deletion
+spec:
+  try:
+    - create:
+        resource:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: &ns e2e-lifecycle-disposable
+            labels:
+              e2e.obco.dev/suite: e2e-lifecycle
+              e2e.obco.dev/run: (env('E2E_RUN_ID'))
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: BaoNamespace
+          metadata: {name: *ns, namespace: *ns}
+          spec:
+            connectionRef: ($connection)
+            deletionPolicy: Orphan
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: BaoNamespace
+          metadata: {name: *ns, namespace: *ns}
+          status: &ready
+            (conditions[?type == 'Ready'].status | [0]): "True"
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: SecretsMount
+          metadata: {name: transit, namespace: *ns}
+          spec:
+            connectionRef: ($connection)
+            openbaoNamespace: *ns
+            deletionPolicy: Orphan
+            path: transit
+            type: transit
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: SecretsMount
+          metadata: {name: transit, namespace: *ns}
+          status: *ready
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: orphaned, namespace: *ns}
+          spec:
+            connectionRef: ($connection)
+            openbaoNamespace: *ns
+            deletionPolicy: Orphan
+            policy: &readOnly 'path "secret/data/lifecycle" { capabilities = ["read"] }'
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: deleted, namespace: *ns}
+          spec:
+            connectionRef: ($connection)
+            openbaoNamespace: *ns
+            deletionPolicy: Delete
+            policy: *readOnly
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: orphaned, namespace: *ns}
+          status: *ready
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: deleted, namespace: *ns}
+          status: *ready
+    - create:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata: {name: guarded, namespace: *ns}
+          spec:
+            connectionRef: ($connection)
+            openbaoNamespace: *ns
+            deletionPolicy: Delete
+            mountPath: transit
+            deletionAllowed: true
+    - assert:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata: {name: guarded, namespace: *ns}
+          status: *ready
+    - delete:
+        timeout: 180s
+        ref: {apiVersion: v1, kind: Namespace, name: *ns}
+    - script:
+        content: |
+          set -eu
+          ns=e2e-lifecycle-disposable
+          test "$(e2e-bao - read -field=path "sys/namespaces/$ns")" = "$ns/"
+          test "$(e2e-bao "$ns" read -field=type transit/keys/guarded)" = aes256-gcm96
+          e2e-bao-absent "$ns" sys/policies/acl/deleted
+          e2e-bao "$ns" read -field=policy sys/policies/acl/orphaned
+        check:
+          ($error == null && contains($stdout, 'capabilities')): true
+  catch:
+    - script:
+        timeout: 180s
+        content: |
+          kubectl delete namespace --field-selector=metadata.name=e2e-lifecycle-disposable \
+            -l "e2e.obco.dev/run=${E2E_RUN_ID:?}" --ignore-not-found --timeout=150s
+  cleanup:
+    - script:
+        timeout: 180s
+        content: e2e-bao-delete-namespace e2e-lifecycle-disposable

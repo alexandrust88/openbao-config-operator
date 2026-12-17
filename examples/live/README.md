@@ -67,15 +67,17 @@ configMapGenerator:
 
 ## Input Secrets
 
-The components read passwords, keys and tokens from Secrets that the kit never contains. Each component lists
-them in `input-secrets.txt` as `<secret> <key> <generator>`. Create them all in one go:
+Each component declares its inputs in `input-secrets.txt` as `<secret> <key> <generator>`.
+The overlays contain references only. Run `examples/live/create-secrets.sh --list` to review
+the inputs before creating them. The script generates credentials, including a fresh TOTP seed,
+without printing them. It reuses existing Secrets. The full kit needs `kubectl`, `openssl`,
+`python3`, `ssh-keygen` and `htpasswd`.
 
-```bash
-examples/live/create-secrets.sh --namespace openbao-live
-```
-
-It skips Secrets that already exist, never prints a value, and needs `kubectl` and `openssl` (`ssh-keygen` and
-`htpasswd` for two of the generators). `--list` shows what it would create.
+The full [Kubernetes auth](components/auth-kubernetes/full/ca-sources.yaml) and
+[Kubernetes secrets](components/kubernetes-secrets/full/ca-sources.yaml) examples use separate
+mounts for inline CA certificates, the namespace's `kube-root-ca.crt` ConfigMap and a generated
+CA certificate in a Secret. The generated CA tests configuration only. For a real connection,
+use the CA that signed the target Kubernetes API server certificate.
 
 ## Apply, check, clean up
 

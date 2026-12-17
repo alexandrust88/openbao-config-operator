@@ -1,0 +1,30 @@
+apiVersion: auth.obco.dev/v1alpha1
+kind: RADIUSAuthConfig
+metadata:
+  name: radar-root
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: radar
+  host: radar.obco-lab-radius.svc
+  port: 1812
+  secretSecretRef: {name: radar-key, key: shared}
+  unregisteredUserPolicies: [radar-guest]
+  dialTimeout: 3s
+  readTimeout: 5s
+  nasPort: 10
+  nasIdentifier: radar-root
+  tokenTTL: 5m
+  tokenMaxTTL: 10m
+  tokenNoDefaultPolicy: true
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: RADIUSAuthUser
+metadata:
+  name: radar-root
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: radar
+  name: pilot-root
+  policies: [radar-captain]

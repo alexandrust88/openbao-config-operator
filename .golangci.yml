@@ -4,7 +4,6 @@ run:
   build-tags:
     - conformance
     - docs
-    - e2e
     - integration
     - load
 linters:
@@ -13,7 +12,6 @@ linters:
     - copyloopvar
     - dupl
     - errcheck
-    - ginkgolinter
     - goconst
     - gocyclo
     - govet

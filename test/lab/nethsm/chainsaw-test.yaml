@@ -1,0 +1,32 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: nethsm-provider
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: exercise-nethsm-and-provider-survival
+      try:
+        - command:
+            timeout: 45m
+            entrypoint: lab-exec
+            args: [hack/lab/nethsm/run.sh]
+    - name: verify-simulator-availability
+      try:
+        - assert:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata: {namespace: obco-lab-nethsm, name: nethsm}
+              (status.observedGeneration == metadata.generation): true
+              status:
+                availableReplicas: 1
+    - name: verify-topology-and-recreated-consumers
+      use:
+        template: ../hsm/recovered.yaml
+        with:
+          bindings:
+            - name: profile
+              value: nethsm

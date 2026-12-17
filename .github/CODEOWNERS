@@ -12,6 +12,7 @@
 /renovate.json            @alexandrust88
 /Dockerfile               @alexandrust88
 /Makefile                 @alexandrust88
+/inventory/               @alexandrust88
 /.gitleaks.toml           @alexandrust88
 /hack/release/            @alexandrust88
 /hack/github/             @alexandrust88

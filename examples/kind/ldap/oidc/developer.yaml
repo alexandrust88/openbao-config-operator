@@ -1,0 +1,75 @@
+apiVersion: auth.obco.dev/v1alpha1
+kind: JWTAuthRole
+metadata:
+  name: ldap-oidc-root-developer
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: developer
+  mountPath: ldap-oidc
+  roleType: oidc
+  userClaim: sub
+  groupsClaim: groups
+  claimMappings:
+    directory_uid: ldap_uid
+    iss: oidc_issuer
+  boundClaimsType: string
+  boundClaims:
+    groups: [root-developer]
+  boundAudiences: [openbao]
+  allowedRedirectURIs: [http://127.0.0.1:8250/oidc/callback]
+  oidcScopes: [profile, email]
+  callbackMode: client
+  tokenType: service
+  tokenExplicitMaxTTL: 10m
+  tokenTTL: 5m
+  tokenMaxTTL: 10m
+  tokenNoDefaultPolicy: true
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: ldap-oidc-root-developer
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: ldap-oidc-developer
+  policy: |
+    path "ldap-oidc-kv/data/app/*" { capabilities = ["read"] }
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroup
+metadata:
+  name: ldap-oidc-root-developer
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: ldap-oidc-developer
+  type: external
+  policies: [ldap-oidc-developer]
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroupAlias
+metadata:
+  name: ldap-oidc-root-developer
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  aliasName: root-developer
+  mountPath: ldap-oidc
+  groupRef: {name: ldap-oidc-root-developer}
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroupMembership
+metadata:
+  name: ldap-oidc-root-developer
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  groupRef: {name: ldap-oidc-root-session}
+  memberGroupRef: {name: ldap-oidc-root-developer}

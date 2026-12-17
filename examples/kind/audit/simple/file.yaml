@@ -1,0 +1,14 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: Audit
+metadata:
+  name: lab-file-orphan
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: Create
+  deletionPolicy: Orphan
+  type: file
+  options:
+    file_path: /tmp/lab-file-orphan.jsonl
+    format: json
+    mode: "0600"

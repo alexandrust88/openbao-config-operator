@@ -1,0 +1,56 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata: {name: comet-root, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  path: comet
+  type: rabbitmq
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: PasswordPolicy
+metadata: {name: comet-root, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: comet-accounts
+  policy: |
+    length = 40
+    rule "charset" {
+      charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+      min-chars = 1
+    }
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: RabbitMQConfig
+metadata: {name: comet-root, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: comet
+  connectionURI: http://comet.obco-lab.svc:15672
+  username: comet-admin
+  passwordSecretRef: {name: comet-admin, key: password}
+  verifyConnection: true
+  passwordPolicy: comet-accounts
+  usernameTemplate: 'comet-root-{{.RoleName}}-{{uuid}}'
+  lease: {ttl: 5m, maxTTL: 15m}
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: RabbitMQRole
+metadata: {name: comet-root, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Delete
+  mountPath: comet
+  name: pilot
+  tags: [pilot]
+  vhosts:
+    /:
+      configure: '^comet-root-'
+      write: '^(amq[.]topic$|comet-root-)'
+      read: '^(amq[.]topic$|comet-root-)'
+  vhostTopics:
+    /:
+      amq.topic:
+        write: '^comet-root-events$'
+        read: '^comet-root-events$'

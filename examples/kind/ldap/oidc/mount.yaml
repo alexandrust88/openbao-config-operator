@@ -1,0 +1,29 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: ldap-oidc-root
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  path: ldap-oidc
+  type: oidc
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: JWTAuthConfig
+metadata:
+  name: ldap-oidc-root
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  mountPath: ldap-oidc
+  oidcDiscoveryURL: http://keycloak.obco-lab-identity.svc:8080/realms/obco-lab
+  boundIssuer: http://keycloak.obco-lab-identity.svc:8080/realms/obco-lab
+  oidcClientID: openbao
+  oidcClientSecretSecretRef: {name: ldap-oidc-client, key: client-secret}
+  oidcResponseMode: query
+  oidcResponseTypes: [code]
+  jwtSupportedAlgs: [RS256]
+  namespaceInState: true
+  defaultRole: developer

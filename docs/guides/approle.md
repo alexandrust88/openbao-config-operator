@@ -157,15 +157,16 @@ OpenBao holds the role. Set the CLI to the same OpenBao namespace as the connect
 bao read auth/approle-ci/role/ci-deployer
 ```
 
-Log in with the role ID and secret ID from the Secret:
+Use the role ID from step 2 and pass the secret ID on standard input. Request only
+the policy names so the CLI does not print the token.
 
 ```bash
-bao write auth/approle-ci/login \
-  role_id="$(kubectl -n openbao-config get secret ci-deployer-approle -o jsonpath='{.data.role_id}' | base64 -d)" \
-  secret_id="$(kubectl -n openbao-config get secret ci-deployer-approle -o jsonpath='{.data.secret_id}' | base64 -d)"
+kubectl -n openbao-config get secret ci-deployer-approle -o jsonpath='{.data.secret_id}' |
+  base64 -d |
+  bao write -field=token_policies auth/approle-ci/login role_id=ci-deployer secret_id=-
 ```
 
-The response lists `app-read` in the token's policies. If you bound the role or the secret ID to
+The output should include `app-read`. If you bound the role or the secret ID to
 CIDRs, run the login from an address inside them.
 
 ## Troubleshooting

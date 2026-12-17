@@ -1,0 +1,112 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: kubernetes-auth-ca-references
+spec:
+  concurrent: false
+  steps:
+    - name: create an isolated Kubernetes auth mount
+      try:
+        - create:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: AuthMount
+              metadata:
+                name: skylark-ca
+                namespace: obco-lab
+                annotations:
+                  obco.dev/allow-destructive-delete: "true"
+              spec:
+                connectionRef: {name: lab-openbao}
+                path: skylark-ca
+                type: kubernetes
+                deletionPolicy: Delete
+        - assert:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: AuthMount
+              metadata:
+                name: skylark-ca
+                namespace: obco-lab
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+    - name: fail closed on a missing CA Secret
+      try:
+        - create:
+            resource:
+              apiVersion: auth.obco.dev/v1alpha1
+              kind: KubernetesAuthConfig
+              metadata:
+                name: skylark-ca
+                namespace: obco-lab
+              spec:
+                connectionRef: {name: lab-openbao}
+                mountPath: skylark-ca
+                kubernetesHost: https://kubernetes.default.svc:443
+                driftDetection: Disabled
+                kubernetesCACertFrom:
+                  secretKeyRef: {name: skylark-missing-ca, key: ca.crt}
+        - assert:
+            resource:
+              apiVersion: auth.obco.dev/v1alpha1
+              kind: KubernetesAuthConfig
+              metadata:
+                name: skylark-ca
+                namespace: obco-lab
+              status:
+                (conditions[?type == 'Ready' && to_string(observedGeneration) == '1' && reason == 'ReferenceNotReady'].status | [0]): "False"
+                (conditions[?type == 'Synced' && to_string(observedGeneration) == '1' && reason == 'ReferenceNotReady'].status | [0]): "False"
+    - name: reject ambiguous sources at the Kubernetes API
+      try:
+        - patch:
+            dryRun: true
+            resource:
+              apiVersion: auth.obco.dev/v1alpha1
+              kind: KubernetesAuthConfig
+              metadata:
+                name: skylark-ca
+                namespace: obco-lab
+              spec:
+                kubernetesCACert: inline-admission-fixture
+            expect:
+              - check:
+                  (contains($error, 'use only one of kubernetesCACert and kubernetesCACertFrom')): true
+        - patch:
+            dryRun: true
+            resource:
+              apiVersion: auth.obco.dev/v1alpha1
+              kind: KubernetesAuthConfig
+              metadata:
+                name: skylark-ca
+                namespace: obco-lab
+              spec:
+                kubernetesCACertFrom:
+                  configMapKeyRef: {name: kube-root-ca.crt, key: ca.crt}
+            expect:
+              - check:
+                  (contains($error, 'exactly one of the fields in [configMapKeyRef secretKeyRef]')): true
+    - name: replace the missing reference with the namespace CA
+      try:
+        - patch:
+            resource:
+              apiVersion: auth.obco.dev/v1alpha1
+              kind: KubernetesAuthConfig
+              metadata:
+                name: skylark-ca
+                namespace: obco-lab
+              spec:
+                kubernetesCACertFrom:
+                  secretKeyRef: null
+                  configMapKeyRef: {name: kube-root-ca.crt, key: ca.crt}
+        - assert:
+            resource:
+              apiVersion: auth.obco.dev/v1alpha1
+              kind: KubernetesAuthConfig
+              metadata:
+                name: skylark-ca
+                namespace: obco-lab
+                generation: 2
+              status:
+                observedGeneration: 2
+                (conditions[?type == 'Ready' && to_string(observedGeneration) == '2'].status | [0]): "True"
+                (conditions[?type == 'Synced' && to_string(observedGeneration) == '2'].status | [0]): "True"

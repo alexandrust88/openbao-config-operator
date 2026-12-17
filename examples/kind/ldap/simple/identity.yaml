@@ -1,0 +1,77 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: lab-ldap-folders}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-folders
+  accessorRefs:
+    directory:
+      authMountRef: {name: lab-ldap-auth}
+  policy: |
+    path "lab-ldap-data/data/people/{{identity.entity.aliases.${accessor:directory}.name}}/*" {
+      capabilities = ["create", "read", "update"]
+    }
+    path "lab-ldap-data/data/entities/{{identity.entity.id}}/*" {
+      capabilities = ["create", "read", "update"]
+    }
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroup
+metadata: {name: lab-ldap-staff}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-staff
+  type: internal
+  policies: [ldap-folders]
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntity
+metadata: {name: lab-person-admin}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: root-admin
+  metadata: {team: falcon-gamma}
+  disabled: false
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntityAlias
+metadata: {name: lab-person-admin}
+spec:
+  connectionRef: {name: lab-openbao}
+  aliasName: root-admin
+  mountRef: {name: lab-ldap-auth}
+  entityRef: {name: lab-person-admin}
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroupMembership
+metadata: {name: lab-person-admin}
+spec:
+  connectionRef: {name: lab-openbao}
+  groupRef: {name: lab-ldap-staff}
+  entityRef: {name: lab-person-admin}
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntity
+metadata: {name: lab-person-developer}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: root-developer
+  metadata: {team: falcon-gamma}
+  disabled: false
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntityAlias
+metadata: {name: lab-person-developer}
+spec:
+  connectionRef: {name: lab-openbao}
+  aliasName: root-developer
+  mountPath: lab-ldap
+  entityName: root-developer
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroupMembership
+metadata: {name: lab-person-developer}
+spec:
+  connectionRef: {name: lab-openbao}
+  groupRef: {name: lab-ldap-staff}
+  entityName: root-developer

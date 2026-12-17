@@ -72,7 +72,13 @@ func render(t testing.TB, kustomize, dir string) []*unstructured.Unstructured {
 	if err != nil {
 		t.Fatalf("kustomize build %s: %v\n%s", dir, err, stderr.String())
 	}
-	return decode(t, dir, out)
+	objects := decode(t, dir, out)
+	for _, obj := range objects {
+		if obj.GetAPIVersion() == "v1" && obj.GetKind() == kindSecret {
+			t.Fatalf("%s renders Secret/%s; declare inputs in input-secrets.txt and create them with create-secrets.sh", dir, obj.GetName())
+		}
+	}
+	return objects
 }
 
 func decode(t testing.TB, origin string, raw []byte) []*unstructured.Unstructured {

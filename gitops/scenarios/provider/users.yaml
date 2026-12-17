@@ -1,0 +1,90 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: BaoNamespace
+metadata:
+  name: lab-orion
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: lab-orion
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: orion
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  path: orion
+  type: userpass
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: orion
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  name: orion-session
+  policy: |
+    path "identity/oidc/provider/orion/authorize" { capabilities = ["update"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: UserpassUser
+metadata:
+  name: orion-captain
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  mountPath: orion
+  name: captain
+  passwordSecretRef:
+    name: orion-login
+    key: captain
+  policyRefs:
+    - name: orion
+  tokenTTL: 5m
+  tokenNoDefaultPolicy: true
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: UserpassUser
+metadata:
+  name: orion-observer
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  mountPath: orion
+  name: observer
+  passwordSecretRef:
+    name: orion-login
+    key: observer
+  policyRefs:
+    - name: orion
+  tokenTTL: 5m
+  tokenNoDefaultPolicy: true
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntity
+metadata:
+  name: orion-captain
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  name: orion-captain
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntityAlias
+metadata:
+  name: orion-captain
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  aliasName: captain
+  mountRef: {name: orion}
+  entityRef: {name: orion-captain}

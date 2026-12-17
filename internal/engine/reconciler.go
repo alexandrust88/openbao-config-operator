@@ -72,6 +72,8 @@ var (
 
 // Options tunes a Reconciler.
 type Options struct {
+	// AdditionalAnnotations trigger reconciliation on kind-specific metadata changes.
+	AdditionalAnnotations []string
 	// DriftIntervalCritical is the base period between drift checks of TierAccessCritical kinds (default 15m).
 	DriftIntervalCritical time.Duration
 	// DriftIntervalStandard is the base period between drift checks of the other kinds (default 1h).
@@ -180,7 +182,7 @@ func (r *Reconciler[T]) SetupWithManager(mgr ctrl.Manager, opts ...SetupOption) 
 	}
 	b := ctrl.NewControllerManagedBy(mgr).
 		For(obj, builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{},
-			annotationChanged(commonv1alpha1.AnnotationPaused, commonv1alpha1.AnnotationAllowDestructiveDelete)))).
+			annotationChanged(r.opts.AdditionalAnnotations...)))).
 		Named(strings.ToLower(gvk.Kind) + "." + gvk.Group).
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.opts.MaxConcurrentReconciles})
 	if err := r.watchConnections(mgr, b); err != nil {
@@ -208,6 +210,21 @@ func (r *Reconciler[T]) SetupWithManager(mgr ctrl.Manager, opts ...SetupOption) 
 		// Metadata only: the engine needs to know that a Secret changed, never to cache its data.
 		b = b.Watches(&corev1.Secret{}, enqueue, builder.OnlyMetadata)
 	}
+	if refs, ok := any(r.adapter).(interface{ ConfigMapRefs(T) []string }); ok {
+		const index = ".spec.configMapRefs"
+		if err := mgr.GetFieldIndexer().IndexField(context.Background(), r.newObj(), index, func(obj client.Object) []string {
+			return refs.ConfigMapRefs(obj.(T))
+		}); err != nil {
+			return fmt.Errorf("index configmap refs of %s: %w", gvk.Kind, err)
+		}
+		enqueue, err := enqueueByIndex(mgr.GetClient(), r.scheme, r.newObj(), index, func(cm client.Object) []string {
+			return []string{cm.GetName()}
+		})
+		if err != nil {
+			return err
+		}
+		b = b.Watches(&corev1.ConfigMap{}, enqueue, builder.OnlyMetadata)
+	}
 	if refs, ok := any(r.adapter).(ReferenceWatcher[T]); ok {
 		if err := indexReferences(context.Background(), mgr.GetFieldIndexer(), r.newObj(), refs); err != nil {
 			return fmt.Errorf("%s: %w", gvk.Kind, err)
@@ -232,8 +249,9 @@ func (r *Reconciler[T]) SetupWithManager(mgr ctrl.Manager, opts ...SetupOption) 
 	return b.Complete(r)
 }
 
-// annotationChanged passes updates that change one of keys; annotation edits do not bump the generation.
-func annotationChanged(keys ...string) predicate.Funcs {
+// Annotation edits do not bump the generation.
+func annotationChanged(extra ...string) predicate.Funcs {
+	keys := append([]string{commonv1alpha1.AnnotationPaused, commonv1alpha1.AnnotationAllowDestructiveDelete}, extra...)
 	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 		if e.ObjectOld == nil || e.ObjectNew == nil {
 			return false

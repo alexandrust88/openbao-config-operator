@@ -37,7 +37,7 @@ tests:
       - equal:
           path: metadata.annotations
           value:
-            controller-gen.kubebuilder.io/version: v0.20.1
+            controller-gen.kubebuilder.io/version: v0.23.0
             helm.sh/resource-policy: keep
       - equal:
           path: metadata.labels
@@ -94,7 +94,7 @@ tests:
       - equal:
           path: metadata.annotations
           value:
-            controller-gen.kubebuilder.io/version: v0.20.1
+            controller-gen.kubebuilder.io/version: v0.23.0
 
   - it: refuses the controller-gen annotation in crds.annotations
     set:

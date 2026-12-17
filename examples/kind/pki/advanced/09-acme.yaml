@@ -1,0 +1,20 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIACMEConfig
+metadata:
+  name: demo-acme
+  namespace: obco-lab
+spec:
+  connectionRef: {kind: BaoConnection, name: lab-openbao}
+  managementPolicy: Manage
+  driftDetection: Enabled
+  driftInterval: 30m
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: demo-issuing
+  enabled: true
+  allowedIssuers: ["*"]
+  allowedRoles: [server]
+  defaultDirectoryPolicy: role:server
+  allowRoleExtKeyUsage: false
+  eabPolicy: not-required
+  dnsResolver: ""

@@ -33,7 +33,7 @@ def bootstrap(h):
     return [load('bootstrap/rbac.yaml'), source, load('bootstrap/kustomizations.yaml')]
 
 
-def install(h):
+def install_controllers(h):
     common.run([str(common.ROOT / 'bin/helm'), 'upgrade', '--install', 'flux-operator',
                 'oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator@' + CHART_DIGEST,
                 '--set-string', 'image.tag=v' + OPERATOR_VERSION + '@' + OPERATOR_DIGEST,
@@ -42,17 +42,24 @@ def install(h):
     print(f"Waiting for Flux {instance['spec']['distribution']['version']} bundled in operator {OPERATOR_VERSION}", flush=True)
     h.apply(instance)
     h.kubectl('-n', NAMESPACE, 'wait', '--for=condition=Ready', 'fluxinstance/flux', '--timeout=300s')
+
+
+def install(h):
+    install_controllers(h)
     for resource in bootstrap(h):
         h.apply(resource)
 
 
 def ready(resource):
-    return any(c.get('type') == 'Ready' and c.get('status') == 'True' and
-               c.get('observedGeneration') == resource.get('metadata', {}).get('generation')
-               for c in resource.get('status', {}).get('conditions', []))
+    generation = resource.get('metadata', {}).get('generation')
+    return generation is not None and any(
+        c.get('type') == 'Ready' and c.get('status') == 'True' and c.get('observedGeneration') == generation
+        for c in resource.get('status', {}).get('conditions', []))
 
 
 def wait(h, revision, phase='all'):
+    if phase not in ('all', 'infrastructure'):
+        raise ValueError('Unknown Flux wait phase')
     names = ['openbao', 'operator'] + (['config'] if phase == 'all' else [])
     def converged():
         source = h.get('gitrepositories.source.toolkit.fluxcd.io', SOURCE, NAMESPACE, missing_ok=True)

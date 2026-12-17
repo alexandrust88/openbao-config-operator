@@ -1,0 +1,124 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: chart-lifecycle
+spec:
+  namespace: obco-lifecycle
+  concurrent: false
+  timeouts:
+    exec: 16m
+  steps:
+    - name: validate-restricted-install
+      try:
+        - create:
+            resource:
+              apiVersion: v1
+              kind: Namespace
+              metadata:
+                name: (env('LIFECYCLE_NAMESPACE'))
+                labels: &restricted
+                  pod-security.kubernetes.io/enforce: restricted
+        - create:
+            resource:
+              apiVersion: v1
+              kind: Namespace
+              metadata:
+                name: (join('', [env('LIFECYCLE_NAMESPACE'), '-nokeep']))
+                labels: *restricted
+        - command:
+            entrypoint: bash
+            args: [phase.sh, validate]
+    - name: package
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, package]
+    - name: fresh
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, fresh]
+        - assert: &manager
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: openbao-config-operator
+                namespace: (env('LIFECYCLE_NAMESPACE'))
+              (status.observedGeneration == metadata.generation): true
+              (status.readyReplicas == spec.replicas): true
+              (spec.template.spec.containers[?name == 'manager'].image == [env('IMAGE')]): true
+    - name: previous
+      skipDelete: true
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, previous]
+        - create:
+            resource: &probe
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: ACLPolicy
+              metadata:
+                name: lifecycle-probe
+              spec:
+                connectionRef:
+                  name: does-not-exist
+                deletionPolicy: Orphan
+                name: lifecycle-probe
+                policy: |
+                  path "secret/data/lifecycle/*" {
+                    capabilities = ["read"]
+                  }
+    - name: upgrade
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, upgrade]
+        - assert: *manager
+    - name: rollback
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, rollback]
+    - name: forward
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, forward]
+        - assert: *manager
+    - name: retain
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, retain]
+        - assert:
+            resource: *probe
+        - error:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: openbao-config-operator
+                namespace: (env('LIFECYCLE_NAMESPACE'))
+    - name: reinstall
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, reinstall]
+        - assert: *manager
+    - name: guard
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, guard]
+    - name: remove
+      try:
+        - command:
+            entrypoint: bash
+            args: [phase.sh, remove]
+        - error:
+            resource:
+              apiVersion: apiextensions.k8s.io/v1
+              kind: CustomResourceDefinition
+              metadata:
+                name: aclpolicies.sys.obco.dev

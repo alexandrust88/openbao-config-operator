@@ -1,7 +1,5 @@
 # Templated policies in the child OpenBao namespace "team". Objects reach the child namespace in two ways:
 # through a connection based in it (openbao-team), or through the root connection with spec.openbaoNamespace.
-# The accessor is the one of the Kubernetes auth mount inside "team", not the root one:
-#   kubectl get authmount team-kubernetes -n openbao-config -o jsonpath='{.status.id}'
 apiVersion: sys.obco.dev/v1alpha1
 kind: BaoNamespace
 metadata:
@@ -47,7 +45,8 @@ metadata:
   namespace: openbao-config
 spec:
   connectionRef:
-    name: openbao-team
+    name: openbao
+  openbaoNamespace: team
   path: apps
   type: kv-v2
 ---
@@ -61,14 +60,6 @@ spec:
     name: openbao-team
   mountPath: kubernetes
   kubernetesHost: https://kubernetes.default.svc
-  kubernetesCACert: |
-    -----BEGIN CERTIFICATE-----
-    REPLACE-WITH-THE-CLUSTER-CA
-    -----END CERTIFICATE-----
-  tokenReviewerJWTSecretRef:
-    name: openbao-token-reviewer
-    key: token
-  disableLocalCAJWT: true
 ---
 apiVersion: sys.obco.dev/v1alpha1
 kind: ACLPolicy
@@ -79,8 +70,12 @@ spec:
   connectionRef:
     name: openbao-team
   name: sa-own-folder
+  accessorRefs:
+    kubernetes:
+      authMountRef:
+        name: team-kubernetes
   policy: |
-    path "apps/data/sa/{{identity.entity.aliases.auth_kubernetes_5e6f7a8b.metadata.service_account_namespace}}/{{identity.entity.aliases.auth_kubernetes_5e6f7a8b.metadata.service_account_name}}/*" {
+    path "apps/data/sa/{{identity.entity.aliases.${accessor:kubernetes}.metadata.service_account_namespace}}/{{identity.entity.aliases.${accessor:kubernetes}.metadata.service_account_name}}/*" {
       capabilities = ["create", "read", "update"]
     }
 ---
@@ -91,8 +86,7 @@ metadata:
   namespace: openbao-config
 spec:
   connectionRef:
-    name: openbao
-  openbaoNamespace: team
+    name: openbao-team
   name: entity-id-folder
   policy: |
     path "apps/data/entity-id/{{identity.entity.id}}/*" {
@@ -115,6 +109,6 @@ spec:
     - team-a
     - team-b
   tokenTTL: 15m
-  tokenPolicies:
-    - sa-own-folder
-    - entity-id-folder
+  policyRefs:
+    - name: team-sa-own-folder
+    - name: team-entity-id-folder

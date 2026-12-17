@@ -1,0 +1,25 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: signed-release
+spec:
+  namespace: openbao-config-operator
+  concurrent: false
+  steps:
+    - name: verify-signed-deployment
+      try:
+        - assert:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata: {name: openbao-config-operator}
+              (status.observedGeneration == metadata.generation): true
+              (status.readyReplicas == spec.replicas): true
+              (status.updatedReplicas == spec.replicas): true
+              (status.availableReplicas == spec.replicas): true
+              (spec.template.spec.containers[?name == 'manager'].image == [env('RELEASE_IMAGE')]): true
+    - name: verify-every-running-manager
+      try:
+        - command:
+            entrypoint: bash
+            args: [pods.sh]

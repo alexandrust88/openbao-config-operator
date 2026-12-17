@@ -1,0 +1,17 @@
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoConnection
+metadata:
+  name: borrowed-sa
+  namespace: e2e-tenant-b
+spec:
+  serverRef:
+    name: e2e-isolation
+  openbaoNamespace: tenant-a
+  auth:
+    kubernetes:
+      role: operator
+      serviceAccountRef:
+        name: obco-a
+        namespace: e2e-tenant-a
+      audiences:
+        - openbao

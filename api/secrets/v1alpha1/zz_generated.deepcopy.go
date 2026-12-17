@@ -2466,6 +2466,11 @@ func (in *KubernetesSecretsConfigList) DeepCopyObject() runtime.Object {
 func (in *KubernetesSecretsConfigSpec) DeepCopyInto(out *KubernetesSecretsConfigSpec) {
 	*out = *in
 	in.ResourceSpec.DeepCopyInto(&out.ResourceSpec)
+	if in.KubernetesCACertFrom != nil {
+		in, out := &in.KubernetesCACertFrom, &out.KubernetesCACertFrom
+		*out = new(commonv1alpha1.CACertificateSource)
+		(*in).DeepCopyInto(*out)
+	}
 	if in.ServiceAccountJWTSecretRef != nil {
 		in, out := &in.ServiceAccountJWTSecretRef, &out.ServiceAccountJWTSecretRef
 		*out = new(commonv1alpha1.SecretKeySelector)

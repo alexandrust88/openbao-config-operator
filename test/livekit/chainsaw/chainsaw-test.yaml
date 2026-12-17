@@ -1,0 +1,90 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: livekit
+spec:
+  concurrent: false
+  steps:
+    - name: deploy-overlays
+      try:
+        - command:
+            entrypoint: ../kind.sh
+            args: [prepare]
+            timeout: 25m
+        - assert:
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata: {namespace: postgres, name: postgres}
+              status: {readyReplicas: 1}
+        - assert:
+            resource: &raft
+              apiVersion: apps/v1
+              kind: StatefulSet
+              metadata: {namespace: openbao, name: openbao}
+              status: {readyReplicas: 3}
+    - name: verify-current-generation-and-plugins
+      try:
+        - command:
+            entrypoint: ../kind.sh
+            args: [ready]
+            timeout: 30m
+        - assert:
+            resource: &connection
+              apiVersion: core.obco.dev/v1alpha1
+              kind: BaoConnection
+              metadata: {namespace: openbao-live, name: child-full-openbao}
+              status:
+                authenticated: true
+                (conditions[?type == 'Ready'].status | [0]): "True"
+    - name: enforce-login-boundaries
+      try:
+        - command:
+            entrypoint: ../kind.sh
+            args: [boundaries]
+    - name: capture-observe-baseline
+      try:
+        - create:
+            resource:
+              apiVersion: v1
+              kind: ServiceAccount
+              metadata: {namespace: openbao-config-operator, name: livekit-metrics}
+              automountServiceAccountToken: false
+        - create:
+            resource:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: ClusterRoleBinding
+              metadata: {name: livekit-metrics}
+              roleRef:
+                apiGroup: rbac.authorization.k8s.io
+                kind: ClusterRole
+                name: openbao-config-operator-metrics-reader
+              subjects:
+                - kind: ServiceAccount
+                  name: livekit-metrics
+                  namespace: openbao-config-operator
+        - command:
+            entrypoint: ../kind.sh
+            args: [observe]
+            timeout: 25m
+        - assert:
+            resource: &observed
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: ACLPolicy
+              metadata: {namespace: openbao-live, name: root-full-app-reader}
+              spec: {managementPolicy: Observe}
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+              ((status.conditions[?type == 'Ready'].observedGeneration | [0]) == metadata.generation): true
+    - name: replace-leader-without-operator-writes
+      try:
+        - command:
+            entrypoint: ../kind.sh
+            args: [failover]
+            timeout: 40m
+        - assert:
+            resource: *raft
+        - assert:
+            resource: *connection
+        - assert:
+            resource: *observed

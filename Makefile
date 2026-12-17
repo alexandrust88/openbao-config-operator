@@ -3,16 +3,11 @@ IMG ?= controller:latest
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --verify -q HEAD 2>/dev/null || echo unknown)
-LDFLAGS ?= -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
+LDFLAGS ?= -s -w -buildid= -X main.version=$(VERSION) -X main.commit=$(COMMIT)
+MANAGER_OUTPUT ?= bin/manager
+MANAGER_BUILD = CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -ldflags "$(LDFLAGS)"
 
 CHART_DIR ?= charts/openbao-config-operator
-
-# Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
-ifeq (,$(shell go env GOBIN))
-GOBIN=$(shell go env GOPATH)/bin
-else
-GOBIN=$(shell go env GOBIN)
-endif
 
 # CONTAINER_TOOL defines the container tool to be used for building images.
 # Be aware that the target commands are only tested with Docker which is
@@ -127,7 +122,7 @@ test-unit: ## Run unit tests that need no envtest control plane.
 .PHONY: test
 test: setup-envtest ## Run unit and envtest tests; bao-backed ones use bao on PATH, BAO_BIN, or make bao.
 	BAO_BIN="$${BAO_BIN:-$$(command -v bao || echo "$(BAO)")}" \
-	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test $$(go list ./... | grep -v -e /test/e2e -e /test/integration) -race -coverprofile cover.out
+	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test $$(go list ./... | grep -v -e /test/integration) -race -coverprofile cover.out
 
 # CI shards the suite with INTEGRATION_RUN / INTEGRATION_SKIP (go test -run / -skip regexes).
 INTEGRATION_RUN ?= .
@@ -169,32 +164,35 @@ test-livekit: setup-envtest kustomize ## Check the live kit: render, coverage, f
 	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
 	go test -tags integration ./test/livekit/... -count=1 -timeout 45m -v
 
-# TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
-# The default setup assumes Kind is pre-installed and builds/loads the Manager Docker image locally.
 KIND_CLUSTER ?= openbao-config-operator-test-e2e
 
+create_kind_cluster = "$(KIND)" create cluster --name "$(KIND_CLUSTER)" --image "$(KIND_NODE_IMAGE)"
+
+.PHONY: create-test-e2e
+create-test-e2e: kind
+	$(create_kind_cluster)
+
 .PHONY: setup-test-e2e
-setup-test-e2e: kind ## Set up a Kind cluster for e2e tests if it does not exist
-	@case "$$("$(KIND)" get clusters)" in \
-		*"$(KIND_CLUSTER)"*) \
-			echo "Kind cluster '$(KIND_CLUSTER)' already exists. Skipping creation." ;; \
-		*) \
-			echo "Creating Kind cluster '$(KIND_CLUSTER)'..."; \
-			"$(KIND)" create cluster --name $(KIND_CLUSTER) --image $(KIND_NODE_IMAGE) ;; \
-	esac
+setup-test-e2e: kind ## Set up a kind cluster for e2e tests if it does not exist.
+	@clusters=$$("$(KIND)" get clusters) || exit 1; \
+	if ! grep -Fxq -- "$(KIND_CLUSTER)" <<< "$$clusters"; then \
+		$(create_kind_cluster) && hack/ci/kind-mirror.sh "$(KIND_CLUSTER)"; \
+	fi
 
 .PHONY: test-e2e
-test-e2e: setup-test-e2e ## Run the e2e tests, then delete the Kind cluster.
-	$(MAKE) test-e2e-run
-	$(MAKE) cleanup-test-e2e
+test-e2e: kind helm yq chainsaw ## Run Chainsaw on a disposable kind cluster, including cleanup on failure.
+	@$(create_kind_cluster) || exit 1; \
+	trap '"$(KIND)" delete cluster --name "$(KIND_CLUSTER)" || exit 1' EXIT; \
+	hack/ci/kind-mirror.sh "$(KIND_CLUSTER)" && \
+	KIND="$(KIND)" KIND_CLUSTER="$(KIND_CLUSTER)" HELM="$(HELM)" hack/e2e/run.sh
 
 .PHONY: test-e2e-run
-test-e2e-run: setup-test-e2e ## Run the e2e tests and keep the Kind cluster.
-	KIND="$(KIND)" KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -timeout 40m -v -ginkgo.v
+test-e2e-run: setup-test-e2e helm yq chainsaw ## Run Chainsaw and keep the kind cluster.
+	KIND="$(KIND)" KIND_CLUSTER="$(KIND_CLUSTER)" HELM="$(HELM)" hack/e2e/run.sh
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: kind ## Tear down the Kind cluster used for e2e tests
-	@"$(KIND)" delete cluster --name $(KIND_CLUSTER)
+	@"$(KIND)" delete cluster --name "$(KIND_CLUSTER)"
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter
@@ -227,16 +225,20 @@ validate-manifests: kustomize helm kubeconform ## Validate the kustomize and Hel
 	KUSTOMIZE="$(KUSTOMIZE)" HELM="$(HELM)" KUBECONFORM="$(KUBECONFORM)" CHART_DIR="$(CHART_DIR)" hack/chart/validate.sh
 
 # Env: IMAGE (required, repository:tag already loaded into the kind cluster), KIND_CLUSTER (default obco-helm),
-# PREVIOUS_CHART, PREVIOUS_VERSION, NAMESPACE, ARTIFACTS_DIR; see hack/chart/lifecycle.sh.
+# NAMESPACE, ARTIFACTS_DIR; see hack/chart/lifecycle.sh.
 .PHONY: helm-lifecycle
-helm-lifecycle: helm yq ## Package, install, upgrade from the last release, roll back and uninstall the chart on a kind cluster (deletes its CRDs).
+helm-lifecycle: kind helm yq chainsaw ## Package, install, upgrade from the last release, roll back and uninstall the chart on a kind cluster (deletes its CRDs).
 	PATH="$(LOCALBIN):$$PATH" HELM="$(HELM)" YQ="$(YQ)" KUBECTL="$(KUBECTL)" CHART_DIR="$(CHART_DIR)" hack/chart/lifecycle.sh
 
 ##@ Build
 
 .PHONY: build
 build: manifests generate fmt vet ## Build manager binary.
-	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/manager ./cmd
+	$(MANAGER_BUILD) -o "$(MANAGER_OUTPUT)" ./cmd
+
+.PHONY: build-manager
+build-manager: ## Compile the manager without regenerating or formatting source files.
+	$(MANAGER_BUILD) -o "$(MANAGER_OUTPUT)" ./cmd
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
@@ -250,8 +252,7 @@ docker-build: ## Build docker image with the manager.
 .PHONY: docker-build-host
 docker-build-host: ## Build docker image from a manager compiled on the host with its Go build cache (kind e2e).
 	dir="$$(mktemp -d)"; trap 'rm -rf "$$dir"' EXIT; \
-	CGO_ENABLED=0 GOOS=linux GOARCH="$$(go env GOARCH)" go build -trimpath -buildvcs=false \
-		-ldflags="-s -w -buildid= -X main.version=$(VERSION) -X main.commit=$(COMMIT)" -o "$$dir/workspace/manager" ./cmd; \
+	GOOS=linux $(MANAGER_BUILD) -o "$$dir/workspace/manager" ./cmd; \
 	$(CONTAINER_TOOL) build --build-context builder="$$dir" --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t ${IMG} .
 
 .PHONY: docker-push
@@ -263,7 +264,7 @@ docker-push: ## Push docker image with the manager.
 PLATFORMS ?= linux/amd64,linux/arm64
 .PHONY: docker-buildx
 docker-buildx: ## Build and push docker image for the manager for cross-platform support
-	$(CONTAINER_TOOL) buildx create --name openbao-config-operator-builder
+	$(CONTAINER_TOOL) buildx create --name openbao-config-operator-builder --driver docker-container --driver-opt "image=$(BUILDKIT_IMAGE)"
 	trap '$(CONTAINER_TOOL) buildx rm openbao-config-operator-builder' EXIT; \
 	$(CONTAINER_TOOL) buildx build --builder openbao-config-operator-builder --push --platform=$(PLATFORMS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --tag ${IMG} .
 
@@ -328,6 +329,7 @@ HOST_ARCH = $(shell go env GOHOSTARCH)
 ## Tool Binaries
 KUBECTL ?= kubectl
 KIND ?= $(LOCALBIN)/kind
+CHAINSAW ?= $(LOCALBIN)/chainsaw
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
 ENVTEST ?= $(LOCALBIN)/setup-envtest
@@ -343,100 +345,13 @@ ACTIONLINT ?= $(LOCALBIN)/actionlint
 OCM ?= $(LOCALBIN)/ocm
 CRANE ?= $(LOCALBIN)/crane
 
-## Tool Versions (the golangci-lint version lives in .custom-gcl.yml, which builds it)
-# renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
-KUSTOMIZE_VERSION ?= v5.8.3
-# renovate: datasource=github-release-attachments depName=kubernetes-sigs/kustomize version=kustomize/v5.8.3
-KUSTOMIZE_SHA256_linux_amd64 ?= cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
-# renovate: datasource=go depName=sigs.k8s.io/controller-tools
-CONTROLLER_TOOLS_VERSION ?= v0.23.0
-# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-tools version=v0.23.0
-CONTROLLER_TOOLS_SHA256_linux_amd64 ?= 849fc06f331c18ea4dcffd3f9c7e0d8d4a51013b57bbe60bc726fc125f9784a3
-# renovate: datasource=github-releases depName=kubernetes-sigs/controller-runtime
-ENVTEST_TOOL_VERSION ?= v0.25.3
-# renovate: datasource=github-release-attachments depName=kubernetes-sigs/controller-runtime version=v0.25.3
-ENVTEST_TOOL_SHA256_linux_amd64 ?= 581fc193f1b9d1603956e59be02f3c2fd5747487396403cf021664f78ced0ebe
-# renovate: datasource=go depName=sigs.k8s.io/kind
-KIND_VERSION ?= v0.33.0
-# renovate: datasource=github-release-attachments depName=kubernetes-sigs/kind version=v0.33.0
-KIND_SHA256_linux_amd64 ?= aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
-# renovate: datasource=go depName=golang.org/x/vuln
-GOVULNCHECK_VERSION ?= v1.10.0
-# renovate: datasource=github-releases depName=helm/helm
-HELM_VERSION ?= v4.3.1
-# helm publishes its archives on get.helm.sh; refresh these from helm-<version>-<os>-<arch>.tar.gz.sha256sum with the bump.
-HELM_SHA256_linux_amd64 ?= 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
-HELM_SHA256_linux_arm64 ?= 8cf8f66ecbc252ac8f7f06cca68aba88508ddfde3a6a34feb1678ad1694b4f88
-HELM_SHA256_darwin_arm64 ?= 6b4e61c8cd27d99e5a801e63ff25dd5c70b36875c2cd659d3e9ce6b76fc23198
-# renovate: datasource=go depName=github.com/yannh/kubeconform
-KUBECONFORM_VERSION ?= v0.8.0
-# renovate: datasource=github-release-attachments depName=yannh/kubeconform version=v0.8.0
-KUBECONFORM_SHA256_linux_amd64 ?= 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
-# renovate: datasource=github-releases depName=mikefarah/yq
-YQ_VERSION ?= v4.54.3
-# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
-YQ_SHA256_linux_amd64 ?= 09a25baa0e136b8633949e03117fc82cb9e50d10910f988ef17a1305539ebce4
-# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
-YQ_SHA256_linux_arm64 ?= 980de87c439acb5172707560dd137e9fe4a1628af5aaf6f33b293f04c71d4e9d
-# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
-YQ_SHA256_darwin_arm64 ?= 153069933ca07d6a3a2212641a4393f198aea0c7bfc7418a4a9d11445792cd6d
-# renovate: datasource=github-releases depName=openbao/openbao
-BAO_VERSION ?= v2.7.3
-# The *_SHA256_<os>_<arch> pins come from each release's published checksums; renovate moves them with the version.
-# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.3
-BAO_SHA256_linux_amd64 ?= 131df9a21cf3dd2dff47107110b369c9974cbdaa482bcbc723b81b3403c68ecd
-# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.3
-BAO_SHA256_linux_arm64 ?= b505b07af4206fdf0e81b747fcb7e9e63f2c2b05e26ead973cce62d0ed07d0e0
-# renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.3
-BAO_SHA256_darwin_arm64 ?= 1189f85499b36c0134e8e6bf0bffe71dfe1b085ab5d223324a5bccc2a59d62f7
-# renovate: datasource=github-releases depName=anchore/syft
-SYFT_VERSION ?= v1.57.2
-# renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.2
-SYFT_SHA256_linux_amd64 ?= ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
-# renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.2
-SYFT_SHA256_linux_arm64 ?= 8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
-# renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.2
-SYFT_SHA256_darwin_arm64 ?= 38afbcc03a9d9afac2d7572432fd2c435e051e03930582ea90f4710ffb515224
-# renovate: datasource=github-releases depName=anchore/grype
-GRYPE_VERSION ?= v0.122.1
-# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
-GRYPE_SHA256_linux_amd64 ?= f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
-# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
-GRYPE_SHA256_linux_arm64 ?= 819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da
-# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
-GRYPE_SHA256_darwin_arm64 ?= 8bbb3c01695d1e954875cf9f7403c5d3cdb652caf763867955fad520e3cd6c00
-# renovate: datasource=github-releases depName=oras-project/oras
-ORAS_VERSION ?= v1.4.0
-# renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.4.0
-ORAS_SHA256_linux_amd64 ?= d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
-# renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.4.0
-ORAS_SHA256_linux_arm64 ?= 0791fc200831563e498638d30e8ee8aac20ad1da2610760120fe3f770e12a8a4
-# renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.4.0
-ORAS_SHA256_darwin_arm64 ?= 0a7f499bb28793a97bd0939de8654607e753ff6082fd72697a700868b9cdab53
-# renovate: datasource=github-releases depName=rhysd/actionlint
-ACTIONLINT_VERSION ?= v1.7.12
-# renovate: datasource=github-release-attachments depName=rhysd/actionlint version=v1.7.12
-ACTIONLINT_SHA256_linux_amd64 ?= 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-# renovate: datasource=github-release-attachments depName=rhysd/actionlint version=v1.7.12
-ACTIONLINT_SHA256_linux_arm64 ?= 325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
-# renovate: datasource=github-release-attachments depName=rhysd/actionlint version=v1.7.12
-ACTIONLINT_SHA256_darwin_arm64 ?= aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
-# renovate: datasource=github-releases depName=open-component-model/ocm
-OCM_VERSION ?= v0.56.0
-# renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.56.0
-OCM_SHA256_linux_amd64 ?= 7a37e18666843a8f62f98d9f10ecf2990f7e88aa0718d2de03dea722277c34b0
-# renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.56.0
-OCM_SHA256_linux_arm64 ?= 3b76fe202d0c45b6b416e6c477c9b6f16efb8ee4d7886963b58900f7796f1ad7
-# renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.56.0
-OCM_SHA256_darwin_arm64 ?= 570969852c6832b8c3777cc0d749a939564885889c8443636606925ce1dddb59
-# renovate: datasource=go depName=github.com/google/go-containerregistry
-CRANE_VERSION ?= v0.22.1
-# renovate: datasource=github-release-attachments depName=google/go-containerregistry version=v0.22.1
-CRANE_SHA256_linux_amd64 ?= 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
-# renovate: datasource=docker depName=kindest/node
-KIND_NODE_IMAGE ?= kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-# renovate: datasource=docker depName=moby/buildkit
-BUILDKIT_IMAGE ?= moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+include inventory/tools.mk
+
+# Recheck the requested pin even when a previously linked binary is newer than its directory.
+.PHONY: $(CHAINSAW) $(HELM) $(BAO) $(SYFT) $(GRYPE) $(ORAS) $(ACTIONLINT) $(OCM) $(YQ)
+ifeq ($(HOST_OS)-$(HOST_ARCH),linux-amd64)
+.PHONY: $(KUSTOMIZE) $(CONTROLLER_GEN) $(ENVTEST) $(KIND) $(KUBECONFORM) $(CRANE)
+endif
 GOLANGCI_LINT_VERSION ?= $(shell awk '/^version:/ {print $$2}' .custom-gcl.yml)
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint-custom-$(GOLANGCI_LINT_VERSION)
 
@@ -495,6 +410,20 @@ $(GOLANGCI_LINT): .custom-gcl.yml | $(LOCALBIN)
 	GOBIN="$$tmp" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION); \
 	"$$tmp/golangci-lint" custom --destination "$(LOCALBIN)" --name "$(notdir $(GOLANGCI_LINT))"; \
 	cp .custom-gcl.yml "$@.config"
+
+# Schema lint alone misses duplicate fields in expanded step templates.
+CHAINSAW_DIRS ?= test
+.PHONY: chainsaw-lint
+chainsaw-lint: chainsaw ## Validate all kind suites with the runtime loader without executing them.
+	@set -e; out=$$(mktemp -d); trap 'rm -rf -- "$$out"' EXIT; \
+	"$(CHAINSAW)" lint configuration -f test/kind/.chainsaw.yaml; \
+	"$(CHAINSAW)" test --no-cluster --exclude-test-regex '.*' --config test/kind/.chainsaw.yaml --report-path "$$out" $(CHAINSAW_DIRS); \
+	find $(CHAINSAW_DIRS) -name chainsaw-test.yaml -print0 | xargs -0 -n1 "$(CHAINSAW)" lint test -f
+
+.PHONY: chainsaw
+chainsaw: $(CHAINSAW) ## Download the pinned Chainsaw CLI for kind regression tests.
+$(CHAINSAW): $(LOCALBIN)
+	$(call download-tool,$(CHAINSAW),$(CHAINSAW_VERSION),https://github.com/kyverno/chainsaw/releases/download/$(CHAINSAW_VERSION),chainsaw_$(HOST_OS)_$(HOST_ARCH).tar.gz,$(CHAINSAW_SHA256_$(HOST_OS)_$(HOST_ARCH)),chainsaw)
 
 .PHONY: kind
 kind: $(KIND) ## Download kind locally if necessary.
@@ -586,7 +515,7 @@ mv "$(LOCALBIN)/$$(basename "$(1)")" "$(1)-$(3)" ;\
 ln -sf "$$(realpath "$(1)-$(3)")" "$(1)"
 endef
 
-# download-tool fetches a release asset, verifies it against the sha256 pinned in this Makefile (a checksum file
+# download-tool fetches a release asset, verifies it against the sha256 pinned in inventory/tools.mk (a checksum file
 # of the same release can be replaced together with the tarball) and extracts one binary
 # $1 - target path with name of binary
 # $2 - version
@@ -595,60 +524,63 @@ endef
 # $5 - pinned sha256 of the asset
 # $6 - path of the binary inside the tarball, empty for an uncompressed binary
 define download-tool
-@[ -f "$(1)-$(2)" ] || { \
-set -e; \
-[ -n "$(5)" ] || { echo "no sha256 pinned in the Makefile for $(4)" >&2; exit 1; }; \
+@set -e; \
+[[ "$(5)" =~ ^[0-9a-f]{64}$$ ]] || { echo "no sha256 pinned in inventory/tools.mk for $(4)" >&2; exit 1; }; \
+cached="$(1)-$(2)-$(5)"; \
+[ -f "$$cached" ] || { \
 tmp="$$(mktemp -d)"; trap 'rm -rf "$$tmp"' EXIT; \
 echo "Downloading $(3)/$(4)"; \
 curl -fsSLo "$$tmp/$(4)" "$(3)/$(4)"; \
 echo "$(5)  $$tmp/$(4)" | shasum -a 256 -c -; \
 if [ -n "$(6)" ]; then tar -xzf "$$tmp/$(4)" -C "$$tmp" "$(6)"; fi; \
 chmod 755 "$$tmp/$(if $(6),$(6),$(4))"; \
-mv "$$tmp/$(if $(6),$(6),$(4))" "$(1)-$(2)"; \
+mv "$$tmp/$(if $(6),$(6),$(4))" "$$cached"; \
 } ;\
-ln -sf "$$(realpath "$(1)-$(2)")" "$(1)"
+ln -sf "$$(realpath "$$cached")" "$(1)"
 endef
 
 define gomodver
 $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' $(1) 2>/dev/null)
 endef
 
-.PHONY: lab-up lab-identity lab-authentik lab-zitadel lab-transit lab-database lab-eso lab-pki lab-argocd lab-flux
+.PHONY: lab-up lab-browser lab-identity lab-authentik lab-zitadel lab-transit lab-database lab-eso lab-pki lab-ldap lab-freeipa lab-audit lab-groups lab-ownership lab-rabbitmq lab-argocd lab-flux
 lab-up: ## Create the disposable kind lab with TLS raft OpenBao and the operator.
 	hack/lab/up.sh $(or $(LAB_PROFILE),raft)
 
-lab-identity: ## Exercise Keycloak OIDC, JWT and group access in the local lab.
+lab-browser:
+ifneq ($(LAB_BROWSER_READY),true)
 	npm ci --ignore-scripts --prefix hack/lab/browser
-	hack/lab/identity-up.sh
-	hack/lab/identity-test.sh
-	hack/lab/identity-browser.sh
-	hack/lab/keycloak-test.sh
+endif
 
-lab-authentik: ## Exercise Authentik OIDC, JWT and tenant access in the local lab.
-	npm ci --ignore-scripts --prefix hack/lab/browser
-	hack/lab/provider-test.sh authentik
-
-lab-zitadel: ## Exercise ZITADEL OIDC, JWT and tenant access in the local lab.
-	npm ci --ignore-scripts --prefix hack/lab/browser
-	hack/lab/provider-test.sh zitadel
-
-lab-eso: yq ## Exercise tenant secret delivery and rotation through ESO.
-	hack/lab/eso-up.sh
-	hack/lab/eso-test.sh
-
+lab-identity: lab-browser ## Exercise Keycloak OIDC, JWT and group access in the local lab.
+lab-authentik: lab-browser ## Exercise Authentik OIDC, JWT and tenant access in the local lab.
+lab-zitadel: lab-browser ## Exercise ZITADEL OIDC, JWT and tenant access in the local lab.
+lab-eso: ## Exercise tenant secret delivery and rotation through ESO.
+lab-ldap: lab-browser ## Exercise LDAP login, credentials and Keycloak federation in the kind lab.
+lab-freeipa: ## Exercise FreeIPA groups, tenant PKI and Transit with rootless Podman.
+lab-groups: lab-browser ## Exercise large Keycloak group claims and nested identity policies.
+lab-rabbitmq: ## Verify leased broker credentials, topic permissions and revocation.
+lab-ownership: ## Test conflicting claims and handoff in root and child namespaces.
+lab-audit: ## Verify operator-managed audit devices in the disposable lab.
 lab-pki: ## Issue and verify localhost certificates through cert-manager and operator PKI CRDs.
-	hack/lab/pki-up.sh
-	hack/lab/pki-test.sh
+lab-identity lab-eso lab-ldap lab-freeipa lab-groups lab-rabbitmq lab-ownership lab-audit lab-pki lab-transit: yq chainsaw
+	hack/lab/chainsaw.sh $(@:lab-%=%)
 
-lab-argocd: ## Test Argo CD app-of-apps delivery and OpenBao reconciliation in fresh kind.
+lab-authentik lab-zitadel: yq chainsaw
+	LAB_PROVIDER="$(@:lab-%=%)" hack/lab/chainsaw.sh provider
+
+lab-argocd: chainsaw ## Test Argo CD app-of-apps delivery and OpenBao reconciliation in fresh kind.
 	hack/lab/gitops/run.sh argocd
 
-lab-flux: ## Test Flux delivery and OpenBao reconciliation in fresh kind.
+lab-flux: chainsaw ## Test Flux delivery and OpenBao reconciliation in fresh kind.
 	hack/lab/gitops/run.sh flux
 
 lab-transit: ## Exercise application Transit encryption, workload ACLs, rotation and key lifecycle in the lab.
-	hack/lab/transit-test.sh
 
 DATABASE_PROFILE ?= postgresql
-lab-database: helm yq ## Test real dynamic database credentials; set DATABASE_PROFILE to the database provider.
-	hack/lab/database-test.sh "$(DATABASE_PROFILE)"
+lab-database: helm yq chainsaw ## Test real dynamic database credentials; set DATABASE_PROFILE to the database provider.
+	DATABASE_PROFILE="$(DATABASE_PROFILE)" hack/lab/chainsaw.sh database
+
+.PHONY: inventory
+inventory: ## List shared pins, action and image references, and variable locations as JSON.
+	@python3 hack/ci/inventory.py

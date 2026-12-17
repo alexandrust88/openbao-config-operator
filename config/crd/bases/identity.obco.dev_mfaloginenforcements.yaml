@@ -3,7 +3,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
+    controller-gen.kubebuilder.io/version: v0.23.0
   name: mfaloginenforcements.identity.obco.dev
 spec:
   group: identity.obco.dev
@@ -82,8 +82,8 @@ spec:
                     objects.
                   properties:
                     mountAccessor:
-                      description: 'mountAccessor is the accessor of an auth mount.
-                        Example: `auth_userpass_1a2b3c4d`.'
+                      description: mountAccessor is the accessor of an auth mount.
+                        Prefer mountRef for an operator-managed mount.
                       maxLength: 128
                       type: string
                     mountPath:

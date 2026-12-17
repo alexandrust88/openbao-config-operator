@@ -1,0 +1,25 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: repair-git-policy
+spec:
+  try:
+    - assert:
+        resource: &policy
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: &target {name: ($reader), namespace: obco-gitops}
+          spec:
+            policy: (env('GITOPS_POLICY'))
+          ((status.conditions[?type == 'Ready' && status == 'True'].observedGeneration | [0]) == metadata.generation): true
+          ((status.conditions[?type == 'Synced' && status == 'True'].observedGeneration | [0]) == metadata.generation): true
+    - patch:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: *target
+          spec:
+            policy: (env('GITOPS_DRIFT'))
+    - assert:
+        timeout: 4m
+        resource: *policy

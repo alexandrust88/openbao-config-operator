@@ -1,0 +1,23 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIRole
+metadata:
+  name: transfer-leaves
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: transfer-leaves
+  name: subnet
+  issuer: {issuerName: transfer-issuer}
+  allowedDomains: [api.apps.example.test]
+  allowBareDomains: true
+  allowLocalhost: false
+  allowIPSANs: true
+  allowedIPSANsCIDR: [192.0.2.0/24]
+  keyType: ec
+  keyBits: 256
+  notBeforeBound: duration
+  notAfterBound: ttl-limited
+  ttl: 15m
+  maxTTL: 1h

@@ -22,6 +22,7 @@ import (
 	commonv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/common/v1alpha1"
 )
 
+// +kubebuilder:validation:XValidation:rule="!has(self.kubernetesCACertFrom) || !has(self.kubernetesCACert)",message="use only one of kubernetesCACert and kubernetesCACertFrom"
 // +kubebuilder:validation:XValidation:rule="self.mountPath == oldSelf.mountPath",message="mountPath is immutable"
 
 // spec is the desired configuration of a Kubernetes secrets engine at `<mountPath>/config`: the cluster OpenBao creates service accounts and tokens in. An omitted kubernetesCACert or disableLocalCAJWT is reset to its default; an omitted kubernetesHost is left to OpenBao, which falls back to its own cluster when it runs in a pod.
@@ -44,6 +45,10 @@ type KubernetesSecretsConfigSpec struct {
 	// +kubebuilder:validation:MaxLength=65536
 	// +optional
 	KubernetesCACert string `json:"kubernetesCACert,omitempty"`
+
+	// Read the Kubernetes API CA bundle from a ConfigMap or Secret in this resource's namespace. Use instead of kubernetesCACert. Changes trigger reconciliation. The selected key must contain only PEM certificates, up to 65536 bytes.
+	// +optional
+	KubernetesCACertFrom *commonv1alpha1.CACertificateSource `json:"kubernetesCACertFrom,omitempty"`
 
 	// serviceAccountJWTSecretRef selects the Secret key holding the token of the service account OpenBao uses to manage Kubernetes credentials (`service_account_jwt`). Read from a Secret key; never stored in status. Write-only: OpenBao never returns it; a change of the Secret is written again. Example: `{name: openbao-k8s, key: token}`.
 	// +optional

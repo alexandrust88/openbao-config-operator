@@ -1,0 +1,124 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: lab-ldap-policy-admin}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-admin
+  policy: |
+    path "team-pki/sign/workload" { capabilities = ["update"] }
+    path "team-pki/sign/entity" { capabilities = ["update"] }
+    path "team-pki/issuer/team-ca" { capabilities = ["read"] }
+    path "team-transit/keys/workload" { capabilities = ["read"] }
+    path "team-transit/keys/workload/rotate" { capabilities = ["update"] }
+    path "team-transit/encrypt/workload" { capabilities = ["update"] }
+    path "team-transit/rewrap/workload" { capabilities = ["update"] }
+    path "team-transit/decrypt/workload" { capabilities = ["update"] }
+    path "lab-ldap-data/data/admin" { capabilities = ["read"] }
+    path "lab-ldap-secrets/creds/temporary" { capabilities = ["read"] }
+    path "lab-ldap-secrets/static-cred/backup" { capabilities = ["read"] }
+    path "lab-ldap-secrets/rotate-role/backup" { capabilities = ["update"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: LDAPAuthGroup
+metadata: {name: lab-ldap-group-admin}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: lab-ldap
+  name: root-admin
+  policies: [ldap-admin]
+  deletionPolicy: Delete
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: lab-ldap-policy-subadmin}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-subadmin
+  policy: |
+    path "lab-ldap-data/data/subadmin" { capabilities = ["read"] }
+    path "lab-ldap-secrets/creds/temporary" { capabilities = ["read"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: LDAPAuthGroup
+metadata: {name: lab-ldap-group-subadmin}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: lab-ldap
+  name: root-subadmin
+  policies: [ldap-subadmin]
+  deletionPolicy: Delete
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: lab-ldap-policy-namespace-admin}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-namespace-admin
+  policy: |
+    path "lab-ldap-data/data/namespace-admin" { capabilities = ["read"] }
+    path "lab-ldap-secrets/static-cred/backup" { capabilities = ["read"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: LDAPAuthGroup
+metadata: {name: lab-ldap-group-namespace-admin}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: lab-ldap
+  name: root-namespace-admin
+  policies: [ldap-namespace-admin]
+  deletionPolicy: Delete
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: lab-ldap-policy-developer}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-developer
+  policy: |
+    path "lab-ldap-data/data/developer" { capabilities = ["read"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: LDAPAuthGroup
+metadata: {name: lab-ldap-group-developer}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: lab-ldap
+  name: root-developer
+  policies: [ldap-developer]
+  deletionPolicy: Delete
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: lab-ldap-policy-user}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-user
+  policy: |
+    path "lab-ldap-data/data/user" { capabilities = ["read"] }
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: lab-ldap-policy-personal}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-personal
+  policy: |
+    path "lab-ldap-data/data/personal" { capabilities = ["read"] }
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: lab-ldap-session}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-session
+  policy: |
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+    path "auth/token/lookup-self" { capabilities = ["read"] }
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {name: lab-ldap-inspect}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: ldap-inspect
+  policy: 'path "sys/capabilities-self" { capabilities = ["update"] }'

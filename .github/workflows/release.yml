@@ -18,10 +18,6 @@ concurrency:
   group: ${{ github.event_name == 'push' && 'release' || 'release-dry-run' }}
   cancel-in-progress: false
 
-env:
-  # renovate: datasource=docker depName=moby/buildkit
-  BUILDKIT_IMAGE: moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
-
 jobs:
   verify-tag:
     outputs:
@@ -86,6 +82,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      builder: ${{ steps.version.outputs.builder }}
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       image: ${{ steps.version.outputs.image }}
@@ -110,7 +107,10 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = push ]; then tag=$REF_NAME; else tag=$INPUT_VERSION; fi
           hack/release/check-version.sh "$tag"
+          builder=$(awk '$1 == "BUILDKIT_IMAGE" && $2 == "?=" {print $3}' inventory/tools.mk)
+          [[ $builder =~ ^moby/buildkit:v[0-9]+[.][0-9]+[.][0-9]+@sha256:[a-f0-9]{64}$ ]]
           {
+            echo "builder=$builder"
             echo "tag=$tag"
             echo "version=${tag#v}"
             echo "image=ghcr.io/${REPOSITORY,,}"
@@ -176,7 +176,7 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+          driver-opts: image=${{ needs.version.outputs.builder }}
       - name: Build without registry or signing permissions
         env:
           TAG: ${{ needs.version.outputs.tag }}
@@ -231,16 +231,14 @@ jobs:
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           tar -xOf image.tar "blobs/sha256/${digest#sha256:}" | sha256sum | grep -q "^${digest#sha256:} "
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
+      - uses: ./.github/actions/setup-cosign # zizmor: ignore[self-repository]
       - name: Release dry-run
         env:
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
           IMAGE: ${{ needs.version.outputs.image }}
           CHART: ${{ needs.version.outputs.chart }}
           REPRODUCED_DIGEST: ${{ steps.build.outputs.digest }}
-          RELEASE_BUILDER: ${{ env.BUILDKIT_IMAGE }}
+          RELEASE_BUILDER: ${{ needs.version.outputs.builder }}
           IMAGE_OCI_TAR: ${{ github.workspace }}/.tmp/builds/image.tar
         run: make release-dry-run
       - uses: ./.github/actions/release-quality # zizmor: ignore[self-repository]
@@ -346,15 +344,14 @@ jobs:
           done
       - name: Vulnerability gate
         env:
+          RELEASE_BUILDER: ${{ needs.version.outputs.builder }}
           PLATFORMS: ${{ steps.platforms.outputs.platforms }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           REPRODUCED_DIGEST=$(cat .tmp/rebuild/rebuild.digest) SYFT=bin/syft hack/release/build-inputs.sh . "$DIGEST"
           PLATFORM_DIGESTS=$(jq -r '.[] | "\(.platform) \(.digest)"' <<<"$PLATFORMS") \
             GRYPE=bin/grype YQ=bin/yq hack/release/scan.sh sbom-*.spdx.json
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
+      - uses: ./.github/actions/setup-cosign # zizmor: ignore[self-repository]
       - name: Sign the image index and every platform image
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -502,9 +499,7 @@ jobs:
         run: |
           digest=$(HELM=bin/helm YQ=bin/yq ORAS=bin/oras hack/release/push-chart.sh "$TGZ" "$CHART")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
+      - uses: ./.github/actions/setup-cosign # zizmor: ignore[self-repository]
       # The second signature uses the legacy sha256-<digest>.sig tag, the only cosign layout Artifact Hub detects.
       - name: Sign and attest the chart
         env:
@@ -590,9 +585,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
+      - uses: ./.github/actions/setup-cosign # zizmor: ignore[self-repository]
       - name: Verify the image and chart signatures of this run
         run: |
           pin=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
@@ -665,9 +658,7 @@ jobs:
         run: hack/release/examples-bundle.sh "$VERSION" dist
       - name: Checksums
         run: (cd dist && sha256sum -- * > sha256sums.txt)
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
+      - uses: ./.github/actions/setup-cosign # zizmor: ignore[self-repository]
       - name: Sign the checksums
         run: cosign sign-blob --yes --bundle dist/sha256sums.txt.sigstore.json dist/sha256sums.txt
       - id: provenance

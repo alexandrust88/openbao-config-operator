@@ -23,7 +23,9 @@ spec:
   deletionPolicy: Orphan
   driftDetection: Enabled
   driftInterval: 1h
-  entityID: example
+  entityRef:
+    name: example
   managementPolicy: Manage
-  mountAccessor: example
+  mountRef:
+    name: example
   openbaoNamespace: example

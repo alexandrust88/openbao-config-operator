@@ -22,6 +22,7 @@ when it is absent. `make bao` downloads the pinned OpenBao release into `./bin`.
 
 | command | what it does |
 |---------|--------------|
+| `make build-manager` | compiles `./bin/manager` from the current sources without changing generated files or formatting |
 | `make build` | regenerates, formats, vets and builds `./bin/manager` |
 | `make test` | runs the unit and envtest tests |
 | `make lint` | runs golangci-lint |

@@ -6,6 +6,7 @@ on:
       - .github/workflows/dependency-track.yml
       - hack/release/check-version.sh
       - hack/release/dependency-track-lab.*
+      - hack/release/test_dependency_track.py
       - hack/release/export-sboms.sh
       - hack/release/chart-sbom.sh
   schedule:
@@ -34,6 +35,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure Docker Hub mirror
+        run: hack/ci/docker-mirror.sh
+      - name: Test the import client
+        run: python3 -B -m unittest discover -s hack/release -p test_dependency_track.py
       - name: Authenticate the published chart SBOM
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,6 +51,8 @@ jobs:
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
       - name: Import and read back the chart on an isolated Dependency-Track server
         env:
+          # renovate: datasource=docker depName=postgres
+          POSTGRES_IMAGE: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
           # renovate: datasource=docker depName=dependencytrack/apiserver
           DTRACK_IMAGE: dependencytrack/apiserver:5.2.3@sha256:d676e488cd25b4d4fc20c0354521ae0a647778da2c8bb81482b8959c32474535
           # renovate: datasource=docker depName=python
@@ -53,14 +60,29 @@ jobs:
         run: |
           docker pull "$CLIENT_IMAGE"
           docker pull "$DTRACK_IMAGE"
-          trap 'docker rm -fv dependency-track >/dev/null' EXIT
-          docker run -d --name dependency-track --network none --log-driver none \
-            --cap-drop ALL --security-opt no-new-privileges "$DTRACK_IMAGE"
-          docker run --rm --network container:dependency-track --read-only --user "$(id -u):$(id -g)" \
+          docker pull "$POSTGRES_IMAGE"
+          trap 'docker rm -fv dependency-track >/dev/null 2>&1 || true; docker rm -fv dtrack-db >/dev/null' EXIT
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          export POSTGRES_PASSWORD DT_DATASOURCE_PASSWORD="$POSTGRES_PASSWORD"
+          # DEX resolves its inherited hostname at startup. Only localhost exists on the loopback-only network.
+          docker run -d --name dtrack-db --network none --hostname localhost --log-driver none --user postgres \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e POSTGRES_USER=dtrack -e POSTGRES_DB=dtrack -e POSTGRES_PASSWORD "$POSTGRES_IMAGE"
+          timeout 90 bash -ec 'until docker exec dtrack-db pg_isready -q -h 127.0.0.1 -U dtrack; do sleep 2; done'
+          docker run -d --name dependency-track --network container:dtrack-db --log-driver none \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e DT_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/dtrack \
+            -e DT_DATASOURCE_USERNAME=dtrack -e DT_DATASOURCE_PASSWORD \
+            -e DT_TELEMETRY_SUBMISSION_DEFAULT_ENABLED=false "$DTRACK_IMAGE"
+          unset POSTGRES_PASSWORD DT_DATASOURCE_PASSWORD
+          docker run --rm --network container:dtrack-db --read-only --user "$(id -u):$(id -g)" \
             --cap-drop ALL --security-opt no-new-privileges \
             -v "$PWD/hack/release/dependency-track-lab.py:/lab.py:ro" \
             -v "$RUNNER_TEMP/chart.cdx.json:/chart.cdx.json:ro" \
-            "$CLIENT_IMAGE" python -I -B /lab.py "$RELEASE_TAG"
+            "$CLIENT_IMAGE" python -I -B /lab.py "$RELEASE_TAG" || {
+              docker inspect --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' dependency-track dtrack-db
+              exit 1
+            }
 
   report-failure:
     needs: import

@@ -14,6 +14,7 @@ import string
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import urllib.parse
@@ -24,6 +25,7 @@ import operator_lab as lab
 
 NAMESPACE = 'obco-lab-zitadel'
 ISSUER = 'http://zitadel.obco-lab-zitadel.svc:8080'
+LOGIN_POLICY = '/admin/v1/policies/login'
 # Update chart version and verified archive checksum together.
 CHART_VERSION = '10.5.0'
 CHART_SHA256 = 'e216ca1a9b19e9e2982e76a2cf49c446eeb3a02cdf167834977978acb880f019'
@@ -57,14 +59,27 @@ class API:
             data=None if data is None else json.dumps(data).encode(), headers={
                 'Host': 'zitadel.obco-lab-zitadel.svc:8080', 'Authorization': 'Bearer ' + self.token,
                 'Content-Type': 'application/json'})
-        try:
-            with self.opener.open(request, timeout=30) as response:
-                return json.load(response)
-        except urllib.error.HTTPError as error:
-            error.close()
-            raise RuntimeError(f'ZITADEL management API failed (HTTP {error.code}); response omitted') from None
-        except (urllib.error.URLError, ValueError, TimeoutError):
-            raise RuntimeError('ZITADEL management request failed; response omitted') from None
+        # Helm readiness can precede the first authenticated read. Never replay a mutation.
+        readiness = method == 'GET' and path == LOGIN_POLICY
+        delays = (0, 1, 2, 4, 8, 8, 8) if readiness else (0,)
+        for delay in delays:
+            if delay:
+                time.sleep(delay)
+            try:
+                with self.opener.open(request, timeout=10 if readiness else 30) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as error:
+                error.close()
+                reason = f'HTTP {error.code}'
+                if error.code not in (502, 503, 504):
+                    break
+            except (urllib.error.URLError, ConnectionError, TimeoutError):
+                reason = 'transport error'
+            except ValueError:
+                reason = 'invalid response'
+                break
+        service = path.split('/')[1]
+        raise RuntimeError(f'ZITADEL {service} API {method} failed ({reason}); response omitted')
 
 
 def action_script(project, client=None, name='obcoGroups'):
@@ -86,7 +101,7 @@ def action_script(project, client=None, name='obcoGroups'):
 
 def configure_password_only_fixture(api):
     # This API is bound to the fixed, disposable local instance, never a SaaS account.
-    policy = api.call('GET', '/admin/v1/policies/login').get('policy')
+    policy = api.call('GET', LOGIN_POLICY).get('policy')
     if not isinstance(policy, dict) or policy.get('allowUsernamePassword') is not True:
         raise RuntimeError('ZITADEL fixture requires an existing password-enabled login policy')
     if policy.get('forceMfa') or policy.get('forceMfaLocalOnly'):
@@ -122,8 +137,10 @@ def provision(api):
                 'profile': {'givenName': tenant, 'familyName': role, 'preferredLanguage': 'en'},
                 'email': {'email': username, 'isVerified': True},
                 'password': {'password': secret, 'changeRequired': False}})
-            api.call('POST', f'/management/v1/users/{user["userId"]}/grants', {'projectId': project, 'roleKeys': [group]})
-            state['users'].append({'namespace': tenant, 'role': role, 'username': username, 'password': secret, 'group': group, 'subject': user['userId']})
+            grant = api.call('POST', f'/management/v1/users/{user["userId"]}/grants',
+                             {'projectId': project, 'roleKeys': [group]})
+            state['users'].append({'namespace': tenant, 'role': role, 'username': username, 'password': secret,
+                                   'group': group, 'subject': user['userId'], 'grant_id': grant['userGrantId']})
             machine = api.call('POST', '/management/v1/users/machine', {'userName': f'obco-{tenant}-{role}',
                 'name': f'OpenBao {tenant} {role} machine', 'accessTokenType': 'ACCESS_TOKEN_TYPE_JWT'})
             api.call('POST', f'/management/v1/users/{machine["userId"]}/grants', {'projectId': machine_project, 'roleKeys': [group]})
@@ -154,7 +171,7 @@ def resources(values):
                     'env': [{'name': 'POSTGRES_PASSWORD', 'valueFrom': {'secretKeyRef': {'name': 'zitadel-postgres', 'key': 'password'}}}],
                     'readinessProbe': {'exec': {'command': ['pg_isready', '-U', 'postgres']}, 'initialDelaySeconds': 3},
                     'resources': {'requests': {'cpu': '50m', 'memory': '64Mi'}, 'limits': {'memory': '256Mi'}},
-                    'volumeMounts': [{'name': 'data', 'mountPath': '/var/lib/postgresql/data'}]}],
+                    'volumeMounts': [{'name': 'data', 'mountPath': '/var/lib/postgresql'}]}],
                 'volumes': [{'name': 'data', 'emptyDir': {}}]}}})]
 
 
@@ -250,10 +267,51 @@ def machine_tokens(current, port):
     return result
 
 
+def check_grant_change(api, bao, current, tenant):
+    """Demote a lab admin at the identity provider, then restore and verify a fresh login."""
+    user = next(u for u in current['users'] if u['namespace'] == tenant and u['role'] == 'admin')
+    if not user.get('grant_id', '').isdigit() or not user['subject'].isdigit():
+        raise RuntimeError('Missing ZITADEL grant identity. Recreate the disposable ZITADEL fixture.')
+    path = f'/management/v1/users/{user["subject"]}/grants/{user["grant_id"]}'
+    admin, reader = [tenant + '-admins'], [tenant + '-reads']
+
+    def roles():
+        grant = api.call('GET', path)['userGrant']
+        if grant['userId'] != user['subject'] or grant['projectId'] != current['project_id']:
+            raise RuntimeError('Unexpected ZITADEL grant owner or project')
+        return grant['roleKeys']
+
+    def change(target):
+        api.call('PUT', path, {'roleKeys': target})
+        deadline = time.monotonic() + 30
+        while roles() != target:
+            if time.monotonic() > deadline:
+                raise RuntimeError('ZITADEL role change did not converge')
+            time.sleep(1)
+
+    if roles() != admin:
+        raise RuntimeError('Unexpected initial ZITADEL admin grant')
+    try:
+        change(reader)
+        lab.browser_login(bao, current, tenant, 'admin', user, expect_denied=True)
+        lab.browser_login(bao, current, tenant, 'read', user)
+    finally:
+        observed = roles()
+        if observed == reader:
+            change(admin)
+        elif observed != admin:
+            raise RuntimeError('ZITADEL role changed concurrently. Refusing to overwrite the grant.')
+    lab.browser_login(bao, current, tenant, 'admin', user)
+    print(f'{tenant}: fresh OIDC logins enforced ZITADEL admin demotion and restoration')
+
+
 def test():
     import jwt_lab
     with connect() as (bao, current, kube, port):
         lab.showcase(bao, current, kube, identity.NAMESPACE)
+        api = API(port, identity.read_secret('obco-bootstrap-pat', NAMESPACE)['pat'])
+        for tenant in lab.TENANTS:
+            check_grant_change(api, bao, current, tenant)
         human_tokens = jwt_lab.run(bao, current, kube, identity.NAMESPACE, identity.CONNECTION)
         jwt_lab.run_machine(bao, current, kube, machine_tokens(current, port), current['machine_project_id'],
                             identity.NAMESPACE, identity.CONNECTION, human_tokens=human_tokens)

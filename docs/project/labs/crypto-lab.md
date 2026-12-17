@@ -16,7 +16,7 @@ Docker, Kubernetes or provider accounts on your workstation. No repository secre
 | `bouncyhsm` | Network PKCS#11 simulator with persistent storage and three OpenBao raft nodes | Relevant pull requests, weekly schedule and manual runs |
 | `softhsm` | Direct PKCS#11 library and persistent token storage on one OpenBao node | Relevant pull requests, weekly schedule and manual runs |
 | `pki` | cert-manager, trust-manager, lego, OpenSSL and step CLI interoperability | Integration lab for affected PRs and nightly runs, crypto lab weekly and manually |
-| `nethsm` | Nitrokey's test container and its PKCS#11 module | Weekly schedule and manual runs |
+| `nethsm` | Nitrokey's test container and its PKCS#11 module | NetHSM harness pull requests, weekly schedule and manual runs |
 | `all` | All four profiles, each on a separate runner | Manual runs |
 
 SoftHSM uses a local token store. Its profile does not claim shared-HSM availability or raft
@@ -24,12 +24,18 @@ failover coverage. BouncyHSM provides the shared provider topology. NetHSM is a 
 compatibility check; an unsupported operation fails the job rather than being silently skipped.
 None of these simulators proves the physical protections or certification of a hardware HSM.
 
-The PKI profile covers root/child cert-manager issuance and authentication, explicit renewal, Secret
-recovery and cross-tenant denial. Root-scoped protocol probes cover CA trust rollover with TLS
-handshakes, ACME HTTP-01 against OpenBao, CRL/OCSP revocation, and intermediate signing by the step CLI
-running in its pinned container. The step probe exercises independent CA signing, not the step-ca
-HTTPS API. External CSR signing/import uses OpenBao's operational API because `PKIIssuer` does not
-model an external signing service; the remaining PKI configuration is reconciled through CRDs.
+The `pki` job runs the same `make lab-pki` target as the integration lab.
+It checks cert-manager authentication, issuance, explicit renewal and recovery
+after TLS Secret deletion in root, `lab-pki` and `lab-pki-2`. Each namespace
+has an independent CA. A signed CRL must reject the superseded certificate,
+accept its replacement and fail to validate certificates from both other tenants.
+See [how the certificate checks work](ldap-pki.md#pki-from-one-issuer-to-a-chain).
+
+Root-only probes cover CA trust rollover with TLS handshakes, ACME HTTP-01,
+CRL and OCSP status, and intermediate signing by the step CLI in a pinned
+container. The step probe uses the CLI directly. It does not exercise the step-ca
+HTTPS API. The harness calls OpenBao's operational API for external CSR signing
+and import because `PKIIssuer` does not model an external signing service.
 
 The HSM profiles pair incorrect-credential rejection with successful authentication at the provider
 interface (PKCS#11 or NetHSM REST); they do not test an incorrect PIN in the OpenBao external-key
@@ -56,14 +62,21 @@ BouncyHSM; NetHSM's test container is disposable, not a persistence or HA test.
 OpenBao uses the lab CA and HTTPS. BouncyHSM's simulator RPC and administration API stay inside the
 isolated kind network; they are not exposed as production services. NetHSM uses its bootstrapped
 certificate for HTTPS and a pinned certificate fingerprint for the PKCS#11 client.
+NetHSM authenticates each session separately. The lab mounts the generated operator
+credential in a read-only configuration file from an immutable Kubernetes Secret so
+OpenBao can look up keys in new sessions. The administrator credential stays with the
+provisioning process.
 
 ## Run the workflow
 
-The crypto workflow runs `bouncyhsm` and `softhsm` on pull requests that change the
-workflow, the HSM or NetHSM harness, `hack/lab/gitops/diagnostics.py`,
-`test/e2e/external_keys_test.go`, or Go files matching `externalkey*.go` under `api/`
-or `internal/controller/`. For a chart-only change, dispatch a manual run. Changes to
-PKI code and fixtures trigger the separate [integration lab](../verification.md#user-and-workload-integration-lab).
+On pull requests, [the workflow](../../../.github/workflows/crypto-lab.yml)
+selects `bouncyhsm` and `softhsm` for changes to its own file, the shared HSM
+harness, `hack/lab/gitops/diagnostics.py`, or the external key tests in
+`test/kind` and `test/integration`. It also watches the type and controller files
+for `PKIKey`, `PKIIssuer` and `TransitKey`. Changes confined to `hack/lab/nethsm/` run only
+`nethsm`. Changes to that directory alongside other files run all three HSM profiles.
+For a chart-only change, dispatch a manual run. Changes to PKI code and
+fixtures also select `pki` in the [integration lab](../../tutorials/local-lab.md#choose-a-scenario).
 
 For a manual run, open **Actions → crypto lab → Run workflow**, select your branch and profile.
 GitHub requires the workflow file to exist on the default branch before manual dispatch is available.

@@ -1,0 +1,41 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: BaoNamespace
+metadata:
+  name: lab-vega
+spec:
+  connectionRef: {name: lab-openbao}
+  name: lab-vega
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: radar-vega
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-vega
+  path: radar
+  type: lab-auth-radius
+  pluginRef: {name: lab-auth-radius}
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: radar-vega-captain
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-vega
+  name: radar-captain
+  policy: |
+    path "sys/policies/acl/radar-captain" { capabilities = ["read"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: radar-vega-guest
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-vega
+  name: radar-guest
+  policy: |
+    path "auth/token/revoke-self" { capabilities = ["update"] }

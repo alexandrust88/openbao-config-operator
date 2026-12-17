@@ -34,7 +34,7 @@ internal/refs                  flexible reference resolution (literal, OpenBao n
 internal/importer              reads a live server for obc-import
 internal/controller/<group>    one adapter file and Setup<Kind> func per kind
 test/integration               envtest + real `bao server -dev` (build tag integration)
-test/e2e                       kind cluster + Helm chart + OpenBao (build tag e2e)
+test/kind                       kind cluster + Helm chart + OpenBao (Chainsaw)
 config/, charts/               kustomize and Helm; CRDs and RBAC in both are generated
 docs/                          architecture, kind catalogue, ADRs, backlog, tech debt
 ```
@@ -111,6 +111,14 @@ and directory under the root and can write unrelated CRDs into `config/crd/bases
 for the whole tree; use it when you own the whole change. CI runs `make verify-generated` and
 fails on any diff or untracked generated file.
 
+## Lab naming
+
+Use varied aviation names (falcon, comet, concorde) and Greek labels
+(alpha, beta, gamma, theta) for new disposable fixtures. Seed random choices
+for reproducible assertions. Keep shared namespace IDs and API paths stable.
+For ownership and isolation tests, reuse the exact same target name across
+contenders and scopes.
+
 ## Verification
 
 Run the narrowest check that proves the change first, then widen. Report the exact commands and
@@ -140,7 +148,7 @@ make test-e2e
   starts no cluster; `test` starts `bao server -dev` for a few packages when
   `bao` is available and skips them otherwise.
 - `make test-integration` runs every scenario against the pinned `bao` binary.
-- `make test-e2e` needs Docker, kind, kubectl and Helm; it creates and deletes a local kind cluster.
+- `make test-e2e` needs Docker, kubectl, jq and Python 3; it creates and deletes a local kind cluster.
 
 ## Hard rules
 

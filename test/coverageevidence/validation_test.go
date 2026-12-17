@@ -126,32 +126,39 @@ func TestFixtureEvidenceRequiresMatchingLeaf(t *testing.T) {
 	}
 }
 
-func TestGinkgoEvidenceReference(t *testing.T) {
+func TestChainsawEvidenceReference(t *testing.T) {
 	root := t.TempDir()
-	source := `package sample
- var _ = Describe("suite", func() {
-  It("reads remote values", func() {})
-  ginkgo.It("accepts qualified calls", func() {})
-  It(titleVariable, func() {})
-  Describe("not an It", func() {})
- })
- `
-	if err := os.WriteFile(filepath.Join(root, "ginkgo_test.go"), []byte(source), 0600); err != nil {
-		t.Fatal(err)
+	for path, content := range map[string]string{
+		"chainsaw-test.yaml": `kind: Test
+spec:
+  steps:
+    - name: create
+      try:
+        - apply: {file: sample.yaml}
+    - name: read
+      try:
+        - script: {content: "bao read -field=remote path"}
+    - name: escape
+      try:
+        - apply: {file: ../sample.yaml}
+`,
+		"sample.yaml": "kind: Demo\nspec: {local: value}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, tc := range []struct {
-		title string
-		valid bool
+		step, leaf string
+		valid      bool
 	}{
-		{"reads remote values", true}, {"accepts qualified calls", true},
-		{"remote values", false}, {"not an It", false}, {"titleVariable", false}, {"", false},
+		{"create", "local", true}, {"read", "remote", true}, {"create", "remote", false}, {"read", "rem", false},
+		{"escape", "local", false}, {"missing", "remote", false}, {"", "remote", false},
 	} {
-		t.Run(tc.title, func(t *testing.T) {
-			err := referenceExists(root, "ginkgo_test.go#It:"+tc.title, "remote")
-			if (err == nil) != tc.valid {
-				t.Fatalf("valid=%v, error=%v", tc.valid, err)
-			}
-		})
+		err := referenceExists(root, "chainsaw-test.yaml#step:"+tc.step, tc.leaf)
+		if (err == nil) != tc.valid {
+			t.Errorf("%+v: %v", tc, err)
+		}
 	}
 }
 

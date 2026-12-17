@@ -4,6 +4,9 @@ inputs:
   directory:
     required: true
     description: Verified or locally generated release assets
+  scan-directory:
+    description: Platform SPDX inventories to scan, defaults to the release assets
+    required: false
 
 runs:
   using: composite
@@ -12,16 +15,9 @@ runs:
       shell: bash
       env:
         ASSETS: ${{ inputs.directory }}
-        # renovate: datasource=github-release-attachments depName=interlynk-io/sbomqs
-        SBOMQS_VERSION: v2.1.4
-        SBOMQS_SHA256: 74ad56c6cef4e2ddf301fde9e4700c14d4163e4cbb64a8263b3694ff8686698c
-        # renovate: datasource=github-release-attachments depName=openvex/vexctl
-        VEXCTL_VERSION: v0.4.4
-        VEXCTL_SHA256: d315e2778af88b999ad4bba30a08aa2677ed701638e16c341b6d57b43c1e064d
-        # renovate: datasource=github-release-attachments depName=aquasecurity/trivy
-        TRIVY_VERSION: v0.77.0
-        TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        SCAN_DIRECTORY: ${{ inputs.scan-directory || inputs.directory }}
       run: |
+        source hack/ci/quality-pins.sh
         tools=$(mktemp -d "$RUNNER_TEMP/quality.XXXXXXXX")
         cd "$tools"
         fetch() {

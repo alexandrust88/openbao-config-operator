@@ -1,0 +1,47 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: sparrow-root
+spec:
+  connectionRef: {name: lab-openbao}
+  path: sparrow
+  type: approle
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: sparrow-root
+spec:
+  connectionRef: {name: lab-openbao}
+  name: sparrow-session
+  policy: |
+    path "auth/token/lookup-self" { capabilities = ["read"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: AppRole
+metadata:
+  name: sparrow-root
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: sparrow
+  name: courier
+  bindSecretID: true
+  secretIDNumUses: 2
+  secretIDTTL: 15m
+  tokenTTL: 5m
+  tokenMaxTTL: 10m
+  tokenNoDefaultPolicy: true
+  policyRefs:
+    - name: sparrow-root
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: AppRoleSecretID
+metadata:
+  name: sparrow-root
+spec:
+  connectionRef: {name: lab-openbao}
+  roleRef: {name: sparrow-root}
+  numUses: 1
+  ttl: 10m
+  writeSecretRef: {name: sparrow-root-login}

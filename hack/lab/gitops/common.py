@@ -2,7 +2,7 @@
 """Disposable real-controller GitOps regression; Git contains configuration, never credentials."""
 import argparse
 import base64
-import importlib
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -55,6 +55,7 @@ def fixtures():
                            str(ROOT / 'gitops/config/root.yaml'), str(ROOT / 'gitops/config/child.yaml')]))
 
 
+@cache
 def policy():
     return next(obj['spec']['policy'] for obj in fixtures() if obj['metadata']['name'] == 'root-reader')
 
@@ -62,7 +63,7 @@ def policy():
 class Harness:
     def __init__(self):
         self.context = os.environ['LAB_CONTEXT']
-        if not self.context.startswith('kind-'):
+        if not re.fullmatch(r'kind-[a-z0-9][a-z0-9-]*', self.context):
             raise ValueError('Only disposable kind contexts are allowed')
         self.namespace = NAMESPACE
         self.public_url = os.environ.get('GITOPS_REPOSITORY', 'https://github.com/alexandrust88/openbao-config-operator.git')
@@ -92,15 +93,17 @@ class Harness:
         return json.loads(raw) if raw else {}
 
     def bootstrap(self):
+        token = secrets.token_urlsafe(32)
         self.apply({'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {'name': NAMESPACE}})
         self.apply({'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'openbao-e2e', 'namespace': 'openbao'},
-                    'stringData': {'seal-key': secrets.token_hex(32), 'token': secrets.token_urlsafe(32)}})
-    def connect_credentials(self):
-        token = self.get('secret', 'openbao-e2e', 'openbao')['data']['token']
-        self.apply({'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'gitops-bootstrap', 'namespace': NAMESPACE}, 'data': {'token': token}})
+                    'stringData': {'seal-key': secrets.token_hex(32), 'token': token}})
+        return token
+
+    def connect_credentials(self, token):
+        self.apply({'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'gitops-bootstrap', 'namespace': NAMESPACE},
+                    'stringData': {'token': token}})
         ca = self.get('configmap', 'openbao-ca', 'openbao')['data']['ca.crt']
         self.apply({'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'openbao-ca', 'namespace': NAMESPACE}, 'data': {'ca.crt': ca}})
-        return base64.b64decode(token).decode()
 
     def wait_resources(self):
         for obj in fixtures():
@@ -187,6 +190,24 @@ def assert_role_access(bao, tenant):
             raise RuntimeError('Unable to revoke the fixture login token')
 
 
+def check_delivery(h, provider, drift):
+    name = provider.__name__
+    if name not in ('argocd', 'flux') or drift == policy():
+        raise ValueError('Expected a supported provider and a distinct drift policy')
+    env = dict(os.environ, GITOPS_REVISION=h.revision, GITOPS_POLICY=policy(), GITOPS_DRIFT=drift)
+    if name == 'flux':
+        source = h.get('gitrepositories.source.toolkit.fluxcd.io', provider.SOURCE, provider.NAMESPACE)
+        artifact = source['status']['artifact']['revision']
+        if not provider.matches_revision(artifact, h.revision):
+            raise RuntimeError('Flux artifact no longer matches the tested commit')
+        env['GITOPS_ARTIFACT'] = artifact
+    out = os.environ.get('RUNNER_TEMP') or Path(os.environ['KUBECONFIG']).parent
+    result = subprocess.run(['hack/e2e/check-kind.sh', 'test/gitops-kind/' + name,
+                             str(out), h.context, 'gitops'], cwd=ROOT, env=env)
+    if result.returncode:
+        raise RuntimeError('Chainsaw GitOps delivery checks failed')
+
+
 def regression(h, provider, bao):
     h.wait_resources()
     assert_live(bao)
@@ -194,9 +215,7 @@ def regression(h, provider, bao):
         assert_role_access(bao, tenant)
     print('Public Git configuration: root/tenant auth, ACL denials and transit round trips passed', flush=True)
     drift = 'path "gitops-kv/data/app/*" { capabilities = ["read"] }'
-    for tenant in ('root', 'child'):
-        h.kubectl('-n', NAMESPACE, 'patch', 'aclpolicies.sys.obco.dev', tenant + '-reader', '--type=merge', '-p', json.dumps({'spec': {'policy': drift}}))
-    eventually(lambda: all(h.get('aclpolicies.sys.obco.dev', t + '-reader', NAMESPACE)['spec']['policy'] == policy() for t in ('root', 'child')), 'GitOps Kubernetes drift repair')
+    check_delivery(h, provider, drift)
     for tenant in ('root', 'child'):
         if bao.request(tenant, 'PUT', 'sys/policies/acl/gitops-reader', {'policy': drift})[0] != 204:
             raise RuntimeError('Unable to introduce OpenBao policy drift')
@@ -212,17 +231,19 @@ def main():
     parser.add_argument('provider', choices=('argocd', 'flux'))
     args = parser.parse_args()
     h = Harness()
-    h.bootstrap()
+    token = h.bootstrap()
     print('Private bootstrap material ready', flush=True)
     if args.provider == 'argocd':
+        import argocd as provider
         import database_regression
         database_regression.prepare(h)
-    provider = importlib.import_module(args.provider)
+    else:
+        import flux as provider
     provider.install(h)
     provider.wait(h, h.revision, phase='infrastructure')
     eventually(lambda: statefulset_ready(h.get('statefulset', 'openbao', 'openbao')),
                'OpenBao StatefulSet current generation and all replicas Ready', timeout=300)
-    token = h.connect_credentials()
+    h.connect_credentials(token)
     provider.wait(h, h.revision, phase='all')
     with identity.forward('openbao', 'openbao-active', 8200) as bao_port:
         ca = h.get('configmap', 'openbao-ca', 'openbao')['data']['ca.crt']

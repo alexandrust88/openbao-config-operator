@@ -1,0 +1,17 @@
+apiVersion: chainsaw.kyverno.io/v1alpha2
+kind: Configuration
+metadata:
+  name: kind-regression
+spec:
+  execution:
+    parallel: 1
+    failFast: false
+  timeouts:
+    apply: 45s
+    assert: 150s
+    exec: 4m
+    delete: 2m
+    cleanup: 2m
+  report:
+    format: JUNIT-STEP
+    name: junit

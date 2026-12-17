@@ -1,0 +1,102 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: BaoNamespace
+metadata:
+  name: lab-nimbus
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: lab-nimbus
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: oriole-nimbus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-nimbus
+  deletionPolicy: Orphan
+  path: oriole
+  type: userpass
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: oriole-nimbus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-nimbus
+  deletionPolicy: Orphan
+  name: oriole-session
+  policy: |
+    path "auth/token/lookup-self" { capabilities = ["read"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: UserpassUser
+metadata:
+  name: oriole-nimbus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-nimbus
+  deletionPolicy: Orphan
+  mountPath: oriole
+  name: navigator
+  passwordSecretRef:
+    name: oriole-nimbus-login
+    key: password
+  policyRefs:
+    - name: oriole-nimbus
+  tokenTTL: 5m
+  tokenNoDefaultPolicy: true
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntity
+metadata:
+  name: oriole-nimbus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-nimbus
+  deletionPolicy: Orphan
+  name: oriole-navigator
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntityAlias
+metadata:
+  name: oriole-nimbus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-nimbus
+  deletionPolicy: Orphan
+  creationPolicy: CreateOrAdopt
+  aliasName: navigator
+  mountRef: {name: oriole-nimbus}
+  entityRef: {name: oriole-nimbus}
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: MFAMethod
+metadata:
+  name: oriole-nimbus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-nimbus
+  deletionPolicy: Orphan
+  totp:
+    issuer: oriole-nimbus
+    algorithm: SHA256
+    digits: 8
+    period: 30s
+    skew: 1
+    maxValidationAttempts: 5
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: MFALoginEnforcement
+metadata:
+  name: oriole-nimbus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-nimbus
+  deletionPolicy: Orphan
+  mfaMethods:
+    - methodRef: {name: oriole-nimbus}
+  authMounts:
+    - mountRef: {name: oriole-nimbus}

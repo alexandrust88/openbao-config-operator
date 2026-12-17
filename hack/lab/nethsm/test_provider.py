@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import ssl
 import unittest
@@ -11,6 +12,17 @@ spec.loader.exec_module(profile)
 
 
 class ClientTests(unittest.TestCase):
+    key_list = b'[{"id":"hsmsigning"},{"id":"hsmencryption"}]'
+
+    def test_operator_must_see_both_keys(self):
+        for payload in (b'[]', b'[{"id":"hsmsigning"}]', b'[{"id":"hsmencryption"}]', b'{}'):
+            good, bad = Mock(), Mock()
+            good.request.return_value = payload
+            bad.request.side_effect = profile.APIError("GET", "keys", 401)
+            with self.subTest(payload=payload), patch.object(profile, "Client", side_effect=[good, bad]):
+                with self.assertRaisesRegex(profile.exercise.HarnessError, "both provisioned keys"):
+                    profile.check_operator(8443, "certificate", "correct-password")
+
     def test_uses_supplied_trust_and_disables_redirects(self):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         with patch.object(profile.ssl, "create_default_context", return_value=context) as trust, \
@@ -45,6 +57,7 @@ class ClientTests(unittest.TestCase):
 
     def test_operator_password_denial_is_paired_with_success(self):
         good, bad = Mock(), Mock()
+        good.request.return_value = self.key_list
         bad.request.side_effect = profile.APIError("GET", "keys", 401)
         with patch.object(profile, "Client", side_effect=[good, bad]):
             profile.check_operator(8443, "certificate", "correct-password")
@@ -54,12 +67,15 @@ class ClientTests(unittest.TestCase):
         self.assertNotEqual(good.auth, bad.auth)
 
     def test_operator_probe_rejects_wrong_password_success(self):
-        with patch.object(profile, "Client", side_effect=[Mock(), Mock()]):
+        good = Mock()
+        good.request.return_value = self.key_list
+        with patch.object(profile, "Client", side_effect=[good, Mock()]):
             with self.assertRaisesRegex(RuntimeError, "accepted an incorrect operator password"):
                 profile.check_operator(8443, "certificate", "correct-password")
 
     def test_operator_probe_does_not_treat_server_failure_as_auth_denial(self):
         good, bad = Mock(), Mock()
+        good.request.return_value = self.key_list
         bad.request.side_effect = profile.APIError("GET", "keys", 500)
         with patch.object(profile, "Client", side_effect=[good, bad]):
             with self.assertRaises(profile.APIError) as error:
@@ -72,6 +88,30 @@ class ClientTests(unittest.TestCase):
         with patch.object(profile, "Client", return_value=good):
             with self.assertRaises(profile.APIError):
                 profile.check_operator(8443, "certificate", "correct-password")
+
+    def test_fresh_pkcs11_sessions_have_operator_access(self):
+        pin = profile.secrets.token_urlsafe(32)
+        with patch.dict(profile.os.environ, GITHUB_ACTIONS="true", LAB_HSM_IMAGE="fixture"), \
+                patch.object(profile, "deploy", return_value="certificate"), \
+                patch.object(profile.ssl, "PEM_cert_to_DER_cert", return_value=b"fixture"), \
+                patch.object(profile.lab, "forward"), patch.object(profile, "Client"), \
+                patch.object(profile, "prepare", return_value=(pin, b"public")), \
+                patch.object(profile, "check_operator"), patch.object(profile.lab, "kube") as kube, \
+                patch.object(profile.hsm, "rollout") as rollout, patch.object(profile.exercise, "run") as run:
+            profile.main()
+
+        self.assertEqual(kube.call_args.args, ("create", "-f", "-"))
+        secret = json.loads(kube.call_args.kwargs["data"])
+        self.assertEqual(secret["kind"], "Secret")
+        self.assertIs(secret["immutable"], True)
+        self.assertEqual(secret["metadata"]["namespace"], "openbao")
+        self.assertEqual(rollout.call_args.kwargs["secret_mount"], (secret["metadata"]["name"], "/etc/nethsm"))
+        self.assertNotIn(pin, repr(rollout.call_args))
+        slot, = json.loads(secret["stringData"]["p11nethsm.conf"])["slots"]
+        self.assertNotIn("administrator", slot)
+        self.assertEqual(slot["operator"]["username"], "operator")
+        self.assertTrue(slot["operator"].get("password") == pin == run.call_args.args[1]["pin"])
+        self.assertEqual(slot["instances"][0]["sha256_fingerprints"], [profile.hashlib.sha256(b"fixture").hexdigest()])
 
     def test_seed_uses_supported_rsa_mechanisms(self):
         client = Mock()

@@ -43,7 +43,7 @@ The operator uses that connection’s permissions to write the policy in OpenBao
 confirm the policy was applied by checking [the status conditions](reference/status-and-events.md#observedgeneration).
 Both `Ready` and `Synced` must be `True` for the policy’s current generation.
 
-[Compare approaches](concepts/why.md) or review the [architecture decisions](adr/README.md).
+[Follow a reconciliation](architecture.md) · [Compare approaches](concepts/why.md) · [Architecture decisions](adr/README.md)
 
 !!! note "Before using the operator in production"
     Check [compatibility](reference/compatibility.md), [known limitations](reference/limitations.md)
@@ -109,6 +109,16 @@ Both `Ready` and `Synced` must be `True` for the policy’s current generation.
     [:octicons-arrow-right-24: Security](security.md)
 
 </div>
+
+## See the operator in action
+
+[Choose a lab](tutorials/local-lab.md#choose-a-scenario) to run in GitHub Actions or on a disposable kind cluster.
+Each scenario checks the outcome from the perspective of an application or operator.
+
+- [Change group access](project/labs/ldap-pki.md#large-oidc-groups-and-permission-changes) and see which permissions a Keycloak user with 300 memberships retains.
+- [Follow an LDAP or FreeIPA login](project/labs/ldap-pki.md#follow-an-identity-from-login-to-certificate-encryption) through a templated ACL, certificate signing and Transit encryption.
+- [Check certificate revocation](project/labs/ldap-pki.md#pki-from-one-issuer-to-a-chain) with cert-manager in root and two child namespaces.
+- [Resolve competing claims](project/labs/ldap-pki.md#when-two-resources-claim-one-openbao-path) when two connections point to one policy.
 
 ## Where it fits
 

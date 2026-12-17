@@ -1,0 +1,12 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: transfer-leaves
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  path: transfer-leaves
+  type: pki
+  maxLeaseTTL: 168h

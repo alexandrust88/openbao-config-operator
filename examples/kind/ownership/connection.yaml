@@ -1,0 +1,8 @@
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoConnection
+metadata: {name: ownership-secondary, namespace: obco-lab}
+spec:
+  serverRef: {name: lab-openbao}
+  auth:
+    token:
+      secretRef: {name: lab-bootstrap, key: token}

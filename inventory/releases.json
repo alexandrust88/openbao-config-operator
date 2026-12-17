@@ -1,0 +1,12 @@
+{
+  "repository": "alexandrust88/openbao-config-operator",
+  "fixture": "v1.0.0",
+  "releases": {
+    "v1.0.0": {
+      "commit": "8c24d3107eeb38955779c38cb43593c0109595ed",
+      "imageDigest": "sha256:1921599d6dea562ff0e2033324a1645be1a0cc5e77fb05a0cf3ec1bab82a7c82",
+      "legacyEvidence": true,
+      "amd64SpdxSha256": "c99d5278b992419627afa66dd9d8c673c47131a226ee9a489c5fe885f4c76c3f"
+    }
+  }
+}

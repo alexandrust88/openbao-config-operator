@@ -89,7 +89,7 @@ type AccessGrantSpec struct {
 	// +optional
 	MountPath string `json:"mountPath,omitempty"`
 
-	// Accessor of the Kubernetes auth method the roles are created on, as listed by sys/auth. Set exactly one of mountPath, mountAccessor and authMountRef. Example: auth_kubernetes_1a2b3c4d
+	// Accessor of the Kubernetes auth method the roles are created on, as listed by sys/auth. Set exactly one of mountPath, mountAccessor and authMountRef. Prefer authMountRef for an operator-managed mount.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=128
 	// +optional

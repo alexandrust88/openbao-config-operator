@@ -22,6 +22,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from saas.operator_lab import readiness
+
 ROOT = Path(__file__).resolve().parents[2]
 CONTEXT = os.environ.get("LAB_CONTEXT", "kind-openbao-config-operator-lab")
 NAMESPACE = os.environ.get("LAB_NAMESPACE", "obco-lab")
@@ -44,10 +46,14 @@ class KubectlError(RuntimeError):
         self.stderr = stderr
 
 
-def kube(*args, data=None):
-    if not CONTEXT.startswith("kind-"):
+def kubectl_command(*args):
+    if not re.fullmatch(r"kind-[a-z0-9][a-z0-9-]*", CONTEXT):
         raise RuntimeError("identity lab requires an explicitly named kind context")
-    result = subprocess.run(["kubectl", "--context", CONTEXT, *args], input=data,
+    return ["kubectl", "--context", CONTEXT, *args]
+
+
+def kube(*args, data=None):
+    result = subprocess.run(kubectl_command(*args), input=data,
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
     if result.returncode:
         # kubectl errors can echo Secret patches; do not include its output here.
@@ -94,22 +100,25 @@ def cr(kind, name, spec, tenant="root"):
 def wait_ready(objects, timeout=300):
     deadline = time.monotonic() + timeout
     pending = objects[:]
+    waiting = [f'{item["kind"]}/{item["metadata"]["name"]}' for item in pending]
     while pending and time.monotonic() < deadline:
         remaining = []
+        waiting = []
         for item in pending:
             name = item["metadata"]["name"]
             current = json.loads(kube("-n", item["metadata"]["namespace"], "get",
                                       item["kind"] + "." + item["apiVersion"].split("/")[0], name, "-o", "json"))
             generation = current["metadata"].get("generation", 1)
             conditions = current.get("status", {}).get("conditions", [])
-            settled = {c["type"] for c in conditions if c["status"] == "True" and c.get("observedGeneration") == generation}
-            if not {"Ready", "Synced"}.issubset(settled):
+            detail = readiness(conditions, generation)
+            if detail:
                 remaining.append(item)
+                waiting.append(f'{item["kind"]}/{name} ({detail})')
         pending = remaining
         if pending:
             time.sleep(2)
     if pending:
-        raise RuntimeError("not Ready: " + ", ".join(x["metadata"]["name"] for x in pending))
+        raise RuntimeError("not Ready: " + ", ".join(waiting))
 
 
 def credentials():
@@ -144,11 +153,19 @@ def realm(values):
             "clients": clients, "users": users}
 
 
+def tenant_kv(tenant, kv, *paths):
+    objects = [cr("SecretsMount", tenant + "-kv", {"path": kv, "type": "kv", "options": {"version": "2"}}, tenant)]
+    for path in paths:
+        objects.append(cr("KVSecret", tenant + "-" + path.replace("/", "-"), {"mountPath": kv, "path": path,
+                          "dataFrom": [{"secretRef": {"name": tenant + "-seed"}}]}, tenant))
+    return objects
+
+
 def tenant_objects(tenant):
     kv = "lab-kv" if tenant == "root" else "kv"
     mount = "lab-oidc" if tenant == "root" else "oidc"
-    objects = [cr("SecretsMount", tenant + "-kv", {"path": kv, "type": "kv", "options": {"version": "2"}}, tenant),
-               cr("AuthMount", tenant + "-oidc", {"path": mount, "type": "oidc"}, tenant),
+    objects = tenant_kv(tenant, kv, "app/config", "shared/config")
+    objects += [cr("AuthMount", tenant + "-oidc", {"path": mount, "type": "oidc"}, tenant),
                cr("JWTAuthConfig", tenant + "-oidc", {"mountPath": mount, "oidcDiscoveryURL": ISSUER,
                   "boundIssuer": ISSUER, "oidcClientID": "openbao",
                   "oidcClientSecretSecretRef": {"name": "identity-client", "key": "client-secret"},
@@ -176,9 +193,6 @@ def tenant_objects(tenant):
                 "policy": f'path "{kv}/data/shared/*" {{ capabilities = ["read"] }}\n'
                           'path "auth/token/revoke-self" { capabilities = ["update"] }'}, tenant),
                 cr("IdentityGroup", tenant + "-readers", {"name": "lab-readers", "type": "internal", "policies": ["lab-shared"]}, tenant)]
-    for path in ("app/config", "shared/config"):
-        objects.append(cr("KVSecret", tenant + "-" + path.replace("/", "-"), {"mountPath": kv, "path": path,
-                          "dataFrom": [{"secretRef": {"name": tenant + "-seed"}}]}, tenant))
     return objects
 
 
@@ -209,15 +223,26 @@ def up():
     for tenant in TENANTS:
         apply([secret(tenant + "-seed", NAMESPACE, {"value": "lab-" + tenant + "-initial"})])
         objects += tenant_objects(tenant)
-    apply(objects)
-    wait_ready(objects)
+    # Finish binding the external aliases before nesting their groups in the shared readers group.
+    stages = ({"AuthMount", "SecretsMount", "ACLPolicy"},
+              {"JWTAuthConfig", "IdentityGroup", "KVSecret"},
+              {"JWTAuthRole", "IdentityGroupAlias"},
+              {"IdentityGroupMembership"})
+    unknown = {item["kind"] for item in objects} - set().union(*stages)
+    if unknown:
+        raise ValueError(f"unhandled identity resources: {sorted(unknown)}")
+    deadline = time.monotonic() + 300
+    for kinds in stages:
+        batch = [item for item in objects if item["kind"] in kinds]
+        apply(batch)
+        wait_ready(batch, timeout=deadline - time.monotonic())
     print("Identity CRDs Ready: root, lab-alpha and lab-beta; external groups nested in internal readers")
 
 
 @contextlib.contextmanager
 def forward(namespace, service, port):
-    proc = subprocess.Popen(["kubectl", "--context", CONTEXT, "-n", namespace, "port-forward", "svc/" + service,
-                             ":" + str(port)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    command = kubectl_command("-n", namespace, "port-forward", "--address=127.0.0.1", "svc/" + service, ":" + str(port))
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     found = []
     event = threading.Event()
     def drain():
@@ -226,10 +251,11 @@ def forward(namespace, service, port):
             if match and not found:
                 found.append(int(match.group(1)))
                 event.set()
+        event.set()
     thread = threading.Thread(target=drain, daemon=True)
     thread.start()
     try:
-        if not event.wait(30):
+        if not event.wait(30) or not found or proc.poll() is not None:
             raise RuntimeError("port-forward did not start for " + service)
         yield found[0]
     finally:
@@ -247,8 +273,8 @@ class RouteHTTP(urllib.request.HTTPHandler):
         super().__init__()
         self.routes = routes
 
-    def http_open(self, req):
-        if req.host not in self.routes:
+    def default_open(self, req):
+        if req.type != "http" or req.host not in self.routes:
             raise RuntimeError("unexpected identity redirect host")
         address = self.routes[req.host]
         return self.do_open(lambda host, **kw: http.client.HTTPConnection(address, **kw), req)
@@ -282,12 +308,14 @@ class Bao:
                                                   urllib.request.HTTPSHandler(context=ssl.create_default_context(cadata=ca)))
         self.base = "https://127.0.0.1:" + str(port) + "/v1/"
 
-    def request(self, tenant, method, path, data=None, token=None, *, timeout=30):
+    def request(self, tenant, method, path, data=None, token=None, *, timeout=30, wrap_ttl=None):
         headers = {"Content-Type": "application/json"}
         if tenant != "root":
             headers["X-Vault-Namespace"] = "lab-" + tenant
         if token:
             headers["X-Vault-Token"] = token
+        if wrap_ttl:
+            headers["X-Vault-Wrap-TTL"] = wrap_ttl
         request = urllib.request.Request(self.base + path, method=method, headers=headers,
                                          data=json.dumps(data).encode() if data is not None else None)
         try:

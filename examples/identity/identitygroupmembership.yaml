@@ -46,17 +46,6 @@ spec:
 apiVersion: identity.obco.dev/v1alpha1
 kind: IdentityGroupMembership
 metadata:
-  name: obco-developers-legacy
-  namespace: openbao-config
-spec:
-  connectionRef:
-    name: openbao
-  groupID: 6f1e3c2a-0000-4000-8000-000000000002
-  entityID: 6f1e3c2a-0000-4000-8000-000000000001
----
-apiVersion: identity.obco.dev/v1alpha1
-kind: IdentityGroupMembership
-metadata:
   name: obco-developers-operators
   namespace: openbao-config
 spec:
@@ -92,15 +81,3 @@ spec:
   memberGroupSelector:
     matchLabels:
       obco.example.com/nested-in: developers
----
-apiVersion: identity.obco.dev/v1alpha1
-kind: IdentityGroupMembership
-metadata:
-  name: obco-developers-legacy-group
-  namespace: openbao-config
-spec:
-  connectionRef:
-    name: openbao
-  groupRef:
-    name: obco-developers
-  memberGroupID: 6f1e3c2a-0000-4000-8000-000000000004

@@ -1,87 +1,68 @@
 ---
-title: Run the application OpenBao labs
+title: Test OpenBao credential delivery and Transit encryption on kind
 description: "Run the ESO credential-delivery and transit application labs from a clone of this repository."
 ---
 
-# Run the application labs
+# Test OpenBao credential delivery and Transit encryption on kind
 
-These labs are for contributors working in a clone. They start the disposable kind cluster,
-apply operator resources, and assert generation, rotation, encryption and access denials against
-real OpenBao. Consumer how-tos without the lab harness:
-[Generate an application credential and deliver it with ESO](../../tutorials/generated-credentials.md),
-[Encrypt application data with OpenBao transit](../../tutorials/application-encryption.md).
-
-## What it covers
-
-| Lab | Command | What it asserts |
-| --- | --- | --- |
-| ESO credential delivery | `make lab-eso` (after identity) | password reaches the ESO-owned Secret; generator-setting changes do not rotate; `refreshNonce` rotates and ESO delivers; unrelated keys stay out of the projection; deleting the Secret recreates the same password; tenant isolation; `Orphan` retains the OpenBao value |
-| Transit application | `make lab-transit` | workload Kubernetes auth encrypts and decrypts; rotation and rewrap; cross-key migration; access denials; destructive-delete guard |
+Choose the `eso` or `transit` profile in the [integration lab](../../tutorials/local-lab.md#choose-a-scenario)
+to run these checks in GitHub Actions. For deployment examples without the lab
+harness, see [Generate an application credential and deliver it with ESO](../../tutorials/generated-credentials.md)
+and [Encrypt application data with OpenBao Transit](../../tutorials/application-encryption.md).
 
 ## Prerequisites
 
-- Docker, and the tools the [local lab](../../tutorials/local-lab.md) lists.
-- From the repository root, a disposable kind cluster with TLS OpenBao and the operator:
+For a local run, use the [local lab prerequisites](../../tutorials/local-lab.md#prerequisites).
+Run these commands from the repository root, then choose one scenario.
 
 ```bash
+export LAB_CONTEXT=kind-openbao-config-operator-lab
 make lab-up
-export KUBECONFIG="$PWD/.tmp/lab/openbao-config-operator-lab/kubeconfig"
+export KUBECONFIG="$PWD/.tmp/lab/${LAB_CONTEXT#kind-}/kubeconfig"
 ```
 
-The ESO lab also needs the identity tenants and External Secrets Operator:
-
-```bash
-hack/lab/identity-up.sh
-make yq
-```
-
-## Run
-
-ESO credential delivery (installs ESO, applies
-`examples/recipes/generated-credentials/credentials.yaml` for the lab tenants, then runs the
-assertions):
+## Run the ESO profile
 
 ```bash
 make lab-eso
+kubectl -n obco-lab get randomsecrets,passwordpolicies
+kubectl -n obco-lab-alpha get externalsecrets,secrets
 ```
 
-Equivalent steps:
+The Make target creates both tenants and their KV mounts, configures Kubernetes auth
+using the namespace’s `kube-root-ca.crt` ConfigMap, installs External
+Secrets Operator (ESO) and applies the [credential manifests](../../../examples/recipes/generated-credentials/credentials.yaml)
+in `lab-alpha` and `lab-beta`. The assertions check the following transitions.
 
-```bash
-hack/lab/eso-up.sh
-hack/lab/eso-test.sh
-```
+| Change | Expected result |
+| --- | --- |
+| Create a credential and add an unrelated KV key | ESO projects only the password into the application Secret. |
+| Change generator settings | The stored password and KV version stay unchanged. |
+| Change `refreshNonce` | OpenBao gets a new password. ESO delivers it and the unrelated KV key survives. |
+| Delete the ESO-owned Secret | ESO recreates it with the same password. |
+| Remove the ExternalSecret and orphan the RandomSecret | The projection disappears. The OpenBao value survives deletion and re-adoption. |
+| Authenticate as the other tenant or attempt a write | OpenBao returns HTTP 403. |
 
-Transit application (builds `examples/apps/transit`, loads the image into kind, applies mounts,
-keys, policies and Kubernetes auth roles, runs the workload Jobs and lifecycle checks):
+## Run the Transit profile
+
+On a fresh lab, run the workload and inspect the operator resources.
 
 ```bash
 make lab-transit
-```
-
-That target runs `hack/lab/transit-test.sh`.
-
-## Inspect
-
-```bash
-export KUBECONFIG="$PWD/.tmp/lab/openbao-config-operator-lab/kubeconfig"
-kubectl -n obco-lab get randomsecrets,passwordpolicies
-kubectl -n obco-lab-alpha get externalsecrets,secrets
 kubectl -n obco-lab get transitkeys,kubernetesauthroles,aclpolicies
 ```
+
+The target builds `examples/apps/transit`, loads the image into kind and runs
+Kubernetes Jobs. The application uses Kubernetes authentication to encrypt and
+decrypt data. The harness checks rotation, rewrap, cross-key migration, denied
+operations and the destructive deletion guard. For a separate workload that
+encrypts a signed certificate and exercises the decryption version floor, see
+[the LDAP and FreeIPA scenarios](ldap-pki.md#follow-an-identity-from-login-to-certificate-encryption).
 
 The transit profile creates and deletes dedicated test keys. An absent deletion-test CR after a
 successful run is expected. Automatic rotation has a minimum one-hour period; a short run can
 verify configuration but cannot prove that an hour elapsed. External-key providers and
 cryptographic certification are outside these labs.
-
-To request a further ESO rotation by hand after the assertions:
-
-```bash
-kubectl --context kind-openbao-config-operator-lab -n obco-lab \
-  patch randomsecret alpha-application-password --type=merge \
-  -p '{"spec":{"refreshNonce":"rotation-2"}}'
-```
 
 ## Clean up
 

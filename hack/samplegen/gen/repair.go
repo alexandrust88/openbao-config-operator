@@ -141,7 +141,19 @@ func (g *generator) searchValue(s *apiextensions.JSONSchemaProps, name string, a
 func (g *generator) searchObject(
 	s *apiextensions.JSONSchemaProps, obj map[string]any, rules []apiextensions.ValidationRule, accept func(any) bool,
 ) (any, bool) {
-	muts := g.mutations(s, obj, referencedPaths(rules), ruleLiterals(rules))
+	paths := referencedPaths(rules)
+	// Keep named references ahead of server-generated IDs when repairing one-of rules.
+	for i, path := range paths {
+		if len(path) != 1 {
+			continue
+		}
+		base, ref := strings.CutSuffix(path[0], "Ref")
+		if _, hasID := obj[base+"ID"]; ref && (hasID || base == "mount") {
+			paths[i], paths[0] = paths[0], paths[i]
+			break
+		}
+	}
+	muts := g.mutations(s, obj, paths, ruleLiterals(rules))
 	budget := searchBudget
 	for k := 1; k <= len(muts); k++ {
 		combos := combinations(len(muts), k)

@@ -47,15 +47,3 @@ spec:
   entitySelector:
     matchLabels:
       obco.example.com/service: platform-ci
----
-apiVersion: identity.obco.dev/v1alpha1
-kind: IdentityEntityAlias
-metadata:
-  name: obco-legacy-approle
-  namespace: openbao-config
-spec:
-  connectionRef:
-    name: openbao
-  aliasName: obco-legacy-ci
-  mountAccessor: auth_approle_0a1b2c3d
-  entityID: 6f1e3c2a-0000-4000-8000-000000000001

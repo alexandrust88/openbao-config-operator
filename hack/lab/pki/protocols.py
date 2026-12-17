@@ -36,8 +36,10 @@ class API:
                                                   urllib.request.HTTPSHandler(context=self.tls))
         self.token = identity.read_secret('openbao-e2e', 'openbao')['token']
 
-    def raw(self, path, data=None, content_type='application/json'):
+    def raw(self, path, data=None, content_type='application/json', *, namespace=''):
         headers = {'X-Vault-Token': self.token, 'Content-Type': content_type}
+        if namespace:
+            headers['X-Vault-Namespace'] = namespace
         request = urllib.request.Request(self.base + path, headers=headers, data=data)
         try:
             with self.opener.open(request, timeout=30) as response:
@@ -194,6 +196,10 @@ def job(name, image, script, files, ports=None):
                         code = container.get('state', {}).get('terminated', {}).get('exitCode')
                         if isinstance(code, int):
                             exit_codes.append(code)
+                if name == 'pki-acme' and len(exit_codes) == 1:
+                    phase = {40: 'client setup', 41: 'account registration', 42: 'certificate issuance'}.get(exit_codes[0])
+                    if phase:
+                        raise RuntimeError('ACME probe failed during ' + phase)
                 raise RuntimeError('PKI probe Job failed: ' + name + '; container exit codes: ' + str(exit_codes))
             if any(c['type'] == 'Complete' and c['status'] == 'True' for c in conditions):
                 break
@@ -223,8 +229,11 @@ def acme(api):
                'spec': {'selector': {'pki-probe': 'pki-acme'}, 'ports': [{'port': 80, 'targetPort': 8080}]}})
     ca = json.loads(lab.kubectl('-n', 'openbao', 'get', 'configmap', 'openbao-ca', '-o', 'json'))['data']['ca.crt']
     script = ('export LEGO_CA_CERTIFICATES=/input/bao-ca.pem\n'
-              '/lego --path=/work/lego --server=' + address + '/acme/directory --accept-tos '
-              '--email=ci@example.invalid --domains=' + domain + ' --http --http.port=:8080 run >/work/output 2>&1\n'
+              '/lego run --path=/work/lego --server=' + address + '/acme/directory --accept-tos '
+              '--email=ci@example.invalid --domains=' + domain + ' --key-type=EC256 --enable-cn '
+              '--http --http.address=:8080 >/work/output 2>&1 || { '
+              'grep -qi "registration:" /work/output && exit 41; '
+              'grep -qi "obtain certificate:" /work/output && exit 42; exit 40; }\n'
               'cat /work/lego/certificates/' + domain + '.crt')
     certificate = job('pki-acme', LEGO_IMAGE, script, {'bao-ca.pem': ca}, [{'containerPort': 8080}])
     with tempfile.TemporaryDirectory(prefix='obco-acme-') as directory:
@@ -300,10 +309,49 @@ def step_intermediate(api):
     print('PASS: upstream step container signs Bao internal-key intermediate; imported chain issues valid TLS certificates')
 
 
-def test_protocols():
+def check_tenant_crls(chains, retired, crls):
+    with tempfile.TemporaryDirectory(prefix='obco-tenant-crl-') as tmp:
+        directory = Path(tmp)
+        for tenant, (ca, bundle) in chains.items():
+            leaf, end, chain = bundle.partition(b'-----END CERTIFICATE-----')
+            (directory / 'ca').write_bytes(ca)
+            (directory / 'chain').write_bytes(chain)
+            (directory / 'current').write_bytes(leaf + end + b'\n')
+            (directory / 'retired').write_bytes(retired[tenant])
+            verify = ('openssl', 'verify', '-no-CApath', '-CAfile', 'ca', '-untrusted', 'chain',
+                      '-crl_check', '-CRLfile', 'crl')
+            for issuer in lab.TENANTS:
+                (directory / 'crl').write_bytes(crls[issuer])
+                result = subprocess.run([*verify, 'current'], cwd=tmp, capture_output=True, timeout=30)
+                if (result.returncode == 0) != (tenant == issuer):
+                    raise RuntimeError(f'Unexpected CRL trust for {tenant} leaf against {issuer} CRL')
+            (directory / 'crl').write_bytes(crls[tenant])
+            result = subprocess.run([*verify, 'retired'], cwd=tmp, capture_output=True, timeout=30)
+            if result.returncode == 0 or b'certificate revoked' not in result.stderr:
+                raise RuntimeError(f'{tenant} CRL did not reject the retired cert-manager leaf as revoked')
+
+
+def revoke_retired_leaves(api, chains, retired):
+    if set(chains) != set(lab.TENANTS) or set(retired) != set(lab.TENANTS):
+        raise RuntimeError('Incomplete cert-manager revocation matrix')
+    crls = {}
+    for tenant, namespace in lab.TENANTS.items():
+        certificate = retired[tenant]
+        serial = subprocess.run(['openssl', 'x509', '-noout', '-serial'], input=certificate,
+                                check=True, capture_output=True, timeout=30).stdout.decode().strip()
+        payload = {'serial_number': bytes.fromhex(serial.removeprefix('serial=')).hex(':')}
+        api.raw('pki-intermediate/revoke', json.dumps(payload).encode(), namespace=namespace)
+        api.raw('pki-intermediate/crl/rotate', namespace=namespace)
+        crls[tenant] = api.raw('pki-intermediate/crl/pem', namespace=namespace)
+    check_tenant_crls(chains, retired, crls)
+    print('PASS: each tenant CRL rejects the retired cert-manager leaf and accepts its replacement')
+
+
+def test_protocols(chains, retired):
     lab.select_tenant('root')
     with identity.forward('openbao', 'openbao-active', 8200) as port:
         api = API(port)
+        revoke_retired_leaves(api, chains, retired)
         trust_rotation(api)
         acme(api)
         revocation(api)

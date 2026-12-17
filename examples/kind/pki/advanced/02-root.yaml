@@ -1,0 +1,41 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIIssuer
+metadata:
+  name: demo-ca-root
+  namespace: obco-lab
+spec:
+  connectionRef: {kind: BaoConnection, name: lab-openbao}
+  managementPolicy: Manage
+  driftDetection: Enabled
+  driftInterval: 30m
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: demo-ca
+  name: lab-root
+  type: root
+  key: {source: internal, type: ec, bits: 384}
+  certificate:
+    commonName: Disposable two-tier root
+    ttl: 8760h
+    maxPathLength: 1
+    altNames: [root.example.test, pki@example.test]
+    ipSANs: [192.0.2.10]
+    uriSANs: ["spiffe://example.test/ca/root"]
+    otherSANs: ["1.3.6.1.4.1.311.20.2.3;UTF8:root@example.test"]
+    excludeCNFromSANs: true
+    ou: [Platform]
+    organization: [Example]
+    country: [DE]
+    locality: [Berlin]
+    province: [Berlin]
+    streetAddress: [Example Street 1]
+    postalCode: ["10115"]
+    serialNumber: demo-root-ca
+    notBeforeDuration: 30s
+    permittedDNSDomains: [example.test]
+    signatureBits: 384
+    usePSS: false
+  leafNotAfterBehavior: err
+  usage: [issuing-certificates, crl-signing, ocsp-signing]
+  manualChain: [lab-root]
+  revocationSignatureAlgorithm: ECDSAWithSHA384

@@ -1,0 +1,69 @@
+apiVersion: identity.obco.dev/v1alpha1
+kind: OIDCAssignment
+metadata:
+  name: orion-crew
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  name: orion-crew
+  entities:
+    - entityRef: {name: orion-captain}
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: OIDCScope
+metadata:
+  name: orion-profile
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  name: orion-profile
+  template: '{"crew": {{identity.entity.name}}}'
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: OIDCKey
+metadata:
+  name: orion-signing
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  name: orion-signing
+  algorithm: RS256
+  allowedClientIDs: ["*"]
+  rotationPeriod: 24h
+  verificationTTL: 48h
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: OIDCClient
+metadata:
+  name: orion-console
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  name: orion-console
+  key: orion-signing
+  clientType: public
+  redirectURIs:
+    - http://localhost:8250/oidc/callback
+  assignments: [orion-crew]
+  idTokenTTL: 5m
+  accessTokenTTL: 5m
+  authorizationCode: true
+  clientCredentials: false
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: OIDCProvider
+metadata:
+  name: orion
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-orion
+  deletionPolicy: Orphan
+  name: orion
+  issuer: https://openbao-active.openbao.svc:8200
+  allowedClients:
+    - clientRef: {name: orion-console}
+  scopesSupported: [orion-profile]

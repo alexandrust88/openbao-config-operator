@@ -3,7 +3,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
+    controller-gen.kubebuilder.io/version: v0.23.0
     {{- with include "openbao-config-operator.crdAnnotations" . }}
     {{- . | nindent 4 }}
     {{- end }}
@@ -176,7 +176,7 @@ spec:
                   type: object
                   x-kubernetes-validations:
                     - message: exactly one of the fields in [secretRef configMapRef] must be set
-                      rule: '[has(self.secretRef),has(self.configMapRef)].filter(x,x==true).size() == 1'
+                      rule: (has(self.secretRef)?1:0)+(has(self.configMapRef)?1:0) == 1
                 rateLimit:
                   description: Client-side token bucket for the requests the operator sends to this server, shared by every connection to it. Unset means no limit.
                   properties:

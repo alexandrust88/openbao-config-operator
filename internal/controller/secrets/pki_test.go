@@ -856,3 +856,35 @@ func TestPKIReferencesRequireCurrentLiveObjects(t *testing.T) {
 		})
 	}
 }
+
+func TestPKIRoleNarrowing(t *testing.T) {
+	a := PKIRoleAdapter{}
+	role := fullPKIRole()
+	role.Spec.AllowedDomains = []string{"example.org"}
+	role.Spec.AllowBareDomains = nil
+	role.Spec.AllowIPSANs = new(false)
+	role.Spec.AllowedIPSANsCIDR = nil
+	role.Spec.AllowedURISANs = nil
+	role.Spec.AllowedOtherSANs = nil
+	role.Spec.AllowedSerialNumbers = nil
+	role.Spec.AllowedUserIDs = nil
+	desired, err := a.Desired(t.Context(), pkiFakeResolver{}, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared := []string{"allowed_ip_sans_cidr", "allowed_other_sans", "allowed_serial_numbers", "allowed_uri_sans", "allowed_user_ids"}
+	want := append([]string{"allow_bare_domains", "allow_ip_sans", "allowed_domains"}, cleared...)
+	if diff := engine.Diff(desired, goldenPKIRoleRead, a.Fields()); !slices.Equal(diff, want) {
+		t.Fatalf("stale role permissions = %v, want %v", diff, want)
+	}
+	restricted := maps.Clone(goldenPKIRoleRead)
+	restricted["allow_bare_domains"] = false
+	restricted["allow_ip_sans"] = false
+	restricted["allowed_domains"] = []any{"example.org"}
+	for _, key := range cleared {
+		restricted[key] = []any{}
+	}
+	if diff := engine.Diff(desired, restricted, a.Fields()); len(diff) != 0 {
+		t.Errorf("restricted role still differs in %v", diff)
+	}
+}

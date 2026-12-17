@@ -57,6 +57,24 @@ class AuthentikTests(unittest.TestCase):
                           if path == '/api/v3/core/users/' and body.get('type') == 'service_account'})
         self.assertTrue(all(token['intent'] == 'app_password' for token in tokens))
 
+    def test_startup_diagnostics_never_echo_provider_output(self):
+        with patch.object(authentik.identity, 'kube', return_value='private details: failed to listen on [::]:9000'):
+            self.assertEqual(authentik.server_failure(), 'listener startup')
+        with patch.object(authentik.identity, 'kube', return_value='private details'):
+            self.assertEqual(authentik.server_failure(), 'unknown server startup failure')
+
+    def test_bootstrap_uses_the_same_origin_as_oidc_discovery(self):
+        objects = authentik.deployment_objects(authentik.new_credentials())
+        env = next(o['stringData'] for o in objects if o['metadata']['name'] == 'authentik-config')
+        self.assertEqual(env.get('AUTHENTIK_WEB__BASE_URL'), authentik.ORIGIN)
+        self.assertNotIn('AUTHENTIK_BOOTSTRAP_PASSWORD_HASH', env)
+
+    def test_postgres_mount_includes_versioned_data_directory(self):
+        objects = authentik.deployment_objects(authentik.new_credentials())
+        deployment = next(obj for obj in objects if obj["kind"] == "Deployment")
+        postgres = deployment["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(postgres["volumeMounts"], [{"name": "data", "mountPath": "/var/lib/postgresql"}])
+
     def test_static_values_pin_image_and_keep_credentials_outside_chart(self):
         yq = os.environ.get('YQ') or str(authentik.identity.ROOT / 'bin/yq')
         values = json.loads(subprocess.check_output([yq, '-o=json', '.', str(authentik.VALUES_FILE)], text=True))
@@ -68,6 +86,8 @@ class AuthentikTests(unittest.TestCase):
         self.assertFalse(values['postgresql']['enabled'])
         for workload in ('server', 'worker'):
             self.assertIs(values[workload]['automountServiceAccountToken'], False)
+        env = {item['name']: item['value'] for item in values['global']['env']}
+        self.assertEqual(env['AUTHENTIK_OUTPOSTS__DISABLE_EMBEDDED_OUTPOST'], 'true')
         forbidden = {'password', 'secret_key', 'bootstrap_password', 'bootstrap_token'}
         def check_no_inline_credentials(value):
             if isinstance(value, dict):

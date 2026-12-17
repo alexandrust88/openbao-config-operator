@@ -11,6 +11,14 @@ import argocd
 
 
 class ArgoTests(unittest.TestCase):
+    def test_wait_does_not_mutate_pending_applications(self):
+        apps = [{'metadata': {'name': name}} for name in ('gitops-openbao', 'gitops-operator')]
+        with patch.object(argocd.time, 'monotonic', side_effect=[0, 1, 601]), patch.object(argocd.time, 'sleep'), \
+                patch.object(argocd.common.Harness, 'kubectl', return_value=json.dumps({'items': apps})) as kube:
+            with self.assertRaisesRegex(RuntimeError, 'did not converge'):
+                argocd.wait(object.__new__(argocd.common.Harness), 'a' * 40)
+            kube.assert_called_once_with('-n', 'argocd', 'get', 'applications', '-o', 'json')
+
     def test_checked_in_applications_reference_public_charts_and_git(self):
         rendered = subprocess.run(['kubectl', 'kustomize', str(argocd.EXAMPLES / 'applications')],
                                   text=True, capture_output=True, check=True).stdout
@@ -28,6 +36,14 @@ class ArgoTests(unittest.TestCase):
         self.assertEqual(len(digests), 2)
         self.assertTrue(all(len(value) == 64 for value in digests))
         self.assertIn('server:\n  enabled: true', values)
+
+    def test_projects_do_not_allow_secret_sync(self):
+        for path in sorted((argocd.EXAMPLES / 'projects').glob('gitops-*.yaml')):
+            with self.subTest(project=path.stem):
+                spec = argocd.read_object(path)['spec']
+                allowed = {rule['kind'] for rule in spec['namespaceResourceWhitelist']
+                           if rule['group'] in ('', '*')}
+                self.assertFalse({'Secret', '*'} & allowed)
 
     def test_config_project_cannot_manage_workloads_or_secrets(self):
         project = argocd.read_object(argocd.EXAMPLES / 'projects/gitops-config.yaml')['spec']

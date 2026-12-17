@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Explicitly dispatched NetHSM compatibility profile; credentials stay in memory."""
+"""NetHSM compatibility profile for disposable GitHub Actions clusters."""
 
 import base64
 import datetime
@@ -24,6 +24,11 @@ import provider as hsm
 IMAGE = "docker.io/nitrokey/nethsm:testing@sha256:23462d5342346872b3b5a8b09d140daf3a51f89ddfcdc3635f00e6d3afdcc85d"
 NAMESPACE = "obco-lab-nethsm"
 LIBRARY = "/usr/lib/nitrokey/libnethsm_pkcs11.so"
+
+KEY_MECHANISMS = {
+    "hsmencryption": ["RSA_Decryption_OAEP_SHA256"],
+    "hsmsigning": ["RSA_Signature_PKCS1", "RSA_Signature_PSS_SHA256"],
+}
 
 
 def deploy():
@@ -92,13 +97,18 @@ def check_operator(port, certificate, pin):
         client = Client(port, certificate, "")
         client.auth = base64.b64encode(("operator:" + password).encode()).decode()
         try:
-            client.request("GET", "keys")
+            payload = client.request("GET", "keys")
         except APIError as error:
             if accepted or error.status not in (401, 403):
                 raise
         else:
             if not accepted:
-                raise RuntimeError("NetHSM accepted an incorrect operator password")
+                raise exercise.HarnessError("NetHSM accepted an incorrect operator password")
+            keys = json.loads(payload)
+            if not isinstance(keys, list) or not KEY_MECHANISMS.keys() <= {
+                key.get("id") for key in keys if isinstance(key, dict)
+            }:
+                raise exercise.HarnessError("NetHSM operator cannot see both provisioned keys")
 
 
 def prepare(client):
@@ -108,10 +118,7 @@ def prepare(client):
         "adminPassphrase": base64.b64decode(client.auth).decode().split(":", 1)[1],
         "systemTime": datetime.datetime.now(datetime.timezone.utc).isoformat()}, authenticated=False)
     client.request("PUT", "users/operator", {"realName": "CI operator", "role": "Operator", "passphrase": pin})
-    for key, mechanisms in {
-        "hsmencryption": ["RSA_Decryption_OAEP_SHA256"],
-        "hsmsigning": ["RSA_Signature_PKCS1", "RSA_Signature_PSS_SHA256"],
-    }.items():
+    for key, mechanisms in KEY_MECHANISMS.items():
         client.request("POST", "keys/generate", {"id": key, "type": "RSA", "length": 2048,
                                                   "mechanisms": mechanisms})
     public = client.request("GET", "keys/hsmsigning/public.pem")
@@ -134,17 +141,20 @@ def main():
         exercise.STAGE = "NetHSM operator credential checks"
         check_operator(port, certificate, pin)
         exercise.STAGE = "OpenBao PKCS#11 plugin rollout"
+        # NetHSM login is session-local. OpenBao looks up keys in fresh sessions.
         config = {"log_level": "Error", "disable_thread_pool": True, "slots": [{
-            "label": "NetHSM", "operator": {"username": "operator"},
+            "label": "NetHSM", "operator": {"username": "operator", "password": pin},
             "instances": [{"url": f"https://nethsm.{NAMESPACE}.svc:8443/api/v1",
                            "sha256_fingerprints": [fingerprint]}], "timeout_seconds": 10}]}
-        lab.apply([lab.secret("nethsm-client", "openbao", {"p11nethsm.conf": json.dumps(config)})])
+        secret = lab.secret("nethsm-client", "openbao", {"p11nethsm.conf": json.dumps(config)})
+        secret["immutable"] = True
+        lab.kube("create", "-f", "-", data=json.dumps(secret))
         hsm.rollout(os.environ["LAB_HSM_IMAGE"], "nethsm", LIBRARY,
                     ["P11NETHSM_CONFIG_FILE=/etc/nethsm/p11nethsm.conf"],
                     secret_mount=("nethsm-client", "/etc/nethsm"))
 
         def provider_check():
-            for key in ("hsmencryption", "hsmsigning"):
+            for key in KEY_MECHANISMS:
                 client.request("GET", "keys/" + key)
 
         def restart():

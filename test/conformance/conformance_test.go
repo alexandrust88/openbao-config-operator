@@ -134,13 +134,8 @@ func confLoadConfig(t *testing.T) confConfig {
 	cfg.managerSource = cfg.managerBin
 	if cfg.managerBin == "" {
 		cfg.managerSource = "built from ./cmd"
-		cfg.managerBin = filepath.Join(t.TempDir(), "manager")
-		build := exec.Command("go", "build", "-o", cfg.managerBin, "./cmd/")
-		build.Dir = root
-		if output, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("build manager: %v\n%s", err, output)
-		}
 	}
+	cfg.managerBin = testenv.ManagerBinary(t, root, cfg.managerBin)
 	// The write budget would throttle the fast drift interval and the set/remove steps of the default test.
 	help, _ := exec.Command(cfg.managerBin, "--help").CombinedOutput()
 	if strings.Contains(string(help), "write-budget-per-minute") {

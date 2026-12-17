@@ -13,8 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import identity as lab
 import exercise
 
-PKCS11_REASON = re.compile(r'CKR_[A-Z0-9_]+|[A-Za-z/]+ key[a-z ]* not found|object not found')
-
 
 def patch(kind, name, payload):
     lab.kube('-n', 'openbao', 'patch', kind, name, '--type=merge', '--patch-file=/dev/stdin', data=json.dumps(payload))
@@ -63,8 +61,7 @@ def pkcs11_step(step, script):
 
 
 def pkcs11_reason(error):
-    # Only fixed pkcs11-tool/PKCS#11 tokens leave the pod output; the rest of stderr stays withheld.
-    return ', '.join(sorted(set(PKCS11_REASON.findall(error.stderr)))) or 'no PKCS#11 reason reported'
+    return exercise.provider_reason(error.stderr) or 'no PKCS#11 reason reported'
 
 
 def confirm_outage(prefix, p11):

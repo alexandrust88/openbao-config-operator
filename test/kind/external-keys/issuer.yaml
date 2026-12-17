@@ -1,0 +1,22 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIIssuer
+metadata:
+  namespace: e2e-external-keys
+  name: (join('-', [$scope, 'issuer']))
+  annotations:
+    obco.dev/allow-destructive-delete: "true"
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-external-keys
+  openbaoNamespace: ($target != '-' && $target || `null`)
+  deletionPolicy: Delete
+  mountPath: e2e-external-pki
+  name: external-root
+  type: root
+  key:
+    source: kms
+    externalKeyRef: e2e-transit:signing
+  certificate:
+    commonName: (join(' ', ['External Root', $scope]))
+    ttl: 1h

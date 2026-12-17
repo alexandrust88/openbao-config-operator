@@ -1,0 +1,33 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: lab-transit
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: exercise-workload-and-key-lifecycle
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 15m
+            args: ["hack/lab/transit-test.sh"]
+    - name: check-root-secretsmount
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: sys.obco.dev/v1alpha1}
+            - {name: resourceKind, value: SecretsMount}
+            - name: resourceName
+              value: transit-root-mount
+    - name: check-alpha-secretsmount
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: sys.obco.dev/v1alpha1}
+            - {name: resourceKind, value: SecretsMount}
+            - name: resourceName
+              value: transit-alpha-mount

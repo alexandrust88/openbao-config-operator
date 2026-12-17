@@ -16,20 +16,15 @@ digest=${expected#"$repo"@}
 }
 
 work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
 cluster=obco-release-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}
 export KUBECONFIG="$work/kubeconfig"
+make create-test-e2e KIND_CLUSTER="$cluster"
 trap 'bin/kind delete cluster --name "$cluster"; rm -rf -- "$work"' EXIT
-make setup-test-e2e KIND_CLUSTER="$cluster"
+hack/ci/kind-mirror.sh "$cluster"
 test "$(kubectl config current-context)" = "kind-$cluster"
 bin/helm install "$name" "$chart" --verify --keyring .github/pgp-public-key.asc \
   --namespace "$name" --create-namespace --wait --timeout 5m
-kubectl -n "$name" rollout status "deployment/$name" --timeout=90s
-kubectl -n "$name" get pods -l "app.kubernetes.io/instance=$name" -o json |
-  jq -e --arg image "$expected" '
-    (.items | length > 0) and all(.items[];
-      [.spec.containers[] | select(.name == "manager") | .image] == [$image] and
-      [.status.containerStatuses[] | select(.name == "manager") | .ready] == [true])' >/dev/null || {
-    echo "Expected all manager pods to be Ready with $expected" >&2
-    exit 1
-  }
+export RELEASE_IMAGE="$expected"
+hack/e2e/check-kind.sh test/helm-kind/smoke "${ARTIFACTS_DIR:-.tmp/release-smoke}" "kind-$cluster"
 echo "Verified $tag on kind with $expected"

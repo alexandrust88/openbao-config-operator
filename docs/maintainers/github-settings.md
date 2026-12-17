@@ -137,11 +137,13 @@ A dashboard can outlive an installation. Confirm a recent run in the App logs an
 check an update PR for the expected version and checksum changes. The
 `renovate-config` job in `workflows.yml` validates the repository configuration with a digest-pinned
 Renovate container, a read-only checkout and networking disabled. It extracts dependencies
-offline and checks both Go modules, a workflow action, a composite action, the Codecov CLI
-and the Renovate image pin. The offline job cannot query GitHub for new versions.
+offline and checks both Go modules, workflow and composite actions, the Codecov CLI,
+the Renovate image, BuildKit and Trivy. Use `make inventory` to locate shared pins and
+variable definitions. The [repository inventory](https://github.com/alexandrust88/openbao-config-operator/tree/main/inventory)
+explains which source to edit and how to rotate a release fixture. The offline job cannot query GitHub for new versions.
 Only the installed App opens Renovate PRs. Review checksum pins and generated files in each
 update and run the normal PR checks before merging. Renovate version updates are disabled for Helm
-archives in the Makefile and kind, kubebuilder and kubectl in `.devcontainer/post-install.sh`,
+archives in `inventory/tools.mk` and kind, kubebuilder and kubectl in `.devcontainer/post-install.sh`,
 because their managers cannot update the accompanying platform checksum pins. Update each
 version and all its platform checksums together from the upstream release, then verify downloads
 on the supported platforms. The normal PR checks do not exercise the devcontainer installation.

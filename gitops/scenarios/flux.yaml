@@ -1,0 +1,128 @@
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    metadata:
+      name: lab-approle
+      namespace: flux-system
+    spec:
+      serviceAccountName: scenario-reconciler
+      sourceRef:
+        kind: GitRepository
+        name: openbao-config-operator
+      path: ./gitops/scenarios/approle
+      targetNamespace: obco-lab
+      interval: 1m
+      retryInterval: 10s
+      timeout: 4m
+      wait: true
+      prune: true
+  - apiVersion: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    metadata:
+      name: lab-cert-auth
+      namespace: flux-system
+    spec:
+      serviceAccountName: scenario-reconciler
+      sourceRef:
+        kind: GitRepository
+        name: openbao-config-operator
+      path: ./gitops/scenarios/cert-auth
+      targetNamespace: obco-lab
+      interval: 1m
+      retryInterval: 10s
+      timeout: 4m
+      wait: true
+      prune: true
+      postBuild:
+        substituteFrom:
+          - kind: ConfigMap
+            name: lab-cert-public
+  - apiVersion: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    metadata:
+      name: lab-credentials
+      namespace: flux-system
+    spec:
+      serviceAccountName: scenario-reconciler
+      sourceRef:
+        kind: GitRepository
+        name: openbao-config-operator
+      path: ./gitops/scenarios/credentials
+      targetNamespace: obco-lab
+      interval: 1m
+      retryInterval: 10s
+      timeout: 4m
+      wait: true
+      prune: true
+  - apiVersion: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    metadata:
+      name: lab-mfa
+      namespace: flux-system
+    spec:
+      serviceAccountName: scenario-reconciler
+      sourceRef:
+        kind: GitRepository
+        name: openbao-config-operator
+      path: ./gitops/scenarios/mfa
+      targetNamespace: obco-lab
+      interval: 1m
+      retryInterval: 10s
+      timeout: 4m
+      wait: true
+      prune: true
+  - apiVersion: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    metadata:
+      name: lab-radius-mounts
+      namespace: flux-system
+    spec:
+      serviceAccountName: scenario-reconciler
+      sourceRef:
+        kind: GitRepository
+        name: openbao-config-operator
+      path: ./gitops/scenarios/radius-mounts
+      targetNamespace: obco-lab
+      interval: 1m
+      retryInterval: 10s
+      timeout: 4m
+      wait: true
+      prune: true
+  - apiVersion: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    metadata:
+      name: lab-radius
+      namespace: flux-system
+    spec:
+      serviceAccountName: scenario-reconciler
+      sourceRef:
+        kind: GitRepository
+        name: openbao-config-operator
+      path: ./gitops/scenarios/radius
+      targetNamespace: obco-lab
+      interval: 1m
+      retryInterval: 10s
+      timeout: 4m
+      wait: true
+      prune: true
+      dependsOn:
+        - name: lab-radius-mounts
+  - apiVersion: kustomize.toolkit.fluxcd.io/v1
+    kind: Kustomization
+    metadata:
+      name: lab-provider
+      namespace: flux-system
+    spec:
+      serviceAccountName: scenario-reconciler
+      sourceRef:
+        kind: GitRepository
+        name: openbao-config-operator
+      path: ./gitops/scenarios/provider
+      targetNamespace: obco-lab
+      interval: 1m
+      retryInterval: 10s
+      timeout: 4m
+      wait: true
+      prune: true

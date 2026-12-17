@@ -1,0 +1,124 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: transit-delete-guard
+spec:
+  bindings:
+    - {name: mount, value: "(join('-', ['e2e-lifecycle-transit', $scope]))"}
+    - {name: approve, value: "(join('-', ['e2e-lifecycle-guard', $scope, 'approve']))"}
+    - {name: retain, value: "(join('-', ['e2e-lifecycle-guard', $scope, 'retain']))"}
+    - name: key
+      value: ({mountPath:'e2e-lifecycle-transit', deletionAllowed:`true`})
+  try:
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: SecretsMount
+          metadata:
+            name: ($mount)
+            annotations: {obco.dev/allow-destructive-delete: "true"}
+          spec: (merge($target, {path:'e2e-lifecycle-transit', type:'transit'}))
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: SecretsMount
+          metadata: {name: ($mount)}
+          status: &ready
+            (conditions[?type == 'Ready'].status | [0]): "True"
+    - create:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata: {name: ($approve)}
+          spec: (merge($target, $key))
+    - create:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata: {name: ($retain)}
+          spec: (merge($target, $key))
+    - assert:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata: {name: ($approve)}
+          status: *ready
+    - assert:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata: {name: ($retain)}
+          status: *ready
+    - script:
+        env: &names
+          - {name: REMOTE, value: ($remote)}
+          - {name: APPROVE, value: ($approve)}
+          - {name: RETAIN, value: ($retain)}
+        content: kubectl -n "$NAMESPACE" delete transitkeys.secrets.obco.dev "$APPROVE" "$RETAIN" --wait=false
+    - assert:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata:
+            name: ($approve)
+            (contains(finalizers, 'obco.dev/finalizer')): true
+          status: &guarded
+            (conditions[?type == 'Synced'].reason | [0]): DeleteGuarded
+    - assert:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata:
+            name: ($retain)
+            (contains(finalizers, 'obco.dev/finalizer')): true
+          status: *guarded
+    - script:
+        env: *names
+        content: |
+          set -eu
+          for name in "$APPROVE" "$RETAIN"; do
+            test "$(e2e-bao "$REMOTE" read -field=type "e2e-lifecycle-transit/keys/$name")" = aes256-gcm96
+          done
+    - patch:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata:
+            name: ($approve)
+            annotations: {obco.dev/allow-destructive-delete: "true"}
+    - patch:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata: {name: ($retain)}
+          spec: {deletionPolicy: Orphan}
+    - error:
+        timeout: 180s
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata: {name: ($approve)}
+    - error:
+        timeout: 180s
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata: {name: ($retain)}
+    - script:
+        env: *names
+        content: |
+          set -eu
+          e2e-bao-absent "$REMOTE" "e2e-lifecycle-transit/keys/$APPROVE"
+          test "$(e2e-bao "$REMOTE" read -field=type "e2e-lifecycle-transit/keys/$RETAIN")" = aes256-gcm96
+    - delete:
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: SecretsMount, name: ($mount)}
+  catch:
+    - script:
+        env: *names
+        content: |
+          set -eu
+          for name in "$APPROVE" "$RETAIN"; do
+            ref=$(kubectl -n "$NAMESPACE" get transitkeys.secrets.obco.dev "$name" --ignore-not-found -o name)
+            [ -n "$ref" ] || continue
+            kubectl -n "$NAMESPACE" patch "$ref" --type=merge -p '{"spec":{"deletionPolicy":"Orphan"}}'
+          done

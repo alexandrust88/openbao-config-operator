@@ -1,0 +1,81 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: BaoNamespace
+metadata:
+  name: lab-cirrus
+spec:
+  connectionRef: {name: lab-openbao}
+  deletionPolicy: Orphan
+  name: lab-cirrus
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: comet-cert-cirrus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-cirrus
+  deletionPolicy: Orphan
+  path: comet
+  type: cert
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: comet-cert-cirrus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-cirrus
+  deletionPolicy: Orphan
+  name: comet-read
+  policy: |
+    path "sys/policies/acl/comet-read" { capabilities = ["read"] }
+    path "auth/token/revoke-self" { capabilities = ["update"] }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: CertAuthConfig
+metadata:
+  name: comet-cert-cirrus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-cirrus
+  deletionPolicy: Orphan
+  mountPath: comet
+  creationPolicy: CreateOrAdopt
+  disableBinding: false
+  enableIdentityAliasMetadata: true
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: CertAuthRole
+metadata:
+  name: comet-cert-cirrus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-cirrus
+  deletionPolicy: Orphan
+  mountPath: comet
+  name: pilot
+  certificate: |
+    -----BEGIN CERTIFICATE-----
+    ${comet_cirrus_ca}
+    -----END CERTIFICATE-----
+  allowedCommonNames: [pilot]
+  allowedDNSSANs: [pilot.example.test]
+  policyRefs:
+    - name: comet-cert-cirrus
+  tokenTTL: 5m
+  tokenNoDefaultPolicy: true
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: CertAuthCRL
+metadata:
+  name: comet-cert-cirrus
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-cirrus
+  deletionPolicy: Orphan
+  mountPath: comet
+  name: retired
+  crl: |
+    -----BEGIN X509 CRL-----
+    ${comet_cirrus_crl}
+    -----END X509 CRL-----

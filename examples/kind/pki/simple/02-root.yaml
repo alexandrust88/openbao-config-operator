@@ -1,0 +1,17 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIIssuer
+metadata:
+  name: demo-pki-root
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: demo-pki
+  name: lab-root
+  type: root
+  key: {source: internal, type: ec, bits: 256}
+  certificate:
+    commonName: Disposable single-tier root
+    ttl: 720h
+    maxPathLength: 0

@@ -257,8 +257,52 @@ func TestReferentMustShareBaoNamespace(t *testing.T) {
 	if got, err := r.One(context.Background(), AuthMount, Ref{ObjectName: "same"}); err != nil || got != "acc-same" {
 		t.Fatalf("same namespace: got %q, err %v", got, err)
 	}
-	if _, err := r.One(context.Background(), AuthMount, Ref{ObjectName: "other"}); err == nil {
-		t.Fatal("accepted the accessor of a mount in another OpenBao namespace")
+	if _, err := r.One(context.Background(), AuthMount, Ref{ObjectName: "other"}); !errors.Is(err, engine.ErrReferenceNotReady) {
+		t.Fatalf("cross-namespace reference: %v, want ErrReferenceNotReady", err)
+	}
+}
+
+func TestReferentWithEarlierReady(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason               string
+		generation                 int64
+		observe, deleting, allowed bool
+	}{
+		{name: "terminating", reason: commonv1alpha1.ReasonPaused, generation: 2, deleting: true},
+		{name: "failed", reason: commonv1alpha1.ReasonReconcileError, generation: 2},
+		{name: "failed observation", reason: commonv1alpha1.ReasonPermissionDenied, generation: 2, observe: true},
+		{name: "paused", reason: commonv1alpha1.ReasonPaused, generation: 2, allowed: true},
+		{name: "observed drift", reason: commonv1alpha1.ReasonDrifted, generation: 2, observe: true, allowed: true},
+		{name: "previous failure", reason: commonv1alpha1.ReasonReconcileError, generation: 1, allowed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			obj := referent("pilot", "pilot-id", true, map[string]string{litApp: "pilot"})
+			obj.Generation = 2
+			obj.Status.Path = "sys/policies/acl/pilot"
+			obj.Status.Conditions[0].ObservedGeneration = obj.Generation
+			obj.Status.Conditions = append(obj.Status.Conditions, metav1.Condition{
+				Type: commonv1alpha1.ConditionSynced, Status: metav1.ConditionFalse,
+				ObservedGeneration: tc.generation, Reason: tc.reason, LastTransitionTime: metav1.Now(),
+			})
+			if tc.observe {
+				obj.Spec.ManagementPolicy = commonv1alpha1.ManagementPolicyObserve
+			}
+			if tc.deleting {
+				now := metav1.Now()
+				obj.DeletionTimestamp = &now
+				obj.Finalizers = []string{"example.com/cleanup"}
+			}
+			r := newResolver(t, obj)
+			for _, ref := range []Ref{{ObjectName: obj.Name}, {MatchLabels: obj.Labels}} {
+				got, err := r.One(t.Context(), policyTarget, ref)
+				if tc.allowed && (err != nil || got != obj.Status.ID) {
+					t.Errorf("%+v: got %q, %v, want %q", ref, got, err, obj.Status.ID)
+				}
+				if !tc.allowed && (got != "" || !errors.Is(err, engine.ErrReferenceNotReady)) {
+					t.Errorf("%+v: got %q, %v, want ErrReferenceNotReady", ref, got, err)
+				}
+			}
+		})
 	}
 }
 

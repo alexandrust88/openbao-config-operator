@@ -78,19 +78,52 @@ bao token capabilities -namespace=<openbao-namespace> <path>
 
 ## Audit attribution
 
-Every request the operator sends carries the header
+When the engine reconciles a managed resource, it identifies its OpenBao requests with
 `X-Openbao-Config-Resource: <group>/<kind>/<k8s-namespace>/<name>`
 ([ADR 0022](../adr/0022-audit-attribution-header.md)). OpenBao logs a request header only when it
 is configured as an audited header, in the root OpenBao namespace. Apply
 [auditrequestheader-attribution.yaml](../../examples/sys/auditrequestheader-attribution.yaml)
 through a connection whose OpenBao namespace is root; `hmac: false` keeps the value readable. The
-audit log then shows `request.headers.x-openbao-config-resource` on each entry, so a write traces
-to its custom resource and Git object:
+audit log can then identify the Kubernetes resource behind a write. The value is
+limited to 256 printable ASCII characters. Shared mount-table reads use `mount-table`
+because several resources can use the same result. The header does not identify a Git commit.
 
 ```bash
 jq -r 'select(.request.headers["x-openbao-config-resource"]) |
   [.time, .request.operation, .request.path, .request.headers["x-openbao-config-resource"][0]] | @tsv' audit.log
 ```
+
+See the [audit device lab](../project/labs/ldap-pki.md#audit-device-lifecycle)
+for checks of file permissions, HMACs and guarded deletion.
+
+## Two resources report the same OpenBao target
+
+When `Ready` and `Synced` are false with reason `Conflict`, compare the target
+server, absolute OpenBao namespace and path. Two differently named connections can
+reach the same target. The rejected resource drops its claim, so its status can
+have an empty path. Check its spec and the condition message.
+
+For example, list the password policies in the lab namespace and compare the
+target names, connections and ownership status.
+
+```bash
+kubectl --kubeconfig .tmp/lab/openbao-config-operator-lab/kubeconfig \
+  -n obco-lab get passwordpolicies.sys.obco.dev \
+  -o custom-columns='RESOURCE:.metadata.name,TARGET:.spec.name,CONNECTION:.spec.connectionRef.name,CLAIM:.status.acquired,PATH:.status.path'
+```
+
+Check the conditions for the current generation. If both declarations arrived
+together, use the [concurrent creation example](../project/labs/ldap-pki.md#concurrent-creation)
+to interpret the result.
+
+If an existing owner should keep the object, remove the duplicate declaration.
+For a planned handoff, set the current owner's `deletionPolicy` to `Orphan`
+before deleting it. Confirm the object remains and use `creationPolicy: Adopt`
+on the replacement. A waiting `CreateOrAdopt` resource can acquire the object
+as soon as the owner releases it. Review its desired values before the handoff.
+
+The [ownership lab](../project/labs/ldap-pki.md#when-two-resources-claim-one-openbao-path)
+checks drift repair during contention and deletion after adoption.
 
 ## AccessLayout refuses to remove access
 

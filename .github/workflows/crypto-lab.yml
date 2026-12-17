@@ -6,8 +6,16 @@ on:
       - '.github/workflows/crypto-lab.yml'
       - 'hack/lab/hsm/**'
       - 'hack/lab/nethsm/**'
+      - 'hack/e2e/check-kind.sh'
+      - 'hack/e2e/check-report.py'
+      - 'hack/lab/chainsaw.sh'
+      - 'hack/lab/bin/lab-exec'
+      - 'test/kind/.chainsaw.yaml'
+      - 'test/lab/bootstrap.yaml'
+      - 'test/lab/hsm/**'
+      - 'test/lab/nethsm/**'
       - 'hack/lab/gitops/diagnostics.py'
-      - 'test/e2e/external_keys_test.go'
+      - 'test/kind/external-keys/**'
       - 'test/integration/external_keys_test.go'
       - 'api/secrets/*/pkikey_types.go'
       - 'api/secrets/*/pkiissuer_types.go'
@@ -37,7 +45,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  select:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      profiles: ${{ steps.select.outputs.profiles }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: select
+        env:
+          REQUESTED: ${{ inputs.profile }}
+        run: |
+          profiles='["bouncyhsm","softhsm","pki","nethsm"]'
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # The integration lab already covers PKI. NetHSM has its own simulator.
+            profiles='["bouncyhsm","softhsm"]'
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD -- \
+              hack/lab/nethsm test/lab/nethsm test/lab/hsm/recovered.yaml hack/lab/hsm/exercise.py \
+              hack/lab/hsm/provider.py hack/lab/hsm/dockerfile .github/workflows/crypto-lab.yml \
+              hack/lab/bin/lab-exec hack/lab/chainsaw.sh test/lab/bootstrap.yaml \
+              hack/e2e/check-kind.sh hack/e2e/check-report.py test/kind/.chainsaw.yaml)
+            if [[ -n "$changed" ]]; then
+              other=$(git diff --no-renames --name-only HEAD^1 HEAD -- . ':!hack/lab/nethsm' ':!test/lab/nethsm')
+              profiles='["nethsm"]'
+              if [[ -n "$other" ]]; then profiles='["bouncyhsm","softhsm","nethsm"]'; fi
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$REQUESTED" != all ]]; then
+            jq -e --arg p "$REQUESTED" 'index($p) != null' <<< "$profiles" > /dev/null
+            profiles=$(jq -cn --arg p "$REQUESTED" '[$p]')
+          fi
+          echo "profiles=$profiles" >> "$GITHUB_OUTPUT"
+
   crypto:
+    needs: select
     name: crypto / ${{ matrix.profile }}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -47,8 +92,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        # The integration lab covers PKI on pull requests.
-        profile: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.profile != 'all' && format('["{0}"]', inputs.profile) || github.event_name == 'pull_request' && '["bouncyhsm", "softhsm"]' || '["bouncyhsm", "softhsm", "pki", "nethsm"]') }}
+        profile: ${{ fromJSON(needs.select.outputs.profiles) }}
     env:
       LAB_CONTEXT: kind-openbao-config-operator-lab
       PROFILE: ${{ matrix.profile }}
@@ -62,6 +106,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure Docker Hub mirror
+        run: hack/ci/docker-mirror.sh
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
           build-profile: manager
@@ -71,11 +117,12 @@ jobs:
         run: |
           python3 -m unittest discover -s hack/lab/hsm -p 'test_*.py'
           python3 -m unittest discover -s hack/lab/nethsm -p 'test_*.py'
+          make yq
           python3 -m unittest discover -s hack/lab/pki -p 'test_*.py'
           shellcheck -x hack/lab/hsm/*.sh hack/lab/nethsm/*.sh hack/lab/pki-up.sh hack/lab/pki-test.sh
       - name: Install lab tools
         run: |
-          make kind helm
+          make kind helm chainsaw-lint yq CHAINSAW_DIRS="test/lab/hsm test/lab/nethsm test/lab/pki"
           echo "$PWD/bin" >> "$GITHUB_PATH"
       - name: Deploy and verify crypto integration
         run: |
@@ -83,11 +130,10 @@ jobs:
           {
             hack/lab/up.sh raft
             case "$PROFILE" in
-              bouncyhsm|softhsm) hack/lab/hsm/run.sh "$PROFILE" ;;
-              nethsm) hack/lab/nethsm/run.sh ;;
+              bouncyhsm|softhsm) hack/lab/chainsaw.sh hsm ;;
+              nethsm) hack/lab/chainsaw.sh nethsm ;;
               pki)
-                hack/lab/pki-up.sh
-                hack/lab/pki-test.sh
+                make lab-pki
                 ;;
               *) echo "Unknown crypto profile" >&2; exit 2 ;;
             esac
@@ -105,6 +151,7 @@ jobs:
           name: crypto-${{ matrix.profile }}-results
           path: |
             ${{ runner.temp }}/crypto.log
+            ${{ runner.temp }}/lab-reports/*.xml
             ${{ runner.temp }}/crypto-pods.txt
           retention-days: 7
           if-no-files-found: warn

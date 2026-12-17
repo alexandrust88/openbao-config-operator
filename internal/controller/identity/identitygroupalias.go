@@ -97,7 +97,7 @@ func (a IdentityGroupAliasAdapter) Observe(ctx context.Context, c openbao.Client
 	}
 	if alias, ok := group["alias"].(map[string]any); ok && key.matches(alias) {
 		id, _ := alias["id"].(string)
-		if err := checkAliasOwner(ctx, a.Reader, c, ga, &identityv1alpha1.IdentityGroupAliasList{}, groupAliasCollection, id); err != nil {
+		if err := checkAliasLookup(ctx, a.Reader, c, ga, &identityv1alpha1.IdentityGroupAliasList{}, groupAliasCollection, id); err != nil {
 			return nil, false, err
 		}
 		return alias, true, nil
@@ -108,9 +108,13 @@ func (a IdentityGroupAliasAdapter) Observe(ctx context.Context, c openbao.Client
 // Write implements engine.Writer.
 func (a IdentityGroupAliasAdapter) Write(ctx context.Context, c openbao.Client, ga *identityv1alpha1.IdentityGroupAlias,
 	desired engine.Payload, create bool) (engine.Payload, error) {
-	return writeAlias(ctx, c, groupAliasCollection, desired, create, func() (string, error) {
+	response, err := writeAlias(ctx, c, groupAliasCollection, desired, create, func() (string, error) {
 		return aliasIDFrom(func() (engine.Payload, bool, error) { return a.Observe(ctx, c, ga) }, ga.Spec.AliasName)
 	})
+	if err == nil && create {
+		err = recordAliasCreate(ctx, a.Reader, c, ga, &identityv1alpha1.IdentityGroupAliasList{}, groupAliasCollection, response)
+	}
+	return response, err
 }
 
 // Delete implements engine.Deleter.
@@ -128,7 +132,9 @@ func (a IdentityGroupAliasAdapter) Delete(ctx context.Context, c openbao.Client,
 
 // WriteStatus implements engine.StatusWriter.
 func (IdentityGroupAliasAdapter) WriteStatus(_ context.Context, _ openbao.Client, ga *identityv1alpha1.IdentityGroupAlias, observed engine.Payload) error {
-	ga.Status.ID, _ = observed["id"].(string)
+	if id, _ := observed["id"].(string); id != "" {
+		ga.Status.ID = id
+	}
 	return nil
 }
 

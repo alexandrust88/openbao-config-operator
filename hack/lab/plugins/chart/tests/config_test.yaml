@@ -1,37 +1,23 @@
-suite: LDAP profile TLS and policy contracts
+suite: LDAP plugin registration
 templates:
   - templates/config.yaml
 set:
-  plugin.sha256: 0123456789012345678901234567890123456789012345678901234567890123
-  directory.certificate: test-trust-anchor
+  auth.sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  secrets.sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 tests:
-  - it: configures verified LDAPS and explicitly adopts the plugin defaults
-    documentIndex: 2
+  - it: registers both pinned binaries in the root catalog
     asserts:
+      - hasDocuments:
+          count: 2
       - equal:
-          path: spec.url
-          value: ldaps://lab-ldap.NAMESPACE.svc:6360
+          path: spec.type
+          value: auth
+        documentIndex: 0
       - equal:
-          path: spec.insecureTLS
-          value: false
+          path: spec.type
+          value: secret
+        documentIndex: 1
       - equal:
-          path: spec.certificate
-          value: test-trust-anchor
-      - equal:
-          path: spec.creationPolicy
-          value: CreateOrAdopt
-      - equal:
-          path: spec.bindPassSecretRef
-          value: {name: lab-ldap-bind, key: password}
-  - it: keeps group and user policy grants distinct
-    documentIndex: 5
-    asserts:
-      - equal:
-          path: spec.policies
-          value: [lab-ldap-group]
-  - it: keeps direct user policy separate
-    documentIndex: 6
-    asserts:
-      - equal:
-          path: spec.policies
-          value: [lab-ldap-user]
+          path: spec.command
+          value: openbao-plugin-secrets-ldap
+        documentIndex: 1

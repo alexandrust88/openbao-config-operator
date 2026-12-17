@@ -22,7 +22,10 @@ set -euo pipefail
 tag=$1
 "$(dirname "$0")/check-version.sh" "$tag" || exit 2
 version=${tag#v}
-repository=${REPOSITORY:-alexandrust88/openbao-config-operator}
+root=$(cd "$(dirname "$0")/../.." && pwd)
+inventory=$root/inventory/releases.json
+repository=${REPOSITORY:-$(jq -er .repository "$inventory")}
+evidence=$(jq -er --arg tag "$tag" --arg sha "${SOURCE_SHA:-}" -f "$root/hack/release/evidence.jq" "$inventory")
 owner=$(tr '[:upper:]' '[:lower:]' <<<"${repository%%/*}")
 image=${IMAGE:-ghcr.io/$(tr '[:upper:]' '[:lower:]' <<<"$repository")}
 chart=${CHART:-ghcr.io/$owner/charts/openbao-config-operator}
@@ -55,6 +58,11 @@ check() {
 
 image_digest=${IMAGE_DIGEST:-$(crane digest "$image:$tag")}
 chart_digest=${CHART_DIGEST:-$(crane digest "$chart:$version")}
+if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
+  jq -e --arg tag "$tag" --arg digest "$image_digest" '
+    .fixture == $tag and .releases[$tag].imageDigest == $digest
+  ' "$inventory" >/dev/null || { echo "release image differs from the admission fixture" >&2; exit 1; }
+fi
 
 verify_subject() {
   local ref=$1 type
@@ -83,7 +91,7 @@ done
 while read -r platform digest; do
   echo "platform $platform"
   verify_subject "$image@$digest" spdxjson cyclonedx slsaprovenance1
-  if [[ -n ${SOURCE_SHA:-} && $tag != v1.0.0 ]] && command -v gh >/dev/null; then
+  if [[ -n ${SOURCE_SHA:-} && $evidence != legacy ]] && command -v gh >/dev/null; then
     step "  isolated platform provenance"
     check gh attestation verify "oci://$image@$digest" --repo "$repository" \
       --signer-workflow "$repository/.github/workflows/platform-provenance.yml" \
@@ -146,7 +154,7 @@ if [ -n "${ASSETS_DIR:-}" ]; then
     "$yq" -N 'select(.kind == "Deployment") | .spec.template.spec.containers[].image' "$ASSETS_DIR/install.yaml"
   }
   check test "$(installer_pin)" = "$image@$image_digest"
-  if [[ -n ${SOURCE_SHA:-} && $tag != v1.0.0 ]]; then
+  if [[ -n ${SOURCE_SHA:-} && $evidence != legacy ]]; then
     vulnerability_evidence() {
       local arch=$1 digest=$2 sbom
       sbom=$(shasum -a 256 "$ASSETS_DIR/sbom-$arch.spdx.json" | awk '{print $1}') || return 1

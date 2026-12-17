@@ -14,7 +14,9 @@ For contributors working in a clone, this page runs the hosted-provider permissi
 - KV versioning, transit encrypt/decrypt boundaries and revoke-self
 - Removal and restoration of an alpha reader `IdentityGroup.spec.policies` entry through server-side apply
 
-Self-hosted Authentik and ZITADEL profiles run equivalent journeys inside their own labs ([Authentik](../how-to/authentik-lab.md), [ZITADEL](../how-to/zitadel-lab.md)). Keycloak uses [Run the local lab](local-lab.md#test-keycloak-users-and-machines).
+Self-hosted Authentik and ZITADEL profiles run equivalent journeys inside their own labs ([Authentik](../how-to/authentik-lab.md), [ZITADEL](../how-to/zitadel-lab.md)). For Keycloak, [inspect user and machine logins](local-lab.md#test-keycloak-users-and-machines)
+or [test 300 external groups per user](../project/labs/ldap-pki.md#large-oidc-groups-and-permission-changes).
+The ZITADEL lab also changes the administrator’s grant at the provider and checks fresh logins in each namespace.
 
 ## Prerequisites
 

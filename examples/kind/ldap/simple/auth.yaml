@@ -1,0 +1,64 @@
+apiVersion: auth.obco.dev/v1alpha1
+kind: LDAPAuthConfig
+metadata: {name: lab-ldap-login}
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: lab-ldap
+  url: ldaps://lab-ldap.obco-lab-identity.svc:6360
+  # The installer supplies the generated CA and client certificate.
+  bindDN: uid=federation,ou=services,dc=example,dc=org
+  bindPassSecretRef: {name: lab-ldap-search, key: password}
+  userDN: ou=people,dc=example,dc=org
+  userAttr: uid
+  userFilter: '(&(uid={{.Username}})(objectClass=inetOrgPerson))'
+  discoverDN: false
+  denyNullBind: true
+  usernameAsAlias: true
+  groupDN: ou=groups,dc=example,dc=org
+  groupAttr: cn
+  groupFilter: '(&(member={{.UserDN}})(objectClass=groupOfNames))'
+  useTokenGroups: false
+  anonymousGroupSearch: false
+  caseSensitiveNames: false
+  startTLS: false
+  insecureTLS: false
+  tlsMinVersion: tls12
+  tlsMaxVersion: tls13
+  requestTimeout: 30s
+  connectionTimeout: 10s
+  dereferenceAliases: never
+  maxPageSize: 50
+  tokenPolicies: [ldap-session]
+  policyRefs: [{name: lab-ldap-inspect}]
+  tokenBoundCIDRs: [127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12]
+  tokenPeriod: 5m
+  tokenTTL: 5m
+  tokenMaxTTL: 15m
+  tokenExplicitMaxTTL: 30m
+  tokenType: service
+  tokenNoDefaultPolicy: false
+  tokenNumUses: 0
+  tokenStrictlyBindIP: false
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: LDAPAuthUser
+metadata: {name: lab-ldap-developer}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: lab-ldap
+  name: root-developer
+  groups: [personal]
+  policies: [ldap-user]
+  deletionPolicy: Delete
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: LDAPAuthGroup
+metadata: {name: lab-ldap-personal}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: lab-ldap
+  name: personal
+  policies: [ldap-personal]
+  deletionPolicy: Delete

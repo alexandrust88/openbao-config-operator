@@ -1,0 +1,28 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: lab-bootstrap
+spec:
+  try:
+    - assert:
+        resource:
+          apiVersion: apps/v1
+          kind: StatefulSet
+          metadata: {namespace: openbao, name: openbao}
+          (status.observedGeneration == metadata.generation): true
+          spec:
+            replicas: 3
+          status:
+            readyReplicas: 3
+    - assert:
+        resource:
+          apiVersion: core.obco.dev/v1alpha1
+          kind: BaoConnection
+          metadata:
+            namespace: (env('LAB_NAMESPACE'))
+            name: (env('LAB_CONNECTION'))
+          (metadata.deletionTimestamp == `null`): true
+          ((status.conditions[?type == 'Ready'].observedGeneration | [0]) == metadata.generation): true
+          status:
+            authenticated: true
+            (conditions[?type == 'Ready'].status | [0]): "True"

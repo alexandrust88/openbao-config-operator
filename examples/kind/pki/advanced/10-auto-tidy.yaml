@@ -1,0 +1,30 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIAutoTidy
+metadata:
+  name: demo-auto-tidy
+  namespace: obco-lab
+spec:
+  connectionRef: {kind: BaoConnection, name: lab-openbao}
+  managementPolicy: Manage
+  driftDetection: Enabled
+  driftInterval: 30m
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: demo-issuing
+  enabled: true
+  intervalDuration: 1h
+  tidyCertStore: true
+  tidyRevokedCerts: true
+  safetyBuffer: 24h
+  revokedSafetyBuffer: 72h
+  pauseDuration: 1s
+  tidyInvalidCerts: false
+  tidyRevokedCertIssuerAssociations: true
+  tidyExpiredIssuers: true
+  tidyMoveLegacyCABundle: false
+  tidyACME: true
+  issuerSafetyBuffer: 8760h
+  acmeAccountSafetyBuffer: 720h
+  pageSize: 1000
+  maintainStoredCertificateCounts: true
+  publishStoredCertificateCountMetrics: true

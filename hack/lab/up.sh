@@ -27,13 +27,14 @@ helm=${HELM:-$repo_root/bin/helm}
 [[ -x $helm ]] || make helm
 [[ -x $kind ]] || make kind
 # Reuse the centrally maintained Kubernetes version/digest instead of adding a second pin.
-node_image=${KIND_NODE_IMAGE:-$(awk '$1 == "KIND_NODE_IMAGE" && $2 == "?=" { print $3 }' Makefile)}
+node_image=${KIND_NODE_IMAGE:-$(awk '$1 == "KIND_NODE_IMAGE" && $2 == "?=" { print $3 }' inventory/tools.mk)}
 [[ -n $node_image ]] || { echo "KIND_NODE_IMAGE is missing" >&2; exit 1; }
 clusters=$("$kind" get clusters)
 if grep -Fxq -- "$cluster" <<<"$clusters"; then
   "$kind" get kubeconfig --name "$cluster" >"$KUBECONFIG"
 else
   "$kind" create cluster --name "$cluster" --image "$node_image" --kubeconfig "$KUBECONFIG" --wait 180s
+  hack/ci/kind-mirror.sh "$cluster"
 fi
 chmod 600 "$KUBECONFIG"
 [[ $(kubectl config current-context) == "$LAB_CONTEXT" ]] || { echo "Unexpected lab kubeconfig context" >&2; exit 1; }
@@ -42,7 +43,7 @@ statefulset=$(lab_kubectl -n openbao get statefulset openbao --ignore-not-found 
 configmap=$(lab_kubectl -n openbao get configmap openbao --ignore-not-found -o name)
 if [[ -z $statefulset && -z $configmap ]]; then
   hack/e2e/tls.sh
-  lab_kubectl apply -f hack/e2e/openbao.yaml -f test/e2e/testdata/openbao-auth.yaml
+  lab_kubectl apply -f hack/e2e/openbao.yaml -f hack/e2e/openbao-auth.yaml
   lab_kubectl -n openbao label statefulset/openbao configmap/openbao "lab.obco.dev/cluster=$cluster"
 elif [[ -n $statefulset && -n $configmap ]]; then
   # Add-ons can extend the config and image; never replace them with the base fixture on reuse.

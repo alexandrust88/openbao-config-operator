@@ -1,4 +1,5 @@
 """Isolated PostgreSQL root-password and scheduled static-password rotation proof."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import secrets
 import time
@@ -193,7 +194,13 @@ def test_tenant(bao, tenant, token):
 
 def test():
     token = common.lab.read_secret('openbao-e2e', 'openbao')['token']
-    with common.lab.forward('openbao', 'openbao-active', 8200) as port:
-        bao = common.lab.Bao(port)
-        for tenant in common.TENANTS:
-            test_tenant(bao, tenant, token)
+
+    def rotate(tenant):
+        with common.lab.forward('openbao', 'openbao-active', 8200) as port:
+            test_tenant(common.lab.Bao(port), tenant, token)
+
+    # Each tenant owns its schema, roles and Secrets. Overlap the two scheduled rotation windows.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        rotations = [pool.submit(rotate, tenant) for tenant in common.TENANTS]
+        for rotation in rotations:
+            rotation.result()

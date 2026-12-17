@@ -17,11 +17,13 @@ jobs:
       - name: Open or update the failure issue
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           export GH_REPO="$GITHUB_REPOSITORY"
           title="Scheduled $GITHUB_WORKFLOW run failed"
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          number="$(gh issue list --label area/ci --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')"
+          number="$(gh issue list --label area/ci --state open --search "in:title \"$title\"" --json number,title |
+            jq -r --arg title "$title" 'first(.[] | select(.title == $title) | .number) // empty')"
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "Failed again: $run_url"
           else

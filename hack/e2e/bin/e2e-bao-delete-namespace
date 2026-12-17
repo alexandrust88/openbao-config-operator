@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Only a successful read (exit 1 from e2e-bao-absent) authorizes cleanup.
+remove_namespace() {
+  local parent=$1 name=$2 child=${3:-} status
+  if e2e-bao-absent "$parent" "sys/namespaces/$name" 2>/dev/null; then
+    return 0
+  else
+    status=$?
+  fi
+  if (( status != 1 )); then
+    echo "cannot verify namespace $name before cleanup" >&2
+    exit 2
+  fi
+  if [[ -n $child ]]; then remove_namespace "$name" "$child"; fi
+  e2e-bao "$parent" namespace delete "$name"
+  e2e-eventually e2e-bao-absent "$parent" "sys/namespaces/$name"
+}
+
+[[ ${1:-} =~ ^e2e-lifecycle-[a-z0-9-]+$ && ${2:-child} =~ ^[a-z0-9-]+$ ]] || exit 2
+remove_namespace - "$@"

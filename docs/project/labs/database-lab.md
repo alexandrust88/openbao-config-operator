@@ -1,13 +1,14 @@
 ---
-title: Run the database OpenBao lab
+title: Test dynamic OpenBao database credentials on kind
 description: "Run the repository database lab: install fixtures, apply operator configuration, and assert login, grants, renewal and revocation."
 ---
 
-# Run the database lab
+# Test dynamic OpenBao database credentials on kind
 
-This page is for contributors working in a clone of this repository. It runs disposable database
-fixtures against a kind lab, applies operator resources, and checks real logins, tenant grants,
-lease renewal and revocation.
+Use the [integration lab](../../tutorials/local-lab.md#choose-a-scenario) in
+GitHub Actions to check database login, tenant grants, renewal and revocation.
+Choose `db-postgresql`, `db-mysql`, `db-mariadb`, `db-cassandra`, `db-influxdb`
+or `db-valkey`. The local commands below run the corresponding fixture in kind.
 
 ## What it covers
 
@@ -103,9 +104,11 @@ Lease renewal and revocation use the lab's administrative identity. The workload
 neither permission. These checks do not prove workload self-service lease administration or
 termination of already-open database sessions after revocation.
 
-Provider sources and manifests: `hack/lab/databases/<provider>.py` and, where present,
-`hack/lab/databases/<provider>.yaml`. Consumer recipes for each engine:
-[docs/how-to/databases/](../../how-to/databases/postgresql.md).
+The fixture code lives in `hack/lab/databases/<provider>.py` with adjacent YAML
+for some engines. For the operator configuration, see the guides for
+[PostgreSQL](../../how-to/databases/postgresql.md), [MySQL](../../how-to/databases/mysql.md),
+[MariaDB](../../how-to/databases/mariadb.md), [Cassandra](../../how-to/databases/cassandra.md),
+[InfluxDB](../../how-to/databases/influxdb.md) and [Valkey](../../how-to/databases/valkey.md).
 
 | Failure | Check |
 |---------|-------|
@@ -133,8 +136,8 @@ manifests alone is not a full database teardown.
 
 | Behaviour | This lab |
 |-----------|----------|
-| Issuance, real login, scoped read and denied writes/cross-tenant access | Executed for root and one child namespace |
-| Distinct identities, renewal, revoked new-login denial | Executed for root and one child namespace |
+| Issuance, real login, scoped read and denied writes/cross-tenant access | Checked in root and one child namespace |
+| Distinct identities, renewal, revoked new-login denial | Checked in root and one child namespace |
 | Static-role scheduled rotation and root-password rotation | PostgreSQL-only lifecycle extension; other profiles do not exercise these |
 | Natural lease expiry and existing-session termination | Not exercised |
 | Database HA, backups and production administration | Outside this disposable lab |

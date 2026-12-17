@@ -1,0 +1,61 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: lab-database
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: deploy-database-and-configure-access
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 15m
+            env:
+              - {name: DATABASE_PROFILE, value: (env('DATABASE_PROFILE'))}
+            args: ["python3", "-Bu", "hack/lab/database.py", "up", "$DATABASE_PROFILE"]
+    - name: check-root-databaseconnection
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: secrets.obco.dev/v1alpha1}
+            - {name: resourceKind, value: DatabaseConnection}
+            - name: resourceName
+              value: (join('', ['db-',env('DATABASE_PROFILE'),'-root-connection']))
+    - name: check-alpha-databaseconnection
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: secrets.obco.dev/v1alpha1}
+            - {name: resourceKind, value: DatabaseConnection}
+            - name: resourceName
+              value: (join('', ['db-',env('DATABASE_PROFILE'),'-alpha-connection']))
+    - name: check-root-databaserole
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: secrets.obco.dev/v1alpha1}
+            - {name: resourceKind, value: DatabaseRole}
+            - name: resourceName
+              value: (join('', ['db-',env('DATABASE_PROFILE'),'-root-reader']))
+    - name: check-alpha-databaserole
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: secrets.obco.dev/v1alpha1}
+            - {name: resourceKind, value: DatabaseRole}
+            - name: resourceName
+              value: (join('', ['db-',env('DATABASE_PROFILE'),'-alpha-reader']))
+    - name: exercise-leases-and-denials
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 15m
+            env:
+              - {name: DATABASE_PROFILE, value: (env('DATABASE_PROFILE'))}
+            args: ["python3", "-Bu", "hack/lab/database.py", "test", "$DATABASE_PROFILE"]

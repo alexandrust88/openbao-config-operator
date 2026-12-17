@@ -1,0 +1,17 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: current-operator-condition
+spec:
+  try:
+    - assert:
+        resource:
+          apiVersion: ($api)
+          kind: ($resourceKind)
+          metadata:
+            namespace: (env('LAB_NAMESPACE'))
+            name: ($resourceName)
+          (metadata.deletionTimestamp == `null`): true
+          status:
+            (conditions[?type == 'Ready'].status | [0]): "True"
+          ((status.conditions[?type == 'Ready'].observedGeneration | [0]) == metadata.generation): true

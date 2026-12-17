@@ -38,7 +38,7 @@ class PKITrustTest(unittest.TestCase):
         extension.write_text(
             "basicConstraints=critical,CA:" + ("TRUE" if ca or signer is None else "FALSE") + "\n"
             "keyUsage=critical,digitalSignature" + (",keyCertSign,cRLSign" if ca or signer is None else "") + "\n"
-            "subjectKeyIdentifier=hash\nsubjectAltName=DNS:localhost,DNS:app.localhost\n"
+            "subjectKeyIdentifier=hash\nsubjectAltName=DNS:localhost,DNS:app.localhost,IP:192.0.2.42\n"
             + ("authorityKeyIdentifier=keyid:always\n" if signer else ""))
         signing = ["-CA", signer + ".crt", "-CAkey", signer + ".key", "-CAcreateserial"] if signer else ["-signkey", name + ".key"]
         run("x509", "-req", "-in", name + ".csr", *signing, "-days", "2",

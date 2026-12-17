@@ -4,14 +4,57 @@ import io
 import json
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from databases import cassandra, common, influxdb, mariadb, mysql, postgresql, sql_common, valkey
+from databases import cassandra, common, influxdb, mariadb, mysql, postgresql, postgresql_lifecycle, sql_common, valkey
 
 
 class DatabaseTests(unittest.TestCase):
+    def test_postgresql_rotations_overlap_with_independent_clients_and_cleanup(self):
+        for failing in ('root', 'alpha'):
+            barrier = threading.Barrier(2, timeout=3)
+            clients, closed = {}, []
+
+            @contextlib.contextmanager
+            def forward(*args):
+                port = object()
+                try:
+                    yield port
+                finally:
+                    closed.append(port)
+
+            def exercise(client, tenant, token):
+                clients[tenant] = client
+                barrier.wait()
+                if tenant == failing:
+                    raise RuntimeError('rotation failed')
+
+            with self.subTest(failing=failing), patch.object(common.lab, 'read_secret', return_value={'token': 'fixture'}), \
+                    patch.object(common.lab, 'forward', forward), patch.object(common.lab, 'Bao', lambda port: port), \
+                    patch.object(postgresql_lifecycle, 'test_tenant', exercise):
+                with self.assertRaisesRegex(RuntimeError, 'rotation failed'):
+                    postgresql_lifecycle.test()
+                self.assertIsNot(clients['root'], clients['alpha'])
+                self.assertCountEqual(closed, clients.values())
+
+    def test_postgresql_rotation_scopes_remain_distinct_even_with_same_suffix(self):
+        with patch.object(postgresql_lifecycle.secrets, 'token_hex', return_value='fixture'):
+            root = postgresql_lifecycle.names('root')
+            child = postgresql_lifecycle.names('alpha')
+        self.assertTrue(set(root).isdisjoint(child))
+        for tenant, names in [('root', root), ('alpha', child)]:
+            config, role, static = postgresql_lifecycle.resources(tenant, *names)
+            self.assertEqual(config['spec']['passwordSecretRef']['name'], names[0])
+            self.assertEqual(config['spec']['postgresql']['username'], names[1])
+            self.assertEqual(static['spec']['username'], names[2])
+            self.assertIn('ON SCHEMA lab_' + tenant + ' ', role['spec']['creationStatements'][0])
+
+    def test_influxql_user_management_needs_influxdb_one(self):
+        self.assertRegex(influxdb.IMAGE, r'^influxdb:1\.')
+
     def test_sql_manifests_pin_images_and_enforce_tls_without_static_credentials(self):
         for provider in (postgresql, mysql, mariadb):
             with self.subTest(provider=provider.NAME):
@@ -118,7 +161,8 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(str(raised.exception), 'kubectl failed: apply -f -')
 
     def test_probe_credentials_are_secret_refs_and_tls_mount_has_only_public_ca(self):
-        with patch.object(common.lab, 'apply') as apply, patch.object(common.lab, 'kube', return_value='{"ok":true}'):
+        with patch.object(common.lab, 'apply') as apply, patch.object(common, 'wait_probe'), \
+                patch.object(common.lab, 'kube', return_value='{"ok":true}'):
             sql_common.probe('postgresql', 'alpha', 'generated-fixture', 'verify')
         pod = apply.call_args.args[0][0]['spec']['template']['spec']
         container = pod['containers'][0]
@@ -171,15 +215,15 @@ class DatabaseTests(unittest.TestCase):
                      'SQL_FAILURE code=1045 synthetic-private-value', 'SQL_FAILURE code=2026 tls=synthetic-private-value')]
 
         def kube(*args):
-            if 'wait' in args:
-                raise RuntimeError('Synthetic failed probe')
+            if 'job' in args and 'get' in args:
+                return json.dumps({'status': {'conditions': [{'type': 'Failed', 'status': 'True'}]}})
             if 'pods' in args:
                 return json.dumps({'items': [{'status': {'containerStatuses': statuses}}]})
             return ''
 
         output = io.StringIO()
         with patch.object(common.lab, 'kube', side_effect=kube) as kubectl, patch.object(common.lab, 'apply'), contextlib.redirect_stdout(output):
-            with self.assertRaisesRegex(RuntimeError, 'Synthetic failed probe'):
+            with self.assertRaisesRegex(RuntimeError, 'Database probe job failed'):
                 common.run_probe('fixture:unit', ['true'], 'fixture', 'fixture-secret')
         self.assertEqual(output.getvalue(), 'SQL_FAILURE code=1045\nSQL_FAILURE code=2026 tls=certificate\n')
         self.assertIn('delete', kubectl.call_args.args)
@@ -263,23 +307,37 @@ export DB_PASSWORD=synthetic DB_USERNAME=openbao TENANT=root MODE=bootstrap
                 calls = Path(directory, 'query-calls')
                 self.assertEqual(len(calls.read_text().splitlines()) if calls.exists() else 0, query_calls)
 
-    def test_probe_postgres_diagnostics_are_bounded_and_cleanup_runs(self):
+    def test_probe_wait_requires_true_complete(self):
+        def condition(kind, status):
+            return json.dumps({'status': {'conditions': [{'type': kind, 'status': status}]}})
+
+        with patch.object(common.lab, 'kube', side_effect=[condition('Complete', 'False'),
+                                                          condition('Complete', 'True')]), patch('time.sleep') as sleep:
+            common.wait_probe('fixture', 'probe', 10)
+            sleep.assert_called_once()
+        with patch.object(common.lab, 'kube', return_value=condition('FailureTarget', 'True')):
+            with self.assertRaisesRegex(RuntimeError, 'Database probe job failed'):
+                common.wait_probe('fixture', 'probe', 10)
+
+    def test_probe_diagnostics_are_bounded_and_cleanup_runs(self):
         statuses = [
+            {'state': {'terminated': {'message': 'VALKEY_FAILURE stage=tls'}}},
+            {'state': {'terminated': {'message': 'VALKEY_FAILURE stage=tls synthetic-private-value'}}},
             {'state': {'terminated': {'exitCode': 2, 'message': 'POSTGRES_FAILURE code=42P01 category=query'}}},
             {'state': {'waiting': {'reason': 'ImagePullBackOff', 'message': 'synthetic-private-value'}}},
             {'state': {'terminated': {'message': 'POSTGRES_FAILURE code=42P01 category=query synthetic-private-value'}}},
         ]
         def kube(*args):
-            if 'wait' in args:
-                raise RuntimeError('Synthetic failed probe')
+            if 'job' in args and 'get' in args:
+                return json.dumps({'status': {'conditions': [{'type': 'Failed', 'status': 'True'}]}})
             if 'pods' in args:
                 return json.dumps({'items': [{'status': {'containerStatuses': statuses}}]})
             return ''
         output = io.StringIO()
         with patch.object(common.lab, 'kube', side_effect=kube) as kubectl, patch.object(common.lab, 'apply'), contextlib.redirect_stdout(output):
-            with self.assertRaisesRegex(RuntimeError, 'Synthetic failed probe'):
+            with self.assertRaisesRegex(RuntimeError, 'Database probe job failed'):
                 common.run_probe('fixture:unit', ['true'], 'fixture', 'fixture-secret')
-        self.assertEqual(output.getvalue(), 'POSTGRES_FAILURE code=42P01 category=query\nDATABASE_PROBE_EXIT code=2\nDATABASE_PROBE_WAIT reason=ImagePullBackOff\n')
+        self.assertEqual(output.getvalue(), 'VALKEY_FAILURE stage=tls\nPOSTGRES_FAILURE code=42P01 category=query\nDATABASE_PROBE_EXIT code=2\nDATABASE_PROBE_WAIT reason=ImagePullBackOff\n')
         self.assertIn('delete', kubectl.call_args.args)
 
     def test_bao_ca_mount_refuses_unowned_statefulset(self):

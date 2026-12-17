@@ -1,0 +1,52 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata: {name: root-groups, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  path: team-groups
+  type: oidc
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: JWTAuthConfig
+metadata: {name: root-groups, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: team-groups
+  oidcDiscoveryURL: http://keycloak.obco-lab-identity.svc:8080/realms/obco-lab
+  oidcClientID: openbao
+  oidcClientSecretSecretRef: {name: groups-client, key: client-secret}
+  jwtSupportedAlgs: [RS256]
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: JWTAuthRole
+metadata: {name: root-full, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  mountPath: team-groups
+  name: full
+  roleType: oidc
+  userClaim: sub
+  groupsClaim: groups
+  boundClaims: {groups: [root-g300]}
+  boundAudiences: [openbao]
+  allowedRedirectURIs: [http://127.0.0.1:8250/oidc/callback]
+  callbackMode: client
+  tokenTTL: 5m
+  tokenMaxTTL: 5m
+  tokenNoDefaultPolicy: true
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntity
+metadata: {name: root-groups, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  name: root-groups
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntityAlias
+metadata: {name: root-groups, namespace: obco-lab}
+spec:
+  connectionRef: {name: lab-openbao}
+  aliasName: "00000000-0000-4000-8000-000000000001"
+  entityRef: {name: root-groups}
+  mountPath: team-groups

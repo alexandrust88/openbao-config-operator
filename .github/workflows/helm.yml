@@ -7,12 +7,18 @@ on:
       - config/crd/**
       - config/rbac/**
       - hack/chart/**
+      - test/helm-kind/lifecycle/**
+      - hack/e2e/check-kind.sh
+      - hack/e2e/check-report.py
+      - test/kind/.chainsaw.yaml
       - hack/ci/local-image.sh
+      - hack/ci/prepare-kind.sh
       - gitops/flux/operator/source.yaml
       - hack/release/package-chart.sh
       - hack/release/check-version.sh
       - .github/workflows/helm.yml
       - Makefile
+      - inventory/tools.mk
   push:
     branches:
       - main
@@ -21,12 +27,18 @@ on:
       - config/crd/**
       - config/rbac/**
       - hack/chart/**
+      - test/helm-kind/lifecycle/**
+      - hack/e2e/check-kind.sh
+      - hack/e2e/check-report.py
+      - test/kind/.chainsaw.yaml
       - hack/ci/local-image.sh
+      - hack/ci/prepare-kind.sh
       - gitops/flux/operator/source.yaml
       - hack/release/package-chart.sh
       - hack/release/check-version.sh
       - .github/workflows/helm.yml
       - Makefile
+      - inventory/tools.mk
   schedule:
     - cron: "36 5 * * 1"
   workflow_dispatch:
@@ -106,6 +118,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure Docker Hub mirror
+        run: hack/ci/docker-mirror.sh
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
           tools-only: "true"
@@ -130,48 +144,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure Docker Hub mirror
+        run: hack/ci/docker-mirror.sh
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
           build-profile: manager
           tool-set: kind-helm
 
+      - name: Validate the lifecycle suite
+        run: |
+          make chainsaw-lint CHAINSAW_DIRS="test/helm-kind/lifecycle"
+          shellcheck hack/chart/lifecycle.sh test/helm-kind/lifecycle/phase.sh
       - name: Create kind cluster and build the operator image
+        id: setup
         env:
           ARTIFACTS_DIR: ${{ runner.temp }}/helm-lifecycle
-        run: |
-          mkdir -p "$ARTIFACTS_DIR"
-          { make setup-test-e2e && make helm yq; } >"$ARTIFACTS_DIR/setup.log" 2>&1 &
-          setup_pid=$!
-          make docker-build-host IMG="$IMAGE"
-          IMAGE=$(hack/ci/local-image.sh "$IMAGE")
-          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
-          setup_status=0
-          wait "$setup_pid" || setup_status=$?
-          cat "$ARTIFACTS_DIR/setup.log"
-          [ "$setup_status" -eq 0 ]
-          bin/kind load docker-image "$IMAGE" --name "$KIND_CLUSTER"
+        run: hack/ci/prepare-kind.sh IMAGE
 
-      - name: Enforce restricted Pod Security during installs and upgrades
-        env:
-          NAMESPACE: openbao-config-operator
-        run: |
-          k=(kubectl --context "kind-$KIND_CLUSTER")
-          "${k[@]}" create namespace "$NAMESPACE"
-          "${k[@]}" label namespace "$NAMESPACE" pod-security.kubernetes.io/enforce=restricted
-          if out=$("${k[@]}" run root-probe -n "$NAMESPACE" --image="$IMAGE" --dry-run=server \
-              --overrides='{"spec":{"securityContext":{"runAsUser":0}}}' 2>&1); then
-            echo "::error::Admission accepted the root probe"
-            exit 1
-          fi
-          grep -F 'violates PodSecurity "restricted' <<<"$out"
-
-      - name: Validate all rendered CRDs with the Kubernetes API server
-        run: |
-          bin/helm template operator charts/openbao-config-operator --set pluginKinds.enabled=true |
-            bin/yq -e 'select(.kind == "CustomResourceDefinition")' |
-            kubectl --context "kind-$KIND_CLUSTER" create --dry-run=server --validate=strict -f -
-
-      # Package, install, upgrade from the pinned released chart, roll back, uninstall; diagnostics land in ARTIFACTS_DIR.
       - name: Run the chart lifecycle
         env:
           ARTIFACTS_DIR: ${{ runner.temp }}/helm-lifecycle
@@ -187,11 +176,12 @@ jobs:
             ${{ runner.temp }}/helm-lifecycle/setup.log
             ${{ runner.temp }}/helm-lifecycle/lifecycle.log
             ${{ runner.temp }}/helm-lifecycle/diagnostics.log
+            ${{ runner.temp }}/helm-lifecycle/junit.xml
           retention-days: 14
           if-no-files-found: warn
 
       - name: Delete kind cluster
-        if: always()
+        if: always() && steps.setup.outputs.created == 'true'
         run: make cleanup-test-e2e
 
   report-failure:

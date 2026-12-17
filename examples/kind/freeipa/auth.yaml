@@ -1,0 +1,29 @@
+apiVersion: auth.obco.dev/v1alpha1
+kind: LDAPAuthConfig
+metadata:
+  name: lab-ldap-login
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: lab-ldap
+  url: ldaps://ipa.demo.svc:636
+  bindDN: uid=federation,cn=users,cn=accounts,dc=demo,dc=svc
+  bindPassSecretRef: {name: lab-freeipa-reader, key: password}
+  userDN: cn=users,cn=accounts,dc=demo,dc=svc
+  userAttr: uid
+  userFilter: '(&(uid={{.Username}})(objectClass=posixAccount))'
+  groupDN: cn=groups,cn=accounts,dc=demo,dc=svc
+  groupAttr: cn
+  groupFilter: '(&(cn=team-*)(member={{.UserDN}}))'
+  denyNullBind: true
+  usernameAsAlias: true
+  insecureTLS: false
+  startTLS: false
+  tlsMinVersion: tls12
+  tokenPolicies: [ldap-session]
+  policyRefs: [{name: lab-ldap-inspect}]
+  tokenTTL: 5m
+  tokenMaxTTL: 15m
+  tokenType: service

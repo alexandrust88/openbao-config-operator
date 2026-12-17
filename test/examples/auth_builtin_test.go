@@ -56,6 +56,28 @@ func TestBuiltinAuthExamples(t *testing.T) {
 			{name: "kubernetes config delete policy", wantErr: authCloudOrphanErr, doc: `
 kind: KubernetesAuthConfig
 spec: {connectionRef: {name: openbao}, kubernetesHost: https://k8s, deletionPolicy: Delete}`},
+			{name: "kubernetes config projected ca", doc: `
+kind: KubernetesAuthConfig
+spec:
+  connectionRef: {name: openbao}
+  kubernetesHost: https://k8s
+  disableLocalCAJWT: true
+  kubernetesCACertFrom: {configMapKeyRef: {name: kube-root-ca.crt, key: ca.crt}}`},
+			{name: "kubernetes config two ca sources", wantErr: "use only one", doc: `
+kind: KubernetesAuthConfig
+spec:
+  connectionRef: {name: openbao}
+  kubernetesHost: https://k8s
+  kubernetesCACert: inline
+  kubernetesCACertFrom: {secretKeyRef: {name: cluster, key: ca.crt}}`},
+			{name: "kubernetes config conflicting selectors", wantErr: "exactly one", doc: `
+kind: KubernetesAuthConfig
+spec:
+  connectionRef: {name: openbao}
+  kubernetesHost: https://k8s
+  kubernetesCACertFrom:
+    secretKeyRef: {name: cluster, key: ca.crt}
+    configMapKeyRef: {name: kube-root-ca.crt, key: ca.crt}`},
 			{name: "kubernetes config local ca disabled without ca", wantErr: "kubernetesCACert is required", doc: `
 kind: KubernetesAuthConfig
 spec: {connectionRef: {name: openbao}, kubernetesHost: https://k8s, disableLocalCAJWT: true}`},

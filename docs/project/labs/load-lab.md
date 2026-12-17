@@ -1,12 +1,15 @@
 ---
-title: Run the load OpenBao lab
+title: Measure OpenBao operator reconciliation under load
 description: "Run the load harness from a clone: build the manager, drive envtest and a raft OpenBao, and collect the numbers behind the load testing page."
 ---
 
-# Run the load lab
+# Measure OpenBao operator reconciliation under load
 
-This page is for contributors working in a clone of this repository. The harness produces the
-numbers on [Load testing](../../operate/load-testing.md).
+Use **Actions → load → Run workflow** to measure convergence, drift repair and
+deletion for a namespace tree. Start with `5x3x4` for five parents, three children
+per parent and four KV mounts per namespace. Add `outage` to the scenario list
+to measure recovery. The job uses envtest and a single OpenBao process.
+For published measurements and their limits, see [Load testing](../../operate/load-testing.md).
 
 ## What it covers
 
@@ -65,9 +68,12 @@ write during the steady phase.
 
 ## Inspect
 
-Each run writes a directory `<kinds>-<n or shape>-mcr<C>` under the output directory, with
-`results.json`, `timeseries.csv`, `objects.csv`, `events.txt`, `manager.log`, `bao.log` and
-`test.log`.
+The result directory includes the kind set, count or tree shape, and reconcile
+concurrency. For example, look for `simple-n1000-mcr4` or `tree-5x3x4-mcr4`.
+An explicit write budget adds a suffix such as `-wb-1`. Reusing the same
+parameters and output directory can overwrite results. Set `-o` to keep distinct
+runs. Each directory contains `results.json`, `timeseries.csv`, `objects.csv`,
+`events.txt`, `manager.log`, `bao.log` and `test.log`.
 
 Compare a run against these earlier results. They were measured with N=1000, a 60 s outage and
 the default write budget (60) unless the row says otherwise, before and after three engine changes:

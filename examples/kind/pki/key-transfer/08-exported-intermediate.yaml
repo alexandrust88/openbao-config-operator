@@ -1,0 +1,30 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIIssuer
+metadata:
+  name: transfer-leaves
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: transfer-leaves
+  name: transfer-issuer
+  type: intermediate
+  key:
+    source: exported
+    name: disposable-issuer
+    type: ec
+    bits: 256
+    privateKeyFormat: pkcs8
+  certificate:
+    commonName: Disposable issuing CA
+    ttl: 168h
+    maxPathLength: 0
+  signer:
+    mountPath: transfer-import
+    issuerName: transfer-import
+  writeSecretRef: {name: demo-exported-issuer}
+  enableAIAURLTemplating: false
+  issuingCertificates: [https://openbao-active.openbao.svc:8200/v1/transfer-leaves/issuer/transfer-issuer/der]
+  crlDistributionPoints: [https://openbao-active.openbao.svc:8200/v1/transfer-leaves/issuer/transfer-issuer/crl/der]
+  ocspServers: [https://openbao-active.openbao.svc:8200/v1/transfer-leaves/ocsp]

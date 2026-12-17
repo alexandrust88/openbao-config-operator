@@ -1,0 +1,60 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: duplicate-policy-claims
+spec:
+  concurrent: false
+  namespace: e2e-ownership
+  namespaceTemplate:
+    metadata:
+      labels: {e2e.obco.dev/suite: e2e-ownership}
+  steps:
+    - name: connect
+      use: {template: ../connection.yaml}
+    - name: establish the original policy owner
+      try:
+        - create:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: ACLPolicy
+              metadata: {name: e2e-falcon-alpha}
+              spec:
+                connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+                deletionPolicy: Delete
+                policy: 'path "secret/data/e2e/app" { capabilities = ["read"] }'
+        - assert:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: ACLPolicy
+              metadata: {name: e2e-falcon-alpha}
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+    - name: reject a competing typed policy
+      use:
+        template: conflict.yaml
+        with:
+          bindings:
+            - {name: api, value: sys.obco.dev/v1alpha1}
+            - {name: kind, value: ACLPolicy}
+            - name: desired
+              value:
+                connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+                creationPolicy: CreateOrAdopt
+                deletionPolicy: Delete
+                name: e2e-falcon-alpha
+                policy: 'path "secret/data/e2e/app" { capabilities = ["delete"] }'
+    - name: reject a generic endpoint on the same path
+      use:
+        template: conflict.yaml
+        with:
+          bindings:
+            - {name: api, value: core.obco.dev/v1alpha1}
+            - {name: kind, value: BaoEndpoint}
+            - name: desired
+              value:
+                connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+                creationPolicy: CreateOrAdopt
+                deletionPolicy: Delete
+                path: sys/policies/acl/e2e-falcon-alpha
+                data:
+                  policy: 'path "secret/data/e2e/app" { capabilities = ["delete"] }'

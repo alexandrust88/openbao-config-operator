@@ -16,11 +16,13 @@ NIGHTLY = {"test", "namespaces", "livekit", "e2e", "saas-browser-harness"}
 def affected(path):
     if path in {".github/workflows/ci.yml", ".github/workflows/regression-scope.yml"}:
         return CORE | CHECKS
-    if path == ".github/workflows/helm.yml":
+    if path == "inventory/releases.json":
+        return CHECKS
+    if path in {".github/workflows/helm.yml", "inventory/quality.pins", "hack/ci/quality-pins.sh"}:
         return CHECKS | {"manifests"}
     if path == "gitops/flux/operator/source.yaml":
         return {"lint", "docs-examples", "manifests"}
-    if path == "hack/ci/local-image.sh":
+    if path in {"hack/ci/local-image.sh", "hack/ci/prepare-kind.sh"}:
         return CHECKS | {"manifests", "e2e"}
     if path == ".github/workflows/e2e.yml":
         return CHECKS | {"e2e"}
@@ -32,22 +34,31 @@ def affected(path):
         return CHECKS
     if path in {"renovate.json", ".github/dependabot.yml"}:
         return CHECKS
+    if path in {"hack/ci/lab-profiles.py", "hack/ci/lab-profiles-test.py", "hack/lab/test_kubectl.py"}:
+        return {"lint", "actionlint"}
     if path.startswith(("hack/ci/", "hack/github/", "test/dependencies/")):
         return CORE | CHECKS
-    if path.startswith(("hack/lab/browser/", "hack/lab/saas/")):
+    if path.startswith(("hack/lab/browser/", "hack/lab/saas/", "test/lab/saas/")):
         return {"lint", "saas-browser-harness"}
-    if path.startswith(("hack/lab/", "gitops/")):
+    if path.startswith("hack/lab/plugins/chart/"):
+        return {"lint", "docs-examples", "manifests"}
+    if path.startswith(("hack/lab/", "gitops/", "examples/kind/",
+                        "test/lab/", "test/gitops-kind/", "test/chainsaw/")):
         return {"lint", "docs-examples"}
-    if path.startswith(("hack/chart/", "charts/", "config/rbac/")):
+    if path.startswith(("hack/chart/", "charts/", "config/rbac/", "test/helm-kind/")):
         return {"manifests", "verify-generated", "e2e", "actionlint"}
-    if path.startswith(("hack/release/", "hack/ocm/")):
+    if path.startswith(("hack/release/", "hack/ocm/", "test/admission-kind/")):
         return CHECKS | {"manifests"}
-    if path.startswith(("test/e2e/", "hack/e2e/")):
+    if path in {"hack/e2e/check-kind.sh", "hack/e2e/check-report.py", "test/kind/.chainsaw.yaml"}:
+        return {"lint", "actionlint", "e2e", "manifests"}
+    if path.startswith(("test/kind/", "test/docs-kind/", "hack/e2e/")):
         return {"lint", "actionlint", "e2e"}
     if path.startswith(("test/livekit/", "examples/live/")):
         return {"lint", "livekit", "e2e", "actionlint"}
     if path.startswith("test/integration/"):
         return {"lint", "integration-shard"}
+    if path in {"docs/guides/argocd.md", "docs/guides/argocd-cm-health.yaml", "docs/guides/flux.md"}:
+        return {"docs-examples", "actionlint", "lint"}
     if path.startswith(("test/docs/", "docs/", "hack/docs/")) or path in {"README.md", "mkdocs.yml"}:
         return {"docs-examples", "actionlint"}
     if path in {"Dockerfile", ".dockerignore"}:
@@ -62,7 +73,10 @@ def affected(path):
 def select(paths):
     if not paths:
         return CORE | CHECKS
-    return set().union(*(affected(path) for path in paths))
+    selected = set().union(*(affected(path) for path in paths))
+    if any(path.startswith(("test/helm-kind/", "test/admission-kind/")) and path.endswith(".yaml") for path in paths):
+        selected.add("lint")
+    return selected
 
 
 def pin_jobs(diff):
@@ -70,11 +84,8 @@ def pin_jobs(diff):
              if line.startswith(("+", "-")) and not line.startswith(("+++ ", "--- "))]
     if not edits:
         return None
-    if all(re.fullmatch(
-        r"\s*github\.com/onsi/(ginkgo/v2|gomega) v[0-9]+\.[0-9]+\.[0-9]+"
-        r"(?:(?:/go\.mod)? h1:[A-Za-z0-9+/]+=*)?", line) for line in edits):
-        return {"lint", "test", "e2e", "govulncheck", "renovate-config"}
     for tool, repo, jobs in [
+        ("CHAINSAW", "kyverno/chainsaw", {"lint", "e2e", "manifests"}),
         ("SYFT", "anchore/syft", {"syft"}),
         ("OCM", "open-component-model/ocm", {"ocm"}),
         ("HELM", "helm/helm", {"manifests"}),
@@ -97,7 +108,7 @@ def changed(base):
 
 
 def isolated_update(paths):
-    if paths == ["Makefile"] or ("go.mod" in paths and set(paths) <= {"go.mod", "go.sum"}):
+    if paths in (["Makefile"], ["inventory/tools.mk"]):
         diff = subprocess.check_output(["git", "diff", "-U0", "HEAD^1", "HEAD", "--", *paths])
         return pin_jobs(os.fsdecode(diff))
     return None

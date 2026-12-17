@@ -1,0 +1,91 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: combined-alpha-pki
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-alpha
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  path: team-pki
+  type: pki
+  maxLeaseTTL: 720h
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIIssuer
+metadata:
+  name: combined-alpha-pki
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-alpha
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: team-pki
+  name: team-ca
+  type: root
+  key: {source: internal, type: ec, bits: 256}
+  certificate:
+    commonName: Disposable alpha team CA
+    ttl: 720h
+    maxPathLength: 0
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIRole
+metadata:
+  name: combined-alpha-pki
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-alpha
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: team-pki
+  name: workload
+  issuer:
+    issuerRef: {name: combined-alpha-pki}
+  allowedDomains: [api.alpha.example.test]
+  allowBareDomains: true
+  allowSubdomains: false
+  allowLocalhost: false
+  allowWildcardCertificates: false
+  allowIPSANs: false
+  useCSRCommonName: true
+  useCSRSANs: true
+  serverFlag: true
+  clientFlag: false
+  keyType: ec
+  keyBits: 256
+  ttl: 15m
+  maxTTL: 30m
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIRole
+metadata:
+  name: combined-alpha-entity
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  openbaoNamespace: lab-alpha
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: team-pki
+  name: entity
+  issuer:
+    issuerRef: {name: combined-alpha-pki}
+  allowedDomainsTemplate: true
+  allowedDomains: ["{{identity.entity.id}}.alpha.example.test"]
+  allowBareDomains: true
+  allowSubdomains: false
+  allowLocalhost: false
+  allowWildcardCertificates: false
+  allowIPSANs: false
+  useCSRCommonName: true
+  useCSRSANs: true
+  serverFlag: true
+  clientFlag: false
+  keyType: ec
+  keyBits: 256
+  ttl: 15m
+  maxTTL: 30m

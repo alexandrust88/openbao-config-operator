@@ -76,6 +76,51 @@ func TestJWTAuthConfigDesired(t *testing.T) {
 	}
 }
 
+func TestJWTAuthConfigSwitchToJWKS(t *testing.T) {
+	a := JWTAuthConfigAdapter{}
+	j := fullJWTAuthConfig()
+	if refs := a.SecretRefs(j); !reflect.DeepEqual(refs, []string{authLitOidc}) {
+		t.Fatalf("discovery mode Secret references = %v", refs)
+	}
+	first, err := a.Desired(t.Context(), builtinResolver{"oidc/client-secret": "fixture-alpha"}, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated, err := a.Desired(t.Context(), builtinResolver{"oidc/client-secret": "fixture-theta"}, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	if engine.WriteOnlyHash(key, first, a.Fields()) == engine.WriteOnlyHash(key, rotated, a.Fields()) {
+		t.Fatal("client secret rotation did not change the write-only hash")
+	}
+
+	j.Spec = authv1alpha1.JWTAuthConfigSpec{
+		MountPath: authLitOidc, BoundIssuer: authTestIssuer, JWTSupportedAlgs: []string{"ES256"},
+		JWKSURL: authTestIssuer + "/keys", JWKSCAPEM: "fixture-ca", SkipJWKSValidation: new(false),
+	}
+	if refs := a.SecretRefs(j); len(refs) != 0 {
+		t.Fatalf("JWKS mode retained Secret references: %v", refs)
+	}
+	payload, err := a.Desired(t.Context(), nil, j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := payload["oidc_client_secret"]; found {
+		t.Fatal("JWKS mode retained the OIDC client secret")
+	}
+	for field, want := range (engine.Payload{
+		"oidc_client_id": "", "oidc_discovery_url": "", "oidc_discovery_ca_pem": "",
+		"oidc_response_mode": "", "oidc_response_types": []string{},
+		"jwks_url": authTestIssuer + "/keys", "jwks_ca_pem": "fixture-ca", "skip_jwks_validation": false,
+		"bound_issuer": authTestIssuer, "jwt_supported_algs": []string{"ES256"},
+	}) {
+		if !reflect.DeepEqual(payload[field], want) {
+			t.Errorf("incorrect %s after switching from discovery to JWKS", field)
+		}
+	}
+}
+
 func TestJWTAuthConfigSteadyState(t *testing.T) {
 	a := JWTAuthConfigAdapter{}
 	j := &authv1alpha1.JWTAuthConfig{Spec: authv1alpha1.JWTAuthConfigSpec{

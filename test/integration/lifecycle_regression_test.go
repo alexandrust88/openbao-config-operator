@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	commonv1alpha1 "github.com/alexandrust88/openbao-config-operator/api/common/v1alpha1"
@@ -131,31 +131,75 @@ func TestIntegrationIdentityEntityGuardedDeletion(t *testing.T) {
 			bao := e.bao.WithNamespace(ns)
 			spec := identityRevDeleteSpec()
 			spec.Namespace = ns
+			const paused = commonv1alpha1.AnnotationPaused
+			const approve = commonv1alpha1.AnnotationAllowDestructiveDelete
 			entity := &identityv1alpha1.IdentityEntity{
-				ObjectMeta: metav1.ObjectMeta{Name: "lifecycle-entity-" + scope, Namespace: namespace},
-				Spec:       identityv1alpha1.IdentityEntitySpec{ResourceSpec: spec, Policies: []string{"default"}},
+				ObjectMeta: metav1.ObjectMeta{Name: "lifecycle-entity-" + scope, Namespace: namespace,
+					Annotations: map[string]string{paused: "true", approve: "true"}},
+				Spec: identityv1alpha1.IdentityEntitySpec{ResourceSpec: spec, Policies: []string{"default"}},
+			}
+			patch := func(change func()) {
+				t.Helper()
+				before := entity.DeepCopy()
+				change()
+				if err := e.k8s.Patch(ctx, entity, client.MergeFrom(before)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			blocked := func(reason, annotation string) {
+				t.Helper()
+				waitFor(t, reason, func() error {
+					if err := expectSynced(ctx, e.k8s, entity, reason, annotation); err != nil {
+						return err
+					}
+					synced := meta.FindStatusCondition(entity.Status.Conditions, commonv1alpha1.ConditionSynced)
+					if synced.ObservedGeneration != entity.Generation || synced.Status != metav1.ConditionFalse {
+						return fmt.Errorf("expected Synced=False at generation %d, got %+v", entity.Generation, synced)
+					}
+					return nil
+				})
 			}
 			mustCreate(ctx, t, e.k8s, entity)
-			waitFor(t, "entity ready", func() error { return identityExpectID(ctx, e.k8s, entity) })
-			path := "identity/entity/id/" + entity.Status.ID
-			if err := e.k8s.Delete(ctx, entity); err != nil {
+			blocked(commonv1alpha1.ReasonPaused, paused)
+			if err := expectAbsent(ctx, bao, "identity/entity/name/"+entity.Name); err != nil {
 				t.Fatal(err)
 			}
-			waitFor(t, "entity delete guarded", func() error {
-				return expectSynced(ctx, e.k8s, entity, commonv1alpha1.ReasonDeleteGuarded, commonv1alpha1.AnnotationAllowDestructiveDelete)
+			patch(func() { entity.Annotations[paused] = "false" })
+			waitFor(t, "entity ready", func() error { return identityExpectID(ctx, e.k8s, entity) })
+			path := "identity/entity/id/" + entity.Status.ID
+			patch(func() {
+				entity.Annotations[paused] = "true"
+				entity.Spec.Policies = []string{"reader"}
+				delete(entity.Annotations, approve)
 			})
+			blocked(commonv1alpha1.ReasonPaused, paused)
 			if err := identityExpectPolicies(ctx, bao, path, "default"); err != nil {
 				t.Fatal(err)
 			}
-			if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
-				if err := e.k8s.Get(ctx, client.ObjectKeyFromObject(entity), entity); err != nil {
+			patch(func() { delete(entity.Annotations, paused) })
+			waitFor(t, "unpause applies pending policy", func() error {
+				if err := expectReady(ctx, e.k8s, entity); err != nil {
 					return err
 				}
-				entity.Annotations = map[string]string{commonv1alpha1.AnnotationAllowDestructiveDelete: "true"}
-				return e.k8s.Update(ctx, entity)
-			}); err != nil {
+				if !engine.Reconciled(entity) {
+					return fmt.Errorf("entity has not reconciled generation %d", entity.Generation)
+				}
+				return identityExpectPolicies(ctx, bao, path, "reader")
+			})
+			if err := e.k8s.Delete(ctx, entity); err != nil {
 				t.Fatal(err)
 			}
+			blocked(commonv1alpha1.ReasonDeleteGuarded, approve)
+			patch(func() {
+				entity.Annotations = map[string]string{paused: "true", approve: "TRUE"}
+			})
+			blocked(commonv1alpha1.ReasonPaused, paused)
+			patch(func() { delete(entity.Annotations, paused) })
+			blocked(commonv1alpha1.ReasonDeleteGuarded, approve)
+			if err := identityExpectPolicies(ctx, bao, path, "reader"); err != nil {
+				t.Fatal(err)
+			}
+			patch(func() { entity.Annotations[approve] = "true" })
 			waitFor(t, "entity CR gone", func() error { return expectGone(ctx, e.k8s, entity) })
 			waitFor(t, "entity removed by ID", func() error { return expectAbsent(ctx, bao, path) })
 			if err := expectAbsent(ctx, bao, "identity/entity/name/"+entity.Name); err != nil {

@@ -8,7 +8,9 @@ This page is for contributors working in a clone. It says what each check proves
 not. Run the narrowest check that proves a change first, then widen. Report the commands you ran
 and their results; a skipped test is not a pass.
 
-For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/crypto-lab.md).
+[Choose an integration lab](../tutorials/local-lab.md#choose-a-scenario) for user and workload tests.
+For provider-backed keys, use the [crypto lab workflow](labs/crypto-lab.md).
+The [coverage ledger](labs/coverage-gaps.md) distinguishes field presence, adapter tests and live assertions.
 
 ## When checks run
 
@@ -17,7 +19,7 @@ For hosted Kubernetes HSM and PKI tests, use the [crypto lab workflow](labs/cryp
 | Push to a feature branch | Gitleaks audits the pushed commits, even without an open pull request. |
 | Pull request | Secret and dependency scanning, CodeQL, title validation and the checks selected below. The Pages and conformance jobs report whether they found work. |
 | Merge to `main` | Full core CI, kind e2e, conformance, CodeQL, OSV, secret scanning and release preparation. Workflow checks, chart compatibility and Pages builds depend on changed files. |
-| Nightly | Unit tests, namespaces, live kit, browser harness, kind e2e, integration with the race detector, full conformance, all 13 integration lab profiles, vulnerability checks, a full Git history scan for secrets and published release rescanning. |
+| Nightly | Unit tests, namespaces, live kit, browser harness, kind e2e, integration with the race detector, full conformance, all [integration lab profiles](../tutorials/local-lab.md#choose-a-scenario), vulnerability checks, a full Git history scan for secrets and published release rescanning. |
 | Weekly | HSM and PKI profiles, GitOps, fuzzing, load, Helm lifecycle and workflow audits, admission and SBOM ingestion. Hosted OIDC runs only when enabled on protected `main`. |
 | Signed release tag | Tag verification, core tests, integration, kind e2e, generated files, API and docs examples, chart checks, OSV, Govulncheck and Gitleaks before publication. The release omits the separate namespace, live-kit and browser suites. |
 | Published release | Independent signature, provenance and SBOM checks, chart installation on kind, admission tests and Pages publication. Daily rescans do not create a cluster. |
@@ -32,7 +34,7 @@ The selector never grants exceptions based on the author or pull request title.
 | Change | Selected work |
 | --- | --- |
 | Operator, API or shared build code | Full core regression. Conformance measures affected kinds. Individual labs also watch their own controllers and fixtures. |
-| Go modules or toolchain | Full core regression. An isolated Ginkgo or Gomega pin runs Go tests, lint, Govulncheck, Renovate validation and kind e2e. |
+| Go modules or toolchain | Full core regression. |
 | Database image | The affected lab, lint and manifest examples. A shared database helper selects every database profile. A change to the PostgreSQL fixture used by kind also selects e2e. |
 | Browser dependencies | The browser harness and affected identity profiles. Hosted provider credentials stay off PR runners. |
 | Helm chart | Chart validation, generation checks, compatibility, lifecycle and kind e2e. |
@@ -81,6 +83,51 @@ python3 -B -m unittest discover -s hack/github
 | `make test-e2e` | In a disposable kind cluster, installs the Helm chart and a three-node self-initialising OpenBao Raft cluster with TLS and PVCs; exercises Kubernetes authentication, configuration writes, drift repair, source Secret rotation, steady state and deletion; verifies Orphan versus Delete in root and child namespaces, nested OpenBao namespace teardown, auth-mount removal and recovery, and Kubernetes namespace cleanup; checks TLS rejection, active-Service routing, OpenBao pod replacement with retained PVC/data, and manager leader failover | Needs Docker, kubectl and Helm on the `PATH`; the Makefile downloads kind. This command runs the focused Go suite, including the two-tenant isolation test; the CI workflow also runs `test/livekit/kind.sh` across connection modes and the quickstart, tutorial and uninstall scripts (`hack/docs/`). A compiled suite is not evidence of a successful cluster run |
 | `go test ./<package> -run '^$' -fuzz '^<FuzzTest>$' -fuzztime 1m` | The fuzz targets hold for generated input: OpenBao paths, login paths and namespaces (`internal/openbao`), JWT audience parsing (`internal/connection`), the ownership path, field comparison and write-only hashing (`internal/engine`), and import names (`internal/importer`) | Seed corpora run in `make test`; the weekly and on-demand fuzz workflow explores new inputs |
 
+## Run the kind regression with Chainsaw
+
+Run `make chainsaw-lint` before starting kind. It checks the schemas and loads all
+suites and step templates with the pinned Chainsaw runtime. The loader excludes
+every test from execution, so its summary reports zero tests. This catches YAML
+overrides that pass schema validation without creating a cluster.
+
+For live tests, install Docker, kubectl, jq and Python 3. Run `make test-e2e` to build
+the manager once and run the [kind scenarios](https://github.com/alexandrust88/openbao-config-operator/tree/main/test/kind) on a disposable cluster.
+Use `make test-e2e-run` to retain the cluster and `make cleanup-test-e2e` to remove it.
+
+The runner gets a private kubeconfig from kind, applies the three-node TLS OpenBao
+manifests and installs the local chart with the image ID as its tag. Both admitted manager pods must use that image before and after leader replacement. Chainsaw runs
+the suites serially because failover changes the shared cluster. Each scenario
+declares the desired resources, waits for reconciliation and checks OpenBao directly.
+The field suite runs twice, at root and in a child namespace. The report checker
+requires every named step for each scenario, including both field runs.
+
+CI keeps the installation for the live kit, then removes the cluster before the
+quickstart. The GitOps lab separately checks controller-driven sync and drift repair.
+The kind regression deliberately applies its own fixtures so a GitOps controller
+cannot undo a fault injection before the operator sees it.
+
+### Find a scenario and its results
+
+| Scenario | Entry point | What to inspect |
+| --- | --- | --- |
+| Reconciliation, isolation, lifecycle, field changes and failover | `make test-e2e` | `test/kind/` and the step results in `e2e-results` |
+| Live examples and documentation | `e2e` workflow | `test/livekit/chainsaw/` and `test/docs-kind/` |
+| Shared applications and provider integrations | `integration lab` workflow | `test/chainsaw/`, `test/lab/` and `lab-shared-results/lab-junit.xml` |
+| Argo CD and Flux | `make lab-argocd` or `make lab-flux` | `test/gitops-kind/` checks the selected Git revision and drift repair |
+| Helm upgrades and release admission | Chart and release workflows | `test/helm-kind/` and `test/admission-kind/` |
+
+The shared lab builds the operator once. Flux deploys the application fixtures from
+`gitops/scenarios/`. Other profiles still use their own setup clients for dynamic
+configuration. Chainsaw checks the current generation of operator resources and
+calls the clients that perform logins, lease operations and cryptographic checks.
+The runner removes temporary workloads between profiles and tears down the cluster
+after collecting results. A failed profile remains failed even when later ones pass.
+
+Crypto profiles can change the OpenBao topology and run on separate clusters.
+Hosted Okta and Auth0 tests run only on protected main with provider credentials.
+PRs validate their test definitions offline. The Go unit, envtest, API coverage
+and standalone OpenBao integration suites remain independent of kind.
+
 ## Lifecycle regression coverage
 
 Lifecycle checks run at three levels. Engine tests exercise the shared state machine with
@@ -122,7 +169,8 @@ An example file alone does not count. `TestLiveInventory` currently classifies a
 
 The `Plugin` overlays build checksum-matched external auth and secrets fixture binaries, mount them and
 read their health endpoints. The kind run repeats these reads after replacing the active OpenBao pod.
-This proves that external plugin processes run, but does not cover the 52 backend-specific plugin CRDs.
+These fixture binaries prove that external plugin processes run. The separate
+[OpenLDAP profile](labs/ldap-pki.md) exercises six backend-specific CRDs with the LDAP plugins.
 URL CRLs must be fetched from the controlled server. Paused policy scenarios assert current `Synced=False/Paused`, no `Ready` condition, and no remote
 policy; their intentional non-Ready state remains visible in the report.
 The kit allows three minutes per OpenBao request for RSA-8192 generation under shared-runner CPU contention.
@@ -209,7 +257,7 @@ pip downloads while requiring the hashes in the documentation requirements file.
 populate the [Go module cache](../security/ci-security.md#runner-auditing-and-coverage-uploads)
 saves it before compilation. Jobs that start together on a cold cache may still
 download the same modules. On a new matching PR revision, the integration lab and GitOps workflows
-cancel superseded runs for that PR. Each job uses its own disposable kind cluster.
+cancel superseded runs for that PR. The integration lab shares one disposable kind cluster across its selected profiles.
 Scheduled runs, manual runs and the credentialed SaaS lab keep their existing lifecycle.
 
 ## Conformance timing
@@ -231,7 +279,7 @@ the time required to observe successive reconciles.
 
 [Run the local lab](../tutorials/local-lab.md) runs real user OIDC, user and machine JWT,
 internal/external group membership, tenant-scoped ESO delivery, cert-manager PKI and an external
-LDAP plugin. `make lab-identity`, `make lab-authentik`, `make lab-zitadel`, `make lab-eso` and
+LDAP directory. `make lab-identity`, `make lab-authentik`, `make lab-zitadel`, `make lab-eso` and
 `make lab-pki` exercise their respective profiles after `make lab-up`. The ESO profile also
 checks generated-credential rotation, projection ownership/recovery and retained-value adoption.
 `make lab-transit` runs application encryption, rewrap and cross-key migration with Kubernetes
@@ -239,14 +287,27 @@ workload identities in root and a child namespace, plus all 15 software-backed k
 version floors, denied access and destructive-delete guards. It does not cover external-key
 providers or wait for scheduled automatic rotation.
 
-The `ldap` profile registers the LDAP plugin with `Plugin`, mounts it through
-`AuthMount.spec.pluginRef` and applies `LDAPAuthConfig`, `LDAPAuthGroup` and `LDAPAuthUser`.
-It checks login and policy boundaries against an LLDAP directory over TLS. To run it after
-`make lab-up`, use `hack/lab/plugins/up.sh` followed by `hack/lab/plugins/test.sh`.
-This profile does not exercise the other plugin-gated kinds. Details: [Run the application labs](labs/application-labs.md).
+The [RabbitMQ profile](labs/coverage-gaps.md#rabbitmq-lease-lifecycle) adds a real
+broker to the configuration checks. Look for topic denials and a failed reconnect
+after revocation in all three OpenBao namespaces.
 
-The `integration lab` workflow selects affected profiles on pull requests. It runs all profiles
-nightly, including PKI and LDAP, with up to three disposable kind clusters at a time.
+The [LDAP and PKI labs](labs/ldap-pki.md) use the manifests in `examples/kind`.
+On a fresh lab, `make lab-ldap` registers the LDAP auth and secrets plugins and checks
+directory login, group and user mappings, leased and static accounts, and browser login
+through Keycloak. The PKI profile checks all eight PKI kinds in root and two child namespaces.
+The LDAP, groups and PKI profiles report spec fields on current, reconciled objects.
+The groups profile checks 300 Keycloak group IDs per user and policy changes.
+The ownership profile checks contention, adoption and deletion across two connections.
+
+The `integration lab` workflow selects affected profiles on pull requests and runs all
+profiles nightly. The **shared kind lab** job builds once, runs profiles sequentially
+and records each result and duration. A failed profile marks the job failed even
+when later profiles pass.
+
+The [applications profile](../tutorials/local-lab.md#test-applications-with-flux) checks
+Flux revision convergence and OpenBao access before running Chainsaw. Download
+`lab-shared-results` for the combined log and the Chainsaw JUnit report when available.
+
 Browser tests use the official, digest-pinned Playwright container and a localhost OIDC callback.
 They verify the provider login and OpenBao authorisation result; they do not exercise the entire
 OpenBao web UI.
@@ -263,8 +324,8 @@ Cloud plugins requiring accounts or credentials remain outside this lab's live c
 `make lab-database DATABASE_PROFILE=<provider>` runs the shared lifecycle against PostgreSQL,
 MySQL, MariaDB, Cassandra, InfluxDB or Valkey.
 [Run the database lab](labs/database-lab.md) covers the runner, each engine profile and its limits.
-Each `db-*` workflow job starts its own kind cluster. These jobs are added coverage, not a claim
-that all profiles have already passed on the current commit; inspect the individual job result.
+The lab removes each database workload namespace after its `db-*` profile.
+Check the profile result for the commit under review.
 
 | Assertion | Scope and limit |
 |-----------|-----------------|
@@ -288,8 +349,9 @@ checked-in `gitops/` examples. Argo CD is installed from its Helm repository wit
 Flux uses Flux Operator. Both read the public GitHub repository and install published OpenBao
 and operator Helm charts. Neither requires Git credentials or a private Git service.
 
-The `GitOps regression` workflow runs these commands on relevant pull requests, weekly and on
-manual dispatch. CI pins Git sources to the pull request's public head commit. The chart versions
+The `GitOps regression` workflow runs these commands on changes to the deployment
+examples or lab harness, weekly and on manual dispatch. Guide-only edits use
+offline checks without starting either GitOps cluster. CI pins Git sources to the pull request's public head commit. The chart versions
 are pinned separately: this verifies released-chart deployment, not an unpublished manager build.
 The ordinary operator e2e suite continues to test the current source build.
 
@@ -337,16 +399,16 @@ Generate with controller-gen scoped to your group, as described in [AGENTS.md](.
   including the plugin and backend used. Track remaining gaps in the [tech-debt register](tech-debt.md).
 - Live tests use a local `bao server -dev` or the disposable kind cluster. Never point them at a
   shared or production OpenBao or Kubernetes cluster.
-- Bumping the pinned OpenBao release (`BAO_VERSION` in the Makefile and the image in
+- Bumping the pinned OpenBao release (`BAO_VERSION` in `inventory/tools.mk` and the image in
   `hack/e2e/openbao.yaml`): run `make test-integration` and record any changed wire shape in
   the affected adapter tests.
 
 ### Run one integration-lab profile
 
 The `integration lab` workflow accepts a `profile` for manual runs. Select `db-mysql`, for
-example, to diagnose that fixture without scheduling the whole matrix. For pull requests, `hack/ci/lab-profiles.py`
+example, to diagnose that fixture without running the full suite. For pull requests, `hack/ci/lab-profiles.py`
 selects profiles from changed paths. For example, a change to `hack/lab/databases/mysql.py`
-selects `db-mysql`, while a change to `hack/lab/up.sh` selects all 13 profiles.
+selects `db-mysql`, while a change to `hack/lab/up.sh` selects every profile.
 
 ```bash
 gh workflow run lab.yml --ref "$(git branch --show-current)" -f profile=db-mysql

@@ -316,7 +316,13 @@ version, database date, policy hash, finding counts and ignored vulnerability ID
 A passing release scan describes the database available at build time. The
 [verification workflow](../../.github/workflows/verify-release.yml) checks published
 artifacts after release and rescans the latest patch of the two newest stable minor lines
-daily. Trivy and Grype check both platform inventories. SBOMQS reports quality scores without
+daily. Trivy and Grype check both platform inventories. On pull requests that change
+release verification, tool pins, the Docker build or Go dependencies, the workflow checks
+the signed fixture selected by `inventory/releases.json` for integrity and inventory quality. It builds the proposed Linux amd64 and arm64 images without
+publishing them and scans their SBOMs against current advisories. A successful PR
+check does not clear findings against a published release.
+
+SBOMQS reports quality scores without
 a minimum grade. The OpenVEX check parses the repository document with vexctl. An empty
 document supplies no exemptions.
 

@@ -59,8 +59,10 @@ class ACMEMountTest(unittest.TestCase):
         name, image, script, files, ports = job.call_args.args
         self.assertEqual(name, 'pki-acme')
         self.assertEqual(image, protocols.LEGO_IMAGE)
-        self.assertTrue(script.splitlines()[1].startswith('/lego --path=/work/lego --server=https://'))
-        self.assertIn('--http.port=:8080 run', script)
+        self.assertTrue(script.splitlines()[1].startswith('/lego run --path=/work/lego --server=https://'))
+        self.assertIn('--http.address=:8080', script)
+        self.assertIn('--key-type=EC256', script)
+        self.assertIn('--enable-cn', script)
         self.assertEqual(files, {'bao-ca.pem': 'test-ca'})
         self.assertEqual(ports, [{'containerPort': 8080}])
 

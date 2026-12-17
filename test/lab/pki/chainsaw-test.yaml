@@ -1,0 +1,83 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: lab-pki
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: deploy-pki
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 25m
+            args: ["hack/lab/pki-up.sh"]
+    - name: check-root-pkiissuer
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: secrets.obco.dev/v1alpha1}
+            - {name: resourceKind, value: PKIIssuer}
+            - name: resourceName
+              value: root-pki-root
+    - name: check-child-pkiissuer
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: secrets.obco.dev/v1alpha1}
+            - {name: resourceKind, value: PKIIssuer}
+            - name: resourceName
+              value: child-pki-root
+    - name: check-child2-pkiissuer
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: secrets.obco.dev/v1alpha1}
+            - {name: resourceKind, value: PKIIssuer}
+            - name: resourceName
+              value: child2-pki-root
+    - name: verify-certificate-readiness
+      try:
+        - assert:
+            resource:
+              apiVersion: cert-manager.io/v1
+              kind: Certificate
+              metadata:
+                namespace: obco-lab-pki-root
+                name: localhost
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+        - assert:
+            resource:
+              apiVersion: cert-manager.io/v1
+              kind: Certificate
+              metadata:
+                namespace: obco-lab-pki-child
+                name: localhost
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+        - assert:
+            resource:
+              apiVersion: cert-manager.io/v1
+              kind: Certificate
+              metadata:
+                namespace: obco-lab-pki-child2
+                name: localhost
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+    - name: verify-issued-certificates
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 25m
+            args: ["hack/lab/pki-test.sh"]
+    - name: verify-pki-coverage
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 15m
+            args: ["python3", "-B", "hack/lab/kind_coverage.py", "pki"]

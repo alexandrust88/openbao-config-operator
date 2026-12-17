@@ -3,7 +3,6 @@
 import argparse
 import base64
 import contextlib
-import hashlib
 import json
 import os
 import platform
@@ -38,7 +37,7 @@ def credentials():
 
 
 def new_credentials():
-    values = {key: secrets.token_urlsafe(32) for key in ('admin-password', 'bootstrap-token', 'secret-key', 'postgres-password', 'client-secret')}
+    values = {key: secrets.token_urlsafe(32) for key in ('bootstrap-token', 'secret-key', 'postgres-password', 'client-secret')}
     for tenant in lab.TENANTS:
         for role in lab.ROLES:
             values[f'{tenant}-{role}'] = secrets.token_urlsafe(24)
@@ -57,18 +56,12 @@ def state_from_credentials(values):
                       for tenant in lab.TENANTS for role in lab.ROLES]}
 
 
-def password_hash(password):
-    salt = secrets.token_hex(12)
-    digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt.encode(), 1000000)
-    return 'pbkdf2_sha256$1000000$' + salt + '$' + base64.b64encode(digest).decode()
-
-
 def deployment_objects(values):
     obj = lambda kind, name, **fields: identity.obj(kind, name, NAMESPACE, **fields)
     env = {'AUTHENTIK_SECRET_KEY': values['secret-key'], 'AUTHENTIK_POSTGRESQL__HOST': 'authentik-postgres',
            'AUTHENTIK_POSTGRESQL__NAME': 'authentik', 'AUTHENTIK_POSTGRESQL__USER': 'authentik',
            'AUTHENTIK_POSTGRESQL__PASSWORD': values['postgres-password'],
-           'AUTHENTIK_BOOTSTRAP_PASSWORD_HASH': password_hash(values['admin-password']),
+           'AUTHENTIK_WEB__BASE_URL': ORIGIN,
            'AUTHENTIK_BOOTSTRAP_TOKEN': values['bootstrap-token'], 'AUTHENTIK_ERROR_REPORTING__ENABLED': 'false',
            'AUTHENTIK_DISABLE_STARTUP_ANALYTICS': 'true'}
     postgres = {'name': 'postgres', 'image': POSTGRES, 'ports': [{'containerPort': 5432}],
@@ -76,7 +69,7 @@ def deployment_objects(values):
                         {'name': 'POSTGRES_PASSWORD', 'valueFrom': {'secretKeyRef': {'name': 'authentik-lab-users', 'key': 'postgres-password'}}}],
                 'readinessProbe': {'exec': {'command': ['pg_isready', '-U', 'authentik']}, 'periodSeconds': 3},
                 'resources': {'requests': {'cpu': '100m', 'memory': '128Mi'}, 'limits': {'memory': '512Mi'}},
-                'volumeMounts': [{'name': 'data', 'mountPath': '/var/lib/postgresql/data'}]}
+                'volumeMounts': [{'name': 'data', 'mountPath': '/var/lib/postgresql'}]}
     return [identity.secret('authentik-config', NAMESPACE, env),
             obj('Deployment', 'authentik-postgres', api='apps/v1', spec={'replicas': 1,
                 'selector': {'matchLabels': {'app': 'authentik-postgres'}},
@@ -142,7 +135,7 @@ def configure(api, values):
                    for scope in ('openid', 'email', 'profile')]
     mapping = api.request('POST', '/api/v3/propertymappings/provider/scope/', {
         'name': 'openbao-lab-groups', 'scope_name': 'groups',
-        'expression': 'return {"groups": list(request.user.ak_groups.values_list("name", flat=True))}'})
+        'expression': 'return {"groups": [group.name for group in request.user.groups.all()]}'})
     key = api.request('POST', '/api/v3/crypto/certificatekeypairs/generate/', {'common_name': 'openbao-lab', 'validity_days': 7, 'alg': 'rsa'})
     provider = api.request('POST', '/api/v3/providers/oauth2/', {
         'name': 'openbao-lab', 'authentication_flow': auth_flow, 'authorization_flow': authorize,
@@ -166,6 +159,27 @@ def configure(api, values):
             api.request('POST', f'/api/v3/core/tokens/{machine_name}/set_key/', {'key': values[machine_name]})
 
 
+def server_failure():
+    # Only report fixed categories. Provider output can contain credentials.
+    try:
+        log = identity.kube('-n', NAMESPACE, 'logs', 'deployment/authentik-server',
+                            '-c', 'server', '--previous', '--tail=100').lower()
+    except (identity.KubectlError, subprocess.TimeoutExpired):
+        return 'no previous server logs'
+    for marker, category in (
+        ('failed to listen', 'listener startup'),
+        ('permission denied', 'filesystem or socket permissions'),
+        ('operationalerror', 'database connection'),
+        ('no base url is configured', 'missing Authentik base URL'),
+        ('improperlyconfigured', 'Django configuration'),
+        ('worker failed to boot', 'Gunicorn worker startup'),
+        ('server has exited unexpectedly', 'Gunicorn process exit'),
+    ):
+        if marker in log:
+            return category
+    return 'unknown server startup failure'
+
+
 def up():
     existing = identity.kube('get', 'namespace', NAMESPACE, '--ignore-not-found', '-o', 'name').strip()
     if existing:
@@ -179,7 +193,7 @@ def up():
         'authentik', CHART_VERSION, 'authentik', '--kube-context', identity.CONTEXT, '-n', NAMESPACE, '--values', str(VALUES_FILE), '--wait', '--timeout', '10m'],
         text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=660)
     if result.returncode:
-        raise RuntimeError('Authentik Helm installation failed; inspect pod readiness')
+        raise RuntimeError('Authentik Helm installation failed: ' + server_failure())
     with identity.forward(NAMESPACE, 'authentik', 9000) as port:
         api = API(port, values['bootstrap-token'])
         wait_defaults(api)

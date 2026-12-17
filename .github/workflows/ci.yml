@@ -44,12 +44,14 @@ jobs:
         with:
           path: ~/go/pkg/mod/cache/download
           key: lint-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', '.custom-gcl.yml', 'test/livekit/pluginfixture/go.*') }}
+      - run: make chainsaw-lint
       - run: make fmt-check vet mod-check
       - run: go vet -tags conformance,load,docs ./test/...
       - run: make lint-config lint
       - name: Validate local lab scripts
         run: |
-          shellcheck -x hack/lab/*.sh hack/lab/plugins/*.sh hack/lab/saas/*.sh hack/lab/gitops/*.sh
+          git ls-files -z 'hack/lab/*.sh' 'hack/lab/bin/*' | xargs -0 shellcheck -x
+          git ls-files -z 'hack/lab/*.mjs' | xargs -0 -n1 node --check
           python3 - <<'PYTHON'
           import ast
           from pathlib import Path
@@ -57,7 +59,6 @@ jobs:
               if "node_modules" not in path.parts:
                   ast.parse(path.read_text(), filename=str(path))
           PYTHON
-          node --check hack/lab/browser/oidc.mjs
           make yq helm
           python3 -m unittest discover -s hack/lab -p 'test_*.py' -v
           python3 -m unittest discover -s hack/lab/saas -p 'test_*.py' -v
@@ -197,6 +198,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure Docker Hub mirror
+        if: matrix.shard == 'secrets'
+        run: hack/ci/docker-mirror.sh
       - uses: ./.github/actions/setup-go # zizmor: ignore[self-repository]
         with:
           build-profile: envtest
@@ -262,6 +266,7 @@ jobs:
         run: command -v htpasswd || { sudo apt-get update && sudo apt-get install -y --no-install-recommends apache2-utils; }
       - run: make bao
       - name: Run the live kit
+        id: livekit
         env:
           LIVEKIT_OUT: ${{ runner.temp }}/livekit/e2e.md
         run: |
@@ -274,7 +279,7 @@ jobs:
         if: always()
         run: if [ -f "$RUNNER_TEMP/livekit/e2e.md" ]; then cat "$RUNNER_TEMP/livekit/e2e.md" >>"$GITHUB_STEP_SUMMARY"; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.livekit.outcome != 'skipped'
         with:
           name: livekit-results
           path: |
@@ -318,6 +323,7 @@ jobs:
       # go test -json becomes a JUnit report; the step fails on a test failure, a missing top-level test, no manifest
       # subtests or any skipped test.
       - name: Dry-run every manifest the docs show
+        id: docs
         run: |
           mkdir -p "$RUNNER_TEMP/docs"
           status=0
@@ -364,7 +370,7 @@ jobs:
           PYTHON
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.docs.outcome != 'skipped'
         with:
           name: docs-examples-results
           path: ${{ runner.temp }}/docs
@@ -425,22 +431,10 @@ jobs:
           path: |
             ${{ runner.temp }}/helm-downloads
             ${{ runner.temp }}/helm-schemas
-          key: helm-security-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml', 'hack/chart/validate.sh') }}
+          key: helm-security-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml', 'inventory/quality.pins', 'hack/chart/validate.sh') }}
       - name: Verify and install chart tools
-        env:
-          # renovate: datasource=github-release-attachments depName=helm-unittest/helm-unittest
-          HELM_UNITTEST_VERSION: v1.3.0
-          HELM_UNITTEST_SHA256: 086174ce86e866266a70d1144764a8eac7dc04b9825141df09df0900773b040a
-          # renovate: datasource=github-release-attachments depName=FairwindsOps/pluto
-          PLUTO_VERSION: v5.24.6
-          PLUTO_SHA256: e0c9517bb6fd3c7d5062432e538593195c7f73a477736a5f48760f171cc4b78e
-          # renovate: datasource=github-release-attachments depName=stackrox/kube-linter
-          KUBE_LINTER_VERSION: v0.8.3
-          KUBE_LINTER_SHA256: 618d299a3e2839c8ca9d86fce0db617be0fba41f0fecbbbfb7fbf1c04299fae1
-          # renovate: datasource=github-release-attachments depName=aquasecurity/trivy
-          TRIVY_VERSION: v0.77.0
-          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
         run: |
+          source hack/ci/quality-pins.sh
           cache="$RUNNER_TEMP/helm-downloads"
           mkdir -p "$cache"
           fetch() {
@@ -460,10 +454,12 @@ jobs:
           fetch aquasecurity/trivy "$TRIVY_VERSION" "$trivy" "$TRIVY_SHA256"
           plugin_dir="$(bin/helm env HELM_PLUGINS)/unittest"
           mkdir -p "$plugin_dir"
-          tar -xzf "$cache/$plugin" -C "$plugin_dir" untt plugin.yaml
+          tar -xzf "$cache/$plugin" -C "$plugin_dir" untt-linux-amd64 plugin.yaml
+          test -x "$plugin_dir/untt-linux-amd64"
           install -m 755 "$cache/kube-linter-linux" "$RUNNER_TEMP/kube-linter"
           tar -xzf "$cache/$trivy" -C "$RUNNER_TEMP" trivy
       - run: make helm-unittest
+      - run: bin/helm unittest hack/lab/plugins/chart
       - name: Audit default and namespace-scoped Helm deployments
         run: |
           shellcheck hack/chart/security.sh

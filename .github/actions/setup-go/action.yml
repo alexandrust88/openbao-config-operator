@@ -70,4 +70,4 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: bin
-        key: tools-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ inputs.tool-set || format('{0}-{1}', github.workflow, github.job) }}-${{ hashFiles('Makefile', 'go.mod', '.custom-gcl.yml', '.github/actions/setup-go/action.yml') }}
+        key: tools-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ inputs.tool-set || format('{0}-{1}', github.workflow, github.job) }}-${{ hashFiles('Makefile', 'inventory/tools.mk', 'go.mod', '.custom-gcl.yml', '.github/actions/setup-go/action.yml') }}

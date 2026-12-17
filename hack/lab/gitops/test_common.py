@@ -45,6 +45,28 @@ class BaoRedirectTests(unittest.TestCase):
 
 
 class FixtureTests(unittest.TestCase):
+    def test_public_kustomizations_render_without_secrets(self):
+        yq = os.environ.get('YQ', str(common.ROOT / 'bin/yq'))
+        paths = sorted((common.ROOT / 'gitops').rglob('kustomization.yaml'))
+        paths.append(common.ROOT / 'examples/quickstart/kustomization.yaml')
+        for path in paths:
+            with self.subTest(directory=path.parent.relative_to(common.ROOT)):
+                manifests = common.run(['kubectl', 'kustomize', str(path.parent)])
+                kinds = common.run([yq, '.kind', '-'], data=manifests)
+                self.assertNotIn('Secret', kinds.splitlines())
+
+    def test_bootstrap_supplies_only_the_runtime_token_to_the_connection(self):
+        harness = object.__new__(common.Harness)
+        with patch.object(harness, 'apply') as apply, patch.object(harness, 'get', return_value={'data': {'ca.crt': 'fixture'}}) as get:
+            token = harness.bootstrap()
+            harness.connect_credentials(token)
+        get.assert_called_once_with('configmap', 'openbao-ca', 'openbao')
+        secrets = {call.args[0]['metadata']['name']: call.args[0]['stringData']
+                   for call in apply.call_args_list if call.args[0]['kind'] == 'Secret'}
+        self.assertTrue(token)
+        self.assertEqual(set(secrets['gitops-bootstrap']), {'token'})
+        self.assertTrue(secrets['openbao-e2e']['token'] == token == secrets['gitops-bootstrap']['token'])
+
     def test_namespace_and_credential_contract(self):
         objects = common.fixtures()
         self.assertEqual(len(objects), 13)

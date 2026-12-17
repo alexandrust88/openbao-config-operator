@@ -1,0 +1,28 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIIssuer
+metadata:
+  name: demo-intermediate
+  namespace: obco-lab
+spec:
+  connectionRef: {kind: BaoConnection, name: lab-openbao}
+  managementPolicy: Manage
+  driftDetection: Enabled
+  driftInterval: 30m
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: demo-issuing
+  name: lab-intermediate
+  type: intermediate
+  key:
+    source: existing
+    existing:
+      keyRef: {name: demo-issuing-key}
+  signer:
+    issuerRef: {name: demo-ca-root}
+  certificate:
+    commonName: Disposable issuing CA
+    ttl: 720h
+    maxPathLength: 0
+    addBasicConstraints: true
+  leafNotAfterBehavior: truncate
+  usage: [issuing-certificates, crl-signing, ocsp-signing]

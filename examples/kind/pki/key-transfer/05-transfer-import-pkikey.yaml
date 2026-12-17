@@ -1,0 +1,13 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIKey
+metadata:
+  name: transfer-import
+  namespace: obco-lab
+spec:
+  connectionRef: {name: lab-openbao}
+  creationPolicy: CreateOrAdopt
+  deletionPolicy: Orphan
+  mountPath: transfer-import
+  name: disposable
+  type: import
+  pemBundleSecretRef: {name: demo-key-transfer, key: private_key}

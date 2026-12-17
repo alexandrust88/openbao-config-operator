@@ -16,6 +16,18 @@ def credentials():
 
 
 class KeycloakOIDCTests(unittest.TestCase):
+    def test_identity_client_only_contacts_forwarded_keycloak(self):
+        client = identity.identity_client(12345)
+        for url in ("https://other.example.test/login", "http://other.example.test/login",
+                    "file:///nonexistent", "https://keycloak.obco-lab-identity.svc:8080/login"):
+            with self.subTest(url=url), self.assertRaisesRegex(RuntimeError, "unexpected identity"):
+                client.open(url, timeout=1)
+        with patch.object(identity.RouteHTTP, "do_open") as route:
+            route.return_value.code = 200
+            client.open(identity.ISSUER)
+            connection = route.call_args.args[0]("ignored")
+            self.assertEqual((connection.host, connection.port), ("127.0.0.1", 12345))
+
     def test_browser_image_matches_locked_playwright(self):
         browser = identity.ROOT / "hack/lab/browser"
         version = json.loads((browser / "package.json").read_text())["dependencies"]["playwright"]
@@ -34,6 +46,37 @@ class KeycloakOIDCTests(unittest.TestCase):
         client = next(client for client in realm["clients"] if client["clientId"] == "openbao")
         self.assertEqual(set(client["redirectUris"]), {identity.CALLBACK, keycloak_oidc.lab.CALLBACK})
         self.assertTrue(client["directAccessGrantsEnabled"])
+
+    def test_identity_waits_for_dependencies_before_applying_dependents(self):
+        ready = set()
+        expected = [item for tenant in identity.TENANTS for item in identity.tenant_objects(tenant)]
+        dependencies = {
+            "JWTAuthConfig": {"AuthMount"},
+            "JWTAuthRole": {"JWTAuthConfig"},
+            "KVSecret": {"SecretsMount"},
+            "IdentityGroup": {"ACLPolicy"},
+            "IdentityGroupAlias": {"IdentityGroup", "AuthMount"},
+            "IdentityGroupMembership": {"IdentityGroupAlias", "IdentityGroup"},
+        }
+
+        def apply(batch):
+            for item in batch:
+                kind, spec = item["kind"], item.get("spec", {})
+                namespace = spec.get("openbaoNamespace")
+                for parent in dependencies.get(kind, set()):
+                    for obj in expected:
+                        if obj["kind"] == parent and obj["spec"].get("openbaoNamespace") == namespace:
+                            self.assertIn((parent, obj["metadata"]["name"]), ready, kind)
+
+        def wait(batch, timeout=300):
+            self.assertLessEqual(timeout, 300)
+            ready.update((obj["kind"], obj["metadata"]["name"]) for obj in batch)
+
+        with patch.object(identity, "credentials", return_value=credentials()), patch.object(identity, "apply", apply), \
+                patch.object(identity, "wait_ready", wait), patch.object(identity, "kube", return_value="existing"), \
+                patch("builtins.print"):
+            identity.up()
+        self.assertTrue(all((obj["kind"], obj["metadata"]["name"]) in ready for obj in expected))
 
     def test_up_rolls_realm_only_when_content_changes(self):
         def rollout_digest(values):

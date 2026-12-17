@@ -5,7 +5,7 @@ description: "Run the kind ZITADEL profile that exercises operator-managed OpenB
 
 # Run the ZITADEL lab
 
-For contributors working in a clone, this page runs the in-cluster ZITADEL profile (`make lab-zitadel` / `hack/lab/provider-test.sh zitadel`) against a disposable kind OpenBao lab.
+For contributors working in a clone, this page runs the in-cluster ZITADEL profile (`make lab-zitadel`) against a disposable kind OpenBao lab.
 
 ## What it covers
 
@@ -13,6 +13,7 @@ For contributors working in a clone, this page runs the in-cluster ZITADEL profi
 - Nine human users and nine service users (`admin`, `read`, `ops` × root/alpha/beta)
 - Browser OIDC; human ID tokens on JWT discovery and JWKS mounts; machine client-credentials JWTs
 - Complement Token Action emitting a `groups` array OpenBao can consume
+- In each namespace, demote the admin to reader, check admin denial and reader access on fresh logins, then restore and verify admin access
 - Wrong-role, wrong-tenant, wrong-audience, wrong-issuer and bad-signature rejection
 
 ## Prerequisites
@@ -30,14 +31,10 @@ hack/lab/up.sh raft
 make lab-zitadel
 ```
 
-`make lab-zitadel` installs the browser package and runs `hack/lab/provider-test.sh zitadel` (`python3 hack/lab/zitadel.py` `up`, `apply`, `test`). Equivalent direct call:
+`make lab-zitadel` installs the browser package and runs the [provider Chainsaw suite](https://github.com/alexandrust88/openbao-config-operator/blob/main/test/lab/provider/chainsaw-test.yaml) (`python3 hack/lab/zitadel.py` `up`, `apply`, `test`).
 
-```bash
-npm ci --ignore-scripts --prefix hack/lab/browser
-hack/lab/provider-test.sh zitadel
-```
-
-Repeat only the tests:
+To repeat only the tests, use the same disposable lab within the bootstrap token’s one-day lifetime.
+Recreate older fixtures that lack the user grant IDs required to restore permissions.
 
 ```bash
 source hack/lab/common.sh

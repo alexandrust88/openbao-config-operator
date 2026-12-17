@@ -22,9 +22,11 @@ spec:
   driftDetection: Enabled
   driftInterval: 1h
   entities:
-  - entityID: example
+  - entityRef:
+      name: example
   groups:
-  - groupID: example
+  - groupRef:
+      name: example
   managementPolicy: Manage
   name: example
   openbaoNamespace: example

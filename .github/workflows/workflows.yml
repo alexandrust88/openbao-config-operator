@@ -60,6 +60,15 @@ jobs:
                 any(.deps[]; .depName == "actions/setup-go" and .currentDigest != null)) and
               any(.packageFiles["github-actions"][]; .packageFile == ".github/workflows/ci.yml" and
                 any(.deps[]; .depName == "step-security/harden-runner" and .currentDigest != null)) and
+              any(.packageFiles.regex[]; .packageFile == "inventory/tools.mk" and
+                any(.deps[]; .depName == "moby/buildkit" and .currentDigest != null)) and
+              any(.packageFiles.regex[]; .packageFile == "inventory/quality.pins" and
+                any(.deps[]; .depName == "aquasecurity/trivy" and .currentDigest != null)) and
+              any(.packageFiles.regex[]; .packageFile == "hack/lab/gitops/argocd.py" and
+                any(.deps[]; .depName == "argo-cd")) and
+              ([.packageFiles.regex[] | select(any(.deps[];
+                .depName == "argoproj/argo-helm" and .currentDigest != null)) | .packageFile] |
+                sort == ["docs/guides/argocd.md", "hack/lab/charts.sha256"]) and
               any(.packageFiles.regex[].deps[]; .depName == "codecov/codecov-cli") and
               (.packageFiles.gomod | length >= 2) and
               any(.packageFiles.regex[].deps[]; .depName == "ghcr.io/renovatebot/renovate"))'
@@ -96,6 +105,7 @@ jobs:
           SYFT=bin/syft hack/release/build-inputs.sh "$RUNNER_TEMP" "sha256:$(printf '%064d' 0)"
       - name: Test repository and release controls
         run: |
+          make inventory | jq -e '.tools.TRIVY_VERSION and .tools.KIND_NODE_IMAGE'
           python3 -m unittest discover -s hack/github
           hack/release/verify-tag-test.sh
           python3 -m unittest discover -s hack/release -p 'test_*.py'

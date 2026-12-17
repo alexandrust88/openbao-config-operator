@@ -1,0 +1,61 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: k8ss-ca-configmap
+  annotations:
+    obco.dev/allow-destructive-delete: "true"
+spec:
+  connectionRef:
+    name: openbao
+  deletionPolicy: Delete
+  path: k8ss-ca-configmap
+  type: kubernetes
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: KubernetesSecretsConfig
+metadata:
+  name: k8ss-ca-configmap-config
+spec:
+  connectionRef:
+    name: openbao
+  mountPath: k8ss-ca-configmap
+  kubernetesHost: https://kubernetes.default.svc:443
+  disableLocalCAJWT: true
+  kubernetesCACertFrom:
+    configMapKeyRef:
+      name: kube-root-ca.crt
+      key: ca.crt
+  serviceAccountJWTSecretRef:
+    name: live-k8ss-token
+    key: token
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: k8ss-ca-secret
+  annotations:
+    obco.dev/allow-destructive-delete: "true"
+spec:
+  connectionRef:
+    name: openbao
+  deletionPolicy: Delete
+  path: k8ss-ca-secret
+  type: kubernetes
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: KubernetesSecretsConfig
+metadata:
+  name: k8ss-ca-secret-config
+spec:
+  connectionRef:
+    name: openbao
+  mountPath: k8ss-ca-secret
+  kubernetesHost: https://kubernetes.default.svc:443
+  disableLocalCAJWT: true
+  kubernetesCACertFrom:
+    secretKeyRef:
+      name: live-k8ss-ca
+      key: ca.crt
+  serviceAccountJWTSecretRef:
+    name: live-k8ss-token
+    key: token

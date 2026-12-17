@@ -17,7 +17,8 @@ spec:
   authMethodTypes:
   - example
   authMounts:
-  - mountAccessor: example
+  - mountRef:
+      name: example
   connectionRef:
     kind: BaoConnection
     name: openbao
@@ -26,11 +27,14 @@ spec:
   driftDetection: Enabled
   driftInterval: 1h
   entities:
-  - entityID: example
+  - entityRef:
+      name: example
   groups:
-  - groupID: example
+  - groupRef:
+      name: example
   managementPolicy: Manage
   mfaMethods:
-  - methodID: example
+  - methodRef:
+      name: example
   name: example
   openbaoNamespace: example

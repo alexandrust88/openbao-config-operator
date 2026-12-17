@@ -18,7 +18,6 @@ spec:
     - clientRef:
         name: obco-portal
     - clientName: obco-cli
-    - clientID: obcoStaticClientId0000000000000
     - clientSelector:
         matchLabels:
           obco.example.com/provider: obco-provider

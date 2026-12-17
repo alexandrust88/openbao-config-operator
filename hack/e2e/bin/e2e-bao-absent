@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if result=$(e2e-bao "$1" read "$2" 2>&1); then
+  echo "unexpected OpenBao object at $2" >&2
+  exit 1
+else
+  status=$?
+fi
+if [[ $status != 2 ]] || ! grep -Fxq -- "No value found at $2" <<<"$result"; then
+  echo "could not confirm absence at $2" >&2
+  exit 2
+fi

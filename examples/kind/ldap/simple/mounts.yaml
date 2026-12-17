@@ -1,0 +1,19 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata: {name: lab-ldap-auth}
+spec:
+  connectionRef: {name: lab-openbao}
+  path: lab-ldap
+  type: lab-auth-ldap
+  pluginRef: {name: lab-auth-ldap}
+  deletionPolicy: Orphan
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata: {name: lab-ldap-data}
+spec:
+  connectionRef: {name: lab-openbao}
+  type: kv
+  path: lab-ldap-data
+  options: {version: "2"}
+  deletionPolicy: Orphan

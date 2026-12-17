@@ -3,7 +3,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
+    controller-gen.kubebuilder.io/version: v0.23.0
     {{- with include "openbao-config-operator.crdAnnotations" . }}
     {{- . | nindent 4 }}
     {{- end }}
@@ -223,7 +223,7 @@ spec:
                         - message: 'serviceAccountRef requires audiences: a token without them is valid against the Kubernetes API server'
                           rule: '!has(self.serviceAccountRef) || (has(self.audiences) && size(self.audiences) > 0)'
                         - message: at most one of the fields in [serviceAccountRef injectedIdentity] may be set
-                          rule: '[has(self.serviceAccountRef),has(self.injectedIdentity)].filter(x,x==true).size() <= 1'
+                          rule: (has(self.serviceAccountRef)?1:0)+(has(self.injectedIdentity)?1:0) <= 1
                     kubernetes:
                       description: 'Log in to an OpenBao kubernetes auth mount (auth/<mountPath>/login) with a ServiceAccount token: a named ServiceAccount''s short-lived token, or the operator''s own injected token.'
                       properties:
@@ -282,7 +282,7 @@ spec:
                         - message: 'serviceAccountRef requires audiences: a token without them is valid against the Kubernetes API server'
                           rule: '!has(self.serviceAccountRef) || (has(self.audiences) && size(self.audiences) > 0)'
                         - message: at most one of the fields in [serviceAccountRef injectedIdentity] may be set
-                          rule: '[has(self.serviceAccountRef),has(self.injectedIdentity)].filter(x,x==true).size() <= 1'
+                          rule: (has(self.serviceAccountRef)?1:0)+(has(self.injectedIdentity)?1:0) <= 1
                     token:
                       description: Use an existing OpenBao token from a Secret or a file in the operator pod. Prefer kubernetes or jwt, which need no long-lived credential.
                       properties:
@@ -323,7 +323,7 @@ spec:
                       type: object
                       x-kubernetes-validations:
                         - message: exactly one of the fields in [secretRef filesystem] must be set
-                          rule: '[has(self.secretRef),has(self.filesystem)].filter(x,x==true).size() == 1'
+                          rule: (has(self.secretRef)?1:0)+(has(self.filesystem)?1:0) == 1
                   type: object
                   x-kubernetes-validations:
                     - message: set exactly one of token, kubernetes, appRole and jwt

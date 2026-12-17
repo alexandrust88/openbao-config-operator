@@ -40,6 +40,17 @@
   },
   "packageRules": [
     {
+      "description": "Refresh Go module checksums against the latest base after concurrent dependency merges",
+      "matchManagers": ["gomod"],
+      "rebaseWhen": "behind-base-branch"
+    },
+    {
+      "description": "The InfluxDB lab uses the v1 InfluxQL user and grant API",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["influxdb"],
+      "allowedVersions": "/^1\\./"
+    },
+    {
       "description": "Bump the Kubernetes libraries, controller-runtime and controller-tools together",
       "groupName": "kubernetes",
       "matchPackageNames": [
@@ -69,7 +80,7 @@
       ]
     },
     {
-      "description": "Move the OpenBao release binary (version and sha256 pins in the Makefile) and the e2e OpenBao image together",
+      "description": "Move the OpenBao release binary (version and sha256 pins in inventory/tools.mk) and the e2e OpenBao image together",
       "groupName": "openbao",
       "matchPackageNames": [
         "openbao/openbao",
@@ -96,6 +107,7 @@
         ".github/actions/**",
         "Dockerfile",
         "Makefile",
+        "inventory/**",
         ".devcontainer/**",
         "hack/lab/**"
       ],
@@ -129,12 +141,31 @@
       ]
     },
     {
+      "description": "Update Chainsaw with its Linux and macOS checksums",
+      "matchPackageNames": ["kyverno/chainsaw"],
+      "groupName": "chainsaw",
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Update the Argo CD installer, archive checksum and guide together",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchPackageNames": [
+        "argo-cd",
+        "argoproj/argo-helm"
+      ],
+      "groupName": "lab argo cd",
+      "minimumGroupSize": 2,
+      "minimumReleaseAge": "7 days"
+    },
+    {
       "description": "Helm release archives need manual version and platform checksum updates together",
       "matchManagers": [
         "custom.regex"
       ],
       "matchFileNames": [
-        "Makefile"
+        "inventory/tools.mk"
       ],
       "matchPackageNames": [
         "helm/helm"
@@ -163,9 +194,9 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Tool versions pinned in the Makefile",
+      "description": "Tool versions pinned in inventory/tools.mk",
       "managerFilePatterns": [
-        "/^Makefile$/"
+        "/^inventory/tools[.]mk$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n[A-Z_]+_VERSION \\?= (?<currentValue>\\S+)"
@@ -173,9 +204,9 @@
     },
     {
       "customType": "regex",
-      "description": "Container images pinned by digest in the Makefile",
+      "description": "Container images pinned by digest in inventory/tools.mk",
       "managerFilePatterns": [
-        "/^Makefile$/"
+        "/^inventory/tools[.]mk$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+_IMAGE \\?= \\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
@@ -183,9 +214,9 @@
     },
     {
       "customType": "regex",
-      "description": "Release tarball sha256 pins in the Makefile, one dependency per platform, each carrying its own version copy",
+      "description": "Release tarball sha256 pins in inventory/tools.mk, one dependency per platform, each carrying its own version copy",
       "managerFilePatterns": [
-        "/^Makefile$/"
+        "/^inventory/tools[.]mk$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+) version=(?<currentValue>\\S+)\\n[A-Z_]+_SHA256_[a-z0-9_]+ \\?= (?<currentDigest>[a-f0-9]{64})"
@@ -208,7 +239,7 @@
       "customType": "regex",
       "description": "cosign installed by sigstore/cosign-installer",
       "managerFilePatterns": [
-        "/^\\.github/workflows/.+\\.ya?ml$/"
+        "/^\\.github/actions/setup-cosign/action\\.ya?ml$/"
       ],
       "matchStrings": [
         "cosign-release: (?<currentValue>v\\S+)"
@@ -224,6 +255,16 @@
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n\\s+[A-Z_]+: \\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Chart and release scanner archives",
+      "managerFilePatterns": [
+        "/^inventory/quality[.]pins$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+)\\n[A-Z_]+_VERSION=(?<currentValue>\\S+)\\n[A-Z_]+_SHA256=(?<currentDigest>[a-f0-9]{64})"
       ]
     },
     {
@@ -262,11 +303,25 @@
       "managerFilePatterns": [
         "/^hack/lab/(?:authentik|zitadel)\\.py$/",
         "/^hack/lab/databases/.+\\.py$/",
-        "/^hack/lab/(?:pki|nethsm)/.+\\.py$/"
+        "/^hack/lab/(?:pki|nethsm|freeipa)/.+\\.py$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+\\s*=\\s*['\"]\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})['\"]"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Argo CD chart release archives",
+      "managerFilePatterns": [
+        "/^hack/lab/charts[.]sha256$/",
+        "/^docs/guides/argocd[.]md$/"
+      ],
+      "matchStrings": [
+        "(?<currentDigest>[a-f0-9]{64})  (?<currentValue>argo-cd-[0-9]+[.][0-9]+[.][0-9]+)[.]tgz"
+      ],
+      "datasourceTemplate": "github-release-attachments",
+      "depNameTemplate": "argoproj/argo-helm",
+      "versioningTemplate": "regex:^argo-cd-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)$"
     },
     {
       "customType": "regex",

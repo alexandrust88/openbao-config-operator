@@ -6,6 +6,7 @@ on:
     - cron: "16 7 * * 2"
   pull_request:
     paths:
+      - inventory/releases.json
       - .github/workflows/guac.yml
       - hack/release/guac-lab.sh
       - hack/release/export-sboms.sh
@@ -32,14 +33,19 @@ jobs:
       - name: Verify the published SPDX fixture
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: alexandrust88/openbao-config-operator
         run: |
+          export GH_REPO
+          GH_REPO=$(jq -er .repository inventory/releases.json)
+          tag=$(jq -er .fixture inventory/releases.json)
+          commit=$(jq -er '.releases[.fixture].commit' inventory/releases.json)
+          hack/release/check-version.sh "$tag"
+          [[ $commit =~ ^[a-f0-9]{40}$ ]]
           cd "$RUNNER_TEMP"
-          gh release download v1.0.0 --pattern sbom-amd64.spdx.json
-          gh release verify-asset v1.0.0 sbom-amd64.spdx.json
+          gh release download "$tag" --pattern sbom-amd64.spdx.json
+          gh release verify-asset "$tag" sbom-amd64.spdx.json
           gh attestation verify sbom-amd64.spdx.json --repo "$GH_REPO" \
             --signer-workflow "$GH_REPO/.github/workflows/release.yml" \
-            --source-ref refs/tags/v1.0.0 --source-digest 8c24d3107eeb38955779c38cb43593c0109595ed
+            --source-ref "refs/tags/$tag" --source-digest "$commit"
       - name: Ingest and query dependencies in an isolated GUAC graph
         env:
           # renovate: datasource=docker depName=ghcr.io/guacsec/guac

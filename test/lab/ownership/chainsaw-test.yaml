@@ -1,0 +1,24 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: lab-ownership
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: exercise-conflicts-and-handoff
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 15m
+            args: ["python3", "-B", "hack/lab/ownership/exercise.py"]
+    - name: verify-baoconnection-cleanup
+      try:
+        - error:
+            resource:
+              apiVersion: core.obco.dev/v1alpha1
+              kind: BaoConnection
+              metadata:
+                namespace: (env('LAB_NAMESPACE'))
+                name: ownership-secondary

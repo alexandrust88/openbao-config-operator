@@ -1,8 +1,7 @@
 # Identity templates: a folder per entity name, per entity ID and per group membership.
-# A Kubernetes login creates an entity named entity_<random> unless an alias already points at a named
-# entity. The IdentityEntityAlias below binds team-a/app (by ServiceAccount UID, the default alias name source)
-# to the entity "billing", which is a member of the group "developers".
-#   kubectl get serviceaccount app -n team-a -o jsonpath='{.metadata.uid}'
+# Bind the ServiceAccount UID before its first login. Run from this directory with mikefarah/yq v4:
+# sa_uid=$(kubectl -n team-a get serviceaccount app -o jsonpath='{.metadata.uid}') &&
+#   SA_UID="${sa_uid:?}" yq '(select(.kind == "IdentityEntityAlias").spec.aliasName) = strenv(SA_UID)' 20-entity-and-group.yaml | kubectl apply -f -
 apiVersion: identity.obco.dev/v1alpha1
 kind: IdentityEntity
 metadata:
@@ -20,7 +19,7 @@ metadata:
 spec:
   connectionRef:
     name: openbao
-  aliasName: 6f1e3c2a-0000-4000-8000-000000000001
+  aliasName: <service-account-uid>
   mountRef:
     name: kubernetes
   entityRef:

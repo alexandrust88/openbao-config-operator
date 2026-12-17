@@ -107,11 +107,10 @@ accessor from `sys/auth` at every reconcile.
 
 A Kubernetes login creates an entity named `entity_<random>`, unless an alias already links the
 ServiceAccount to a named entity. With the default alias name source (`serviceaccount_uid`), the
-alias name is the ServiceAccount UID. Create the ServiceAccount `billing` and print its UID:
+alias name is the ServiceAccount UID. Create the ServiceAccount `billing` before binding it:
 
 ```bash
 kubectl -n apps create serviceaccount billing --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n apps get serviceaccount billing -o jsonpath='{.metadata.uid}'
 ```
 
 Save this as `entity-templates.yaml`:
@@ -174,10 +173,13 @@ spec:
     }
 ```
 
-Replace `<service-account-uid>` with the UID the last command printed, then apply the file:
+Use [yq v4](https://github.com/mikefarah/yq) to insert the current UID at apply time.
+The file stays portable across clusters. The operator resolves the mount and entity by name.
 
 ```bash
-kubectl apply -f entity-templates.yaml
+sa_uid=$(kubectl -n apps get serviceaccount billing -o jsonpath='{.metadata.uid}') &&
+  SA_UID="${sa_uid:?}" yq '(select(.kind == "IdentityEntityAlias").spec.aliasName) = strenv(SA_UID)' entity-templates.yaml |
+  kubectl apply -f -
 kubectl -n openbao-config wait identityentityalias/billing-kubernetes --for=condition=Ready --timeout=2m
 kubectl -n openbao-config wait identitygroupmembership/developers-billing --for=condition=Ready --timeout=2m
 kubectl -n openbao-config wait aclpolicies.sys.obco.dev/entity-own-folder --for=condition=Ready --timeout=2m
@@ -300,7 +302,7 @@ applies the new text to every token that carries the policy on its next request.
 |---------|-------|
 | the policy reports `InvalidSpec` | every `${accessor:...}` name in the policy appears in `accessorRefs` |
 | the policy reports `ReferenceNotReady` | the `AuthMount` in `accessorRefs` exists in the policy's Kubernetes namespace and is `Ready`, or, with `mountPath`, the auth method exists in the connection's OpenBao namespace |
-| an `IdentityEntityAlias` or `IdentityGroupMembership` reports `ReferenceNotReady` | the entity, group or mount it names; it retries with a backoff from 2 seconds up to 30 seconds, and a referent that becomes `Ready` does not start an earlier retry |
+| an `IdentityEntityAlias` or `IdentityGroupMembership` reports `ReferenceNotReady` | check the entity, group or mount it names. Changes to a referenced Kubernetes object queue a retry. Otherwise the backoff grows from 2 to 30 seconds. |
 | a ServiceAccount gets `403` on its own path | the accessor matches the auth mount that issued the token; after a remount, wait for `accessorRefs` to rewrite the policy |
 | `IdentityEntityAlias` reports `Conflict` | a login created the alias first: delete that alias in OpenBao, or adopt it with `creationPolicy: CreateOrAdopt` |
 | a group-templated path returns `403` | the entity is a member of the group (`IdentityGroupMembership` is `Ready`); the group ID is the `IdentityGroup`'s `status.id` |

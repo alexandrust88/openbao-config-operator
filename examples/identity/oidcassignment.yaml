@@ -14,7 +14,6 @@ spec:
   deletionPolicy: Delete
   name: obco-portal-users
   entities:
-    - entityID: 6f1e3c2a-0000-4000-8000-000000000001
     - entityName: obco-alice
     - entityRef:
         name: obco-bob
@@ -22,7 +21,6 @@ spec:
         matchLabels:
           obco.example.com/portal: "true"
   groups:
-    - groupID: 6f1e3c2a-0000-4000-8000-000000000002
     - groupName: obco-developers
     - groupRef:
         name: obco-operators

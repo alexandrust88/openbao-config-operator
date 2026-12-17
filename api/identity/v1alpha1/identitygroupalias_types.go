@@ -37,7 +37,7 @@ type IdentityGroupAliasSpec struct {
 	// +required
 	AliasName string `json:"aliasName"`
 
-	// mountAccessor is the accessor of the auth mount (`mount_accessor`). Immutable. Example: `auth_oidc_1a2b3c4d`.
+	// mountAccessor is the accessor of the auth mount (`mount_accessor`). Immutable. Prefer mountRef for an operator-managed mount.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=128
 	// +optional

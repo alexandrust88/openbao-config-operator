@@ -3,15 +3,32 @@ name: verify-release
 on:
   pull_request:
     paths:
+      - Dockerfile
+      - .dockerignore
+      - go.mod
+      - go.sum
+      - inventory/tools.mk
+      - inventory/releases.json
+      - inventory/quality.pins
+      - hack/ci/quality-pins.sh
+      - .github/actions/setup-cosign/**
       - .github/workflows/verify-release.yml
       - .github/workflows/conforma.yml
       - .github/actions/release-quality/**
       - hack/release/quality.sh
       - hack/release/scan.sh
+      - hack/release/scan-inputs.sh
+      - hack/release/test-scan-inputs.sh
       - hack/release/grype.yaml
       - hack/release/vex.openvex.json
       - hack/release/validate-vex.jq
+      - hack/release/evidence.jq
       - hack/release/verify-release.sh
+      - hack/release/smoke-chart.sh
+      - test/helm-kind/smoke/**
+      - hack/e2e/check-kind.sh
+      - hack/e2e/check-report.py
+      - test/kind/.chainsaw.yaml
       - hack/release/verified_assets.py
       - hack/ocm/verify.sh
   # Use only the default branch's verifier. Never download a workflow_run artifact.
@@ -57,6 +74,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s hack/release -p test_verified_assets.py
+      - run: hack/release/test-scan-inputs.sh
       - name: Require evidence for OpenVEX statements
         run: |
           statement='{"vulnerability":{"name":"CVE-2099-12345"},"products":[{"@id":"pkg:generic/example@1"}]}'
@@ -72,9 +90,12 @@ jobs:
       - id: select
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'pull_request' && 'v1.0.0' || github.event.workflow_run.head_branch || inputs.tag }}
+          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
           DESTINATION: ${{ inputs.destination || 'none' }}
         run: |
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            TAG=$(jq -er .fixture inventory/releases.json)
+          fi
           if [ -n "$TAG" ]; then
             hack/release/check-version.sh "$TAG"
             tags=$(jq -cn --arg tag "$TAG" '[$tag]')
@@ -86,6 +107,7 @@ jobs:
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
   verify:
+    name: verify (${{ matrix.tag }})${{ github.event_name == 'pull_request' && ' / scan PR images' || '' }}
     needs: select
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -107,11 +129,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
+      - uses: ./.github/actions/setup-cosign # zizmor: ignore[self-repository]
       - name: Install verification tools
-        run: make helm crane yq ocm grype
+        run: |
+          make helm crane yq ocm grype chainsaw-lint CHAINSAW_DIRS="test/helm-kind/smoke"
+          shellcheck test/helm-kind/smoke/pods.sh
       - id: verified
         name: Verify the immutable release, OCI signatures, source revision and every downloaded payload
         env:
@@ -124,35 +146,59 @@ jobs:
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
           [[ $sha =~ ^[0-9a-f]{40}$ ]]
           [ -z "$TRIGGER_SHA" ] || [ "$sha" = "$TRIGGER_SHA" ]
-          if [ "$TAG" != v1.0.0 ]; then
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            jq -e --arg sha "$sha" --arg tag "$TAG" --arg repo "$GITHUB_REPOSITORY" '
+              .repository == $repo and .fixture == $tag and .releases[$tag].commit == $sha
+            ' inventory/releases.json >/dev/null
+          fi
+          evidence=$(jq -er --arg tag "$TAG" --arg sha "$sha" -f hack/release/evidence.jq inventory/releases.json)
+          if [[ $evidence != legacy ]]; then
             hack/release/verify-tag.sh "$TAG" "$sha"
           fi
           gh release verify "$TAG"
           gh release download "$TAG" --dir "$ASSETS_DIR"
           command -v ocm
           REPOSITORY="$GITHUB_REPOSITORY" SOURCE_SHA="$sha" hack/release/verify-release.sh "$TAG"
+      - name: Prepare candidate images for PRs or verified SBOMs for published releases
+        id: inventories
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            hack/ci/docker-mirror.sh
+            make syft
+          fi
+          PATH="$PWD/bin:$PATH" hack/release/scan-inputs.sh
       - uses: ./.github/actions/release-quality # zizmor: ignore[self-repository]
         with:
           directory: ${{ runner.temp }}/published
-      - name: Rescan both verified platform SBOMs against current advisories
-        if: "!cancelled() && steps.verified.outcome == 'success'"
+          scan-directory: ${{ runner.temp }}/rescan
+      - name: Scan both platform inventories with Grype
+        if: "!cancelled() && steps.inventories.outcome == 'success'"
         run: |
-          export PATH="$PWD/bin:$PATH" ASSETS_DIR="$RUNNER_TEMP/published"
-          mkdir "$RUNNER_TEMP/rescan"
-          cp "$ASSETS_DIR"/sbom-{amd64,arm64}.spdx.json "$RUNNER_TEMP/rescan/"
+          export PATH="$PWD/bin:$PATH"
           status=0
           for sbom in "$RUNNER_TEMP"/rescan/*.spdx.json; do
             hack/release/scan.sh "$sbom" || status=1
           done
           exit "$status"
       - name: Install the signed release chart and verify the running manager on kind
+        id: smoke
+        env:
+          ARTIFACTS_DIR: ${{ runner.temp }}/release-smoke
         if: >-
           !cancelled() && steps.verified.outcome == 'success' &&
           (github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
         timeout-minutes: 12
         run: |
+          hack/ci/docker-mirror.sh
           make kind
           hack/release/smoke-chart.sh "$TAG" "$RUNNER_TEMP/published"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure')
+        with:
+          name: release-smoke-${{ matrix.tag }}
+          path: ${{ runner.temp }}/release-smoke/junit.xml
+          retention-days: 7
+          if-no-files-found: warn
 
   conforma:
     needs: select

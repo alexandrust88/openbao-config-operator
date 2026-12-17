@@ -1,0 +1,18 @@
+# renovate: datasource=github-release-attachments depName=helm-unittest/helm-unittest
+HELM_UNITTEST_VERSION=v1.3.0
+HELM_UNITTEST_SHA256=086174ce86e866266a70d1144764a8eac7dc04b9825141df09df0900773b040a
+# renovate: datasource=github-release-attachments depName=FairwindsOps/pluto
+PLUTO_VERSION=v5.24.6
+PLUTO_SHA256=e0c9517bb6fd3c7d5062432e538593195c7f73a477736a5f48760f171cc4b78e
+# renovate: datasource=github-release-attachments depName=stackrox/kube-linter
+KUBE_LINTER_VERSION=v0.8.3
+KUBE_LINTER_SHA256=618d299a3e2839c8ca9d86fce0db617be0fba41f0fecbbbfb7fbf1c04299fae1
+# renovate: datasource=github-release-attachments depName=aquasecurity/trivy
+TRIVY_VERSION=v0.77.0
+TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+# renovate: datasource=github-release-attachments depName=interlynk-io/sbomqs
+SBOMQS_VERSION=v2.1.4
+SBOMQS_SHA256=74ad56c6cef4e2ddf301fde9e4700c14d4163e4cbb64a8263b3694ff8686698c
+# renovate: datasource=github-release-attachments depName=openvex/vexctl
+VEXCTL_VERSION=v0.4.4
+VEXCTL_SHA256=d315e2778af88b999ad4bba30a08aa2677ed701638e16c341b6d57b43c1e064d

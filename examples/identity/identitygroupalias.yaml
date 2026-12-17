@@ -45,15 +45,3 @@ spec:
   groupSelector:
     matchLabels:
       obco.example.com/idp: keycloak-viewers
----
-apiVersion: identity.obco.dev/v1alpha1
-kind: IdentityGroupAlias
-metadata:
-  name: obco-keycloak-legacy
-  namespace: openbao-config
-spec:
-  connectionRef:
-    name: openbao
-  aliasName: /obco/legacy
-  mountAccessor: auth_oidc_0a1b2c3d
-  groupID: 6f1e3c2a-0000-4000-8000-000000000003

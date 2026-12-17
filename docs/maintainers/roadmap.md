@@ -20,14 +20,16 @@ before you begin a large one.
   (0.1.x to 0.5.0) were withdrawn. The [changelog](../../CHANGELOG.md) lists the changes of each release.
 - The API groups are `<area>.obco.dev/v1alpha1`, under a domain the project owns
   ([ADR 0025](../adr/0025-move-the-api-to-obco-dev.md)).
-- 75 built-in kinds implemented and integration-tested against `bao server -dev`, and 52 experimental plugin
-  kinds behind `--enable-plugin-kinds` ([kind catalogue](../kinds.md)).
-- Engine: path-index ownership with a server-side marker, `Create`/`Orphan` defaults, the destructive-delete
+- The [catalogue](../kinds.md) lists 75 built-in kinds and 52 experimental plugin kinds.
+  Some built-ins need [dedicated fixtures](../project/verification.md#live-crd-coverage), including
+  PostgreSQL and Raft. The [OpenLDAP lab](../project/labs/ldap-pki.md) exercises six plugin kinds
+  with external binaries. The OCI distribution milestone remains open.
+- Engine: path-index ownership with server-side markers where supported, `Create`/`Orphan` defaults, the destructive-delete
   guard, drift tiers with a per-server request budget, observe mode with the `obc-import` CLI, the write circuit
   breaker and pause ([architecture](../architecture.md#operational-safety)).
 - Evidence: [API coverage](../api-coverage.md) per OpenBao release (93.0% of configuration paths typed on 2.7.2,
   built-in kinds only), the conformance run (no-write and default tests per kind: on pull requests for the kinds a
-  change touches, every kind weekly and on `main`), the two-tenant isolation e2e test, and a
+  change touches, the full conformance matrix nightly and on `main`), the two-tenant isolation e2e test, and a
   [load test](../operate/load-testing.md) up to 5,000 objects with zero writes at rest.
 - The chart enables NetworkPolicy by default. Set explicit API server and OpenBao peers; empty peer
   lists leave egress unrestricted by destination on the configured ports
@@ -41,7 +43,7 @@ current engine and are retrofitted to its rules as the engine lands.
 
 | phase | scope | exit test | release | state |
 |-------|-------|-----------|---------|-------|
-| 1 | engine and tenant boundary: `BaoServer`, connections, field classes, ownership and path index, observe mode, write-once fields, write circuit breaker, `ACLPolicy`, `BaoEndpoint`, chart, CI | no-write and default tests for built-in kinds; a namespaced connection cannot reach the operator identity (e2e); the self-init example boots with no root token left | next | conformance done (no-write and default tests on pull requests); operator-identity e2e done (`test/e2e/isolation_test.go`); self-init CI gate open |
+| 1 | engine and tenant boundary: `BaoServer`, connections, field classes, ownership and path index, observe mode, write-once fields, write circuit breaker, `ACLPolicy`, `BaoEndpoint`, chart, CI | no-write and default tests for built-in kinds; a namespaced connection cannot reach the operator identity (e2e); the self-init example boots with no root token left | next | conformance done (no-write and default tests on pull requests); operator-identity e2e done (`test/kind/isolation/chainsaw-test.yaml`); self-init CI gate open |
 | 2 | tenant and cluster onboarding: `BaoNamespace`, mounts, Kubernetes, JWT and AppRole auth, `TokenRole`, `KubernetesSecrets*` | one commit onboards a tenant namespace and a remote cluster, including dynamic tokens | next | kinds done; exit test open |
 | 3 | identity with the ownership marker | wiping status then reconciling makes zero writes for marked kinds | next | kinds and marker done; exit test open |
 | 4 | secrets engines, the rest of sys, OIDC and MFA | 10,000 objects hold a 1 h drift interval inside the request budget | after next | kinds done; scale test open |
@@ -68,7 +70,7 @@ from Git rebuilds ownership.
 
 | item | source | help wanted |
 |------|--------|-------------|
-| phase 1 exit test: the self-init example as a CI gate (the operator-identity e2e test is done: `test/e2e/isolation_test.go`) | [BL-012](../project/backlog.md#bl-012-remaining-v2-rule-gaps) | |
+| phase 1 exit test: the self-init example as a CI gate (the operator-identity e2e test is done: `test/kind/isolation/chainsaw-test.yaml`) | [BL-012](../project/backlog.md#bl-012-remaining-v2-rule-gaps) | |
 | phase 2 exit test: one commit onboards a tenant namespace and a remote cluster, including dynamic tokens | [phases](#phases) | |
 | phase 3 exit test: wiping status then reconciling makes zero writes for marked kinds | [phases](#phases) | |
 | restore without status: ownership of memberships and access children rebuilt from the server-side marker | [BL-011](../project/backlog.md#bl-011-restore-without-status-chart-attestation) | |
@@ -108,7 +110,7 @@ Goal: large shared servers with many tenants.
 
 ## Open questions
 
-- Are LDAP, Kerberos and RADIUS still built in on 2.7? RabbitMQ is built into 2.7.2; does it stay?
+- Which plugin versions and backends should CI require before enabling each LDAP, Kerberos or RADIUS kind by default?
 - What is the sealed-namespace API (create parameters, key share return)?
 - Which other kinds have metadata for the ownership marker (`IdentityEntity`, `IdentityGroup`, `BaoNamespace` and `KVSecretMetadata` carry it)?
 - How can a read be forced to the active node after a write?

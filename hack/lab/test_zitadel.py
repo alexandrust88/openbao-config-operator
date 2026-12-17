@@ -18,7 +18,7 @@ class FakeAPI:
         if method == 'GET' and path == '/admin/v1/policies/login':
             return {'policy': {'allowUsernamePassword': True}}
         number = str(len(self.calls))
-        return {'id': number, 'userId': number, 'clientId': 'client-' + number, 'clientSecret': 'fake-test-value'}
+        return {'id': number, 'userId': number, 'userGrantId': number, 'clientId': 'client-' + number, 'clientSecret': 'fake-test-value'}
 
 
 class ZitadelTests(unittest.TestCase):
@@ -41,6 +41,40 @@ class ZitadelTests(unittest.TestCase):
         actions = [body for _, path, body in api.calls if path == '/management/v1/actions']
         self.assertEqual(len({a['name'] for a in actions}), 2)
         self.assertTrue(all(not action['allowedToFail'] for action in actions))
+
+    def test_role_change_requires_scoped_grant_and_restores_after_failure(self):
+        fixture = zitadel.provision(FakeAPI())
+        for tenant in zitadel.lab.TENANTS:
+            user = next(u for u in fixture['users'] if u['namespace'] == tenant and u['role'] == 'admin')
+            path = f'/management/v1/users/{user["subject"]}/grants/{user["grant_id"]}'
+            grant = {'userId': user['subject'], 'projectId': fixture['project_id'], 'roleKeys': [user['group']]}
+            changes = []
+
+            def call(method, endpoint, data=None):
+                self.assertEqual(endpoint, path)
+                if method == 'PUT':
+                    changes.append(data['roleKeys'])
+                    grant.update(data)
+                    return {}
+                self.assertEqual(method, 'GET')
+                return {'userGrant': grant}
+
+            api = FakeAPI()
+            api.call = call
+            with patch.object(zitadel.lab, 'browser_login') as browser:
+                zitadel.check_grant_change(api, None, fixture, tenant)
+                self.assertEqual(changes, [[tenant + '-reads'], [tenant + '-admins']])
+                self.assertEqual([(c.args[3], c.kwargs.get('expect_denied', False)) for c in browser.call_args_list],
+                                 [('admin', True), ('read', False), ('admin', False)])
+                self.assertTrue(all(c.args[4] == user for c in browser.call_args_list))
+                browser.side_effect = RuntimeError('login failed')
+                with self.assertRaisesRegex(RuntimeError, 'login failed'):
+                    zitadel.check_grant_change(api, None, fixture, tenant)
+                self.assertEqual(grant['roleKeys'], [tenant + '-admins'])
+                grant['projectId'] = fixture['machine_project_id']
+                with self.assertRaisesRegex(RuntimeError, 'grant owner'):
+                    zitadel.check_grant_change(api, None, fixture, tenant)
+                self.assertEqual(len(changes), 4)
 
     def test_password_only_policy_is_configured_before_creating_users(self):
         api = FakeAPI()
@@ -86,6 +120,38 @@ process.stdout.write(JSON.stringify(value));'''
             api = zitadel.API(12345, 'fake-bootstrap-token\n')
             self.assertEqual(api.token, 'fake-bootstrap-token')
             self.assertEqual(build.call_args.args[0].proxies, {})
+
+    @patch.object(zitadel.time, 'sleep')
+    def test_readiness_retries_only_transient_reads(self, sleep):
+        api = zitadel.API(12345, 'fixture')
+        path = '/admin/v1/policies/login'
+
+        def error(code):
+            return zitadel.urllib.error.HTTPError('', code, 'private message', {}, io.BytesIO(b'private body'))
+
+        with patch.object(api.opener, 'open', side_effect=[
+                error(503), TimeoutError(), error(502), io.BytesIO(b'{"policy":{"allowUsernamePassword":true}}')]) as send:
+            self.assertTrue(api.call('GET', path)['policy']['allowUsernamePassword'])
+            self.assertEqual(send.call_count, 4)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4])
+
+        for method, code in [('GET', 401), ('GET', 403), ('POST', 503), ('PUT', 503), ('DELETE', 503)]:
+            sleep.reset_mock()
+            with patch.object(api.opener, 'open', side_effect=error(code)) as send:
+                with self.assertRaisesRegex(RuntimeError, f'HTTP {code}') as caught:
+                    api.call(method, path)
+                self.assertNotIn('private', str(caught.exception))
+                self.assertEqual(send.call_count, 1)
+                sleep.assert_not_called()
+
+    @patch.object(zitadel.time, 'sleep')
+    def test_readiness_stops_after_bounded_attempts(self, sleep):
+        api = zitadel.API(12345, 'fixture')
+        with patch.object(api.opener, 'open', side_effect=TimeoutError()) as send:
+            with self.assertRaisesRegex(RuntimeError, 'response omitted'):
+                api.call('GET', '/admin/v1/policies/login')
+            self.assertEqual(send.call_count, 7)
+            self.assertEqual(sleep.call_count, 6)
 
     def test_machine_exchange_uses_basic_and_checks_subject(self):
         machine = {'namespace': 'root', 'role': 'read', 'client_id': 'machine',
