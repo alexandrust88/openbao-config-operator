@@ -47,7 +47,7 @@ jobs:
       - name: Validate Renovate configuration and dependency extraction
         env:
           # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate
-          RENOVATE_IMAGE: ghcr.io/renovatebot/renovate:45.39.1@sha256:5e7453bef0817962fcd2043a2f7a898bd21c182974b1f079708df7b01ad69141
+          RENOVATE_IMAGE: ghcr.io/renovatebot/renovate:45.39.2@sha256:d3dacf3fea82ba643ade309b29016fc6afa153537339f44d39a9c718d22835a1
         run: |
           set -o pipefail
           docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
