@@ -2,8 +2,8 @@
 HELM_UNITTEST_VERSION=v1.3.0
 HELM_UNITTEST_SHA256=086174ce86e866266a70d1144764a8eac7dc04b9825141df09df0900773b040a
 # renovate: datasource=github-release-attachments depName=FairwindsOps/pluto
-PLUTO_VERSION=v5.24.6
-PLUTO_SHA256=e0c9517bb6fd3c7d5062432e538593195c7f73a477736a5f48760f171cc4b78e
+PLUTO_VERSION=v5.24.7
+PLUTO_SHA256=32893d46f2af9de39c124e09be8ab64bfbe36479c672fd4528b304907e7df7cb
 # renovate: datasource=github-release-attachments depName=stackrox/kube-linter
 KUBE_LINTER_VERSION=v0.8.3
 KUBE_LINTER_SHA256=618d299a3e2839c8ca9d86fce0db617be0fba41f0fecbbbfb7fbf1c04299fae1
