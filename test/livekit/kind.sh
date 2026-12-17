@@ -243,6 +243,14 @@ settle() {
     for pending in "${failed[@]}"; do [ "$pending" != "$ref" ] || state=Failed; done
     printf '%s\t%s\n' "$ref" "$state" >>"$out_dir/${report}-results.tsv"
   done
+  if [ "${#failed[@]}" -gt 0 ]; then
+    # Keep the transition history for failed objects without recording event messages or payloads.
+    kubectl -n "$namespace" get events --request-timeout=10s \
+      -o 'jsonpath={range .items[*]}{.involvedObject.kind}.{.involvedObject.apiVersion}/{.involvedObject.name}{" "}{.metadata.creationTimestamp}{" "}{.reason}{"\n"}{end}' |
+      awk 'NR == FNR { if ($2 == "Failed") failed[$1] = 1; next }
+        { sub(/\/[^\/]*\//, "/", $1); if ($1 in failed) print "event", $2, $1, $3 }' "$out_dir/$report-results.tsv" - ||
+      echo "could not collect live kit events" >&2
+  fi
   for e in "${skipped[@]}"; do
     IFS='|' read -r _ kind name reason <<<"$e"
     printf '%-26s %-52s %-22s %.140s\n' "$kind" "$name" "not applied" "$reason"

@@ -62,6 +62,20 @@ func readAlias(ctx context.Context, c openbao.Client, collection, id string) (en
 	return alias, true, nil
 }
 
+// A name lookup after a missing ID may find a replacement created by someone else.
+func checkAliasLookup(ctx context.Context, reader client.Reader, c openbao.Client, obj engine.Object,
+	list client.ObjectList, collection, id string) error {
+	if id == "" {
+		return fmt.Errorf("%s lookup returned an alias without an ID", collection)
+	}
+	policy := obj.GetResourceSpec().CreationPolicy
+	if prior := obj.GetResourceStatus().ID; prior != "" && prior != id && !observing(obj) &&
+		policy != commonv1alpha1.CreationPolicyAdopt && policy != commonv1alpha1.CreationPolicyCreateOrAdopt {
+		return fmt.Errorf("%w: %s name now refers to a different alias ID", engine.ErrConflict, collection)
+	}
+	return checkAliasOwner(ctx, reader, c, obj, list, collection, id)
+}
+
 // checkAliasOwner returns an error wrapping engine.ErrConflict when a resource of list's kind, other than obj, holds collection/id/<id> on
 // the server behind c. Before obj has acquired the alias its path may be the shared collection, and the engine's
 // path index prefers the older resource, so neither stops a takeover of an alias that another resource manages.
@@ -80,6 +94,9 @@ func checkAliasOwner(ctx context.Context, reader client.Reader, c openbao.Client
 	items, err := meta.ExtractList(list)
 	if err != nil {
 		return err
+	}
+	if len(items) == 0 {
+		return nil
 	}
 	clusterID, _, err := engine.ClusterIDOf(ctx, c)
 	if err != nil {
@@ -137,6 +154,20 @@ func writeAlias(ctx context.Context, c openbao.Client, collection string, desire
 		return nil, fmt.Errorf("write %s: %w", path, err)
 	}
 	return response, nil
+}
+
+// Save the server-assigned path before the engine's first read-back, which can fail after a successful POST.
+func recordAliasCreate(ctx context.Context, reader client.Reader, c openbao.Client, obj engine.Object,
+	list client.ObjectList, collection string, response engine.Payload) error {
+	id, _ := response["id"].(string)
+	if id == "" {
+		return nil
+	}
+	if err := checkAliasOwner(ctx, reader, c, obj, list, collection, id); err != nil {
+		return err
+	}
+	obj.GetResourceStatus().ID = id
+	return nil
 }
 
 func deleteAlias(ctx context.Context, c openbao.Client, collection, id string) error {

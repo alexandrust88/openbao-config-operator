@@ -101,7 +101,7 @@ func (a IdentityEntityAliasAdapter) Observe(ctx context.Context, c openbao.Clien
 	for _, raw := range aliases {
 		if alias, ok := raw.(map[string]any); ok && key.matches(alias) {
 			id, _ := alias["id"].(string)
-			if err := checkAliasOwner(ctx, a.Reader, c, ea, &identityv1alpha1.IdentityEntityAliasList{}, entityAliasCollection, id); err != nil {
+			if err := checkAliasLookup(ctx, a.Reader, c, ea, &identityv1alpha1.IdentityEntityAliasList{}, entityAliasCollection, id); err != nil {
 				return nil, false, err
 			}
 			return alias, true, nil
@@ -113,9 +113,13 @@ func (a IdentityEntityAliasAdapter) Observe(ctx context.Context, c openbao.Clien
 // Write implements engine.Writer.
 func (a IdentityEntityAliasAdapter) Write(ctx context.Context, c openbao.Client, ea *identityv1alpha1.IdentityEntityAlias,
 	desired engine.Payload, create bool) (engine.Payload, error) {
-	return writeAlias(ctx, c, entityAliasCollection, desired, create, func() (string, error) {
+	response, err := writeAlias(ctx, c, entityAliasCollection, desired, create, func() (string, error) {
 		return aliasIDFrom(func() (engine.Payload, bool, error) { return a.Observe(ctx, c, ea) }, ea.Spec.AliasName)
 	})
+	if err == nil && create {
+		err = recordAliasCreate(ctx, a.Reader, c, ea, &identityv1alpha1.IdentityEntityAliasList{}, entityAliasCollection, response)
+	}
+	return response, err
 }
 
 // Delete implements engine.Deleter.
@@ -133,7 +137,9 @@ func (a IdentityEntityAliasAdapter) Delete(ctx context.Context, c openbao.Client
 
 // WriteStatus implements engine.StatusWriter.
 func (IdentityEntityAliasAdapter) WriteStatus(_ context.Context, _ openbao.Client, ea *identityv1alpha1.IdentityEntityAlias, observed engine.Payload) error {
-	ea.Status.ID, _ = observed["id"].(string)
+	if id, _ := observed["id"].(string); id != "" {
+		ea.Status.ID = id
+	}
 	return nil
 }
 

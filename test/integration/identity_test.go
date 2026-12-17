@@ -270,17 +270,65 @@ func testEntityAlias(ctx context.Context, t *testing.T, e env) {
 	mustCreate(ctx, t, e.k8s, carol)
 	second := &identityv1alpha1.IdentityEntityAlias{
 		ObjectMeta: metav1.ObjectMeta{Name: "itest-carol-userpass", Namespace: namespace},
-		Spec: identityv1alpha1.IdentityEntityAliasSpec{ResourceSpec: identitySpec(), AliasName: "carol",
+		Spec: identityv1alpha1.IdentityEntityAliasSpec{ResourceSpec: identityRevDeleteSpec(), AliasName: "carol",
 			MountPath: "itest-userpass", EntityRef: &commonv1alpha1.LocalObjectReference{Name: "itest-carol"}},
 	}
 	mustCreate(ctx, t, e.k8s, second)
-	waitFor(t, "second alias on the server ready", func() error { return expectReady(ctx, e.k8s, second) })
+	waitFor(t, "second alias on the server ready", func() error { return identityExpectID(ctx, e.k8s, second) })
+	testAliasReplacement(ctx, t, e, second, accessor)
 
 	if err := e.k8s.Delete(ctx, alias); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "alias deleted", func() error { return expectAbsent(ctx, e.bao, aliasPath) })
 	waitFor(t, "alias resource gone", func() error { return expectGone(ctx, e.k8s, alias) })
+}
+
+func testAliasReplacement(ctx context.Context, t *testing.T, e env, alias *identityv1alpha1.IdentityEntityAlias, accessor string) {
+	t.Helper()
+	before := alias.DeepCopy()
+	alias.Annotations = map[string]string{commonv1alpha1.AnnotationPaused: "true"}
+	if err := e.k8s.Patch(ctx, alias, client.MergeFrom(before)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "alias paused", func() error {
+		if err := e.k8s.Get(ctx, client.ObjectKeyFromObject(alias), alias); err != nil {
+			return err
+		}
+		synced := meta.FindStatusCondition(alias.Status.Conditions, commonv1alpha1.ConditionSynced)
+		if synced == nil || synced.Reason != commonv1alpha1.ReasonPaused {
+			return errors.New("waiting for pause acknowledgement")
+		}
+		return nil
+	})
+	const collection = "identity/entity-alias"
+	if err := e.bao.Delete(ctx, collection+"/id/"+alias.Status.ID); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := e.bao.Write(ctx, collection, map[string]any{
+		"name": alias.Spec.AliasName, "mount_accessor": accessor, "custom_metadata": map[string]string{"source": "external"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := replacement["id"].(string)
+	if id == "" || id == alias.Status.ID {
+		t.Fatal("expected a replacement alias with a new ID")
+	}
+	before = alias.DeepCopy()
+	delete(alias.Annotations, commonv1alpha1.AnnotationPaused)
+	if err := e.k8s.Patch(ctx, alias, client.MergeFrom(before)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "replacement alias conflict", func() error { return expectDuplicateConflict(ctx, e.k8s, alias) })
+	if err := e.k8s.Delete(ctx, alias); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "conflicting alias resource gone", func() error { return expectGone(ctx, e.k8s, alias) })
+	want := map[string]any{"custom_metadata": map[string]any{"source": "external"}, "canonical_id": replacement["canonical_id"]}
+	if err := identityExpectFields(ctx, e.bao, collection+"/id/"+id, want); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func testGroupAlias(ctx context.Context, t *testing.T, e env) {
