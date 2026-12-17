@@ -133,9 +133,12 @@ Download the tested Argo CD chart and verify its SHA-256 before installing the l
 ```bash
 helm repo add argo https://argoproj.github.io/argo-helm
 helm repo update argo
-helm pull argo/argo-cd --version 10.20.6 &&
-  echo '0dca68ac8ccf565d40c56cff2b9e6a2a6495f6ade3754baa4f94e5cf7cfa33ad  argo-cd-10.20.6.tgz' | shasum -a 256 -c - &&
-  helm upgrade --install argocd ./argo-cd-10.20.6.tgz \
+pin='cb383741a100f140686573171e56850385f18a9a6edb5dc02cf3b583d18d2687  argo-cd-10.20.7.tgz'
+archive=${pin##* }
+version=${archive#argo-cd-}
+helm pull argo/argo-cd --version "${version%.tgz}" &&
+  printf '%s\n' "$pin" | shasum -a 256 -c - &&
+  helm upgrade --install argocd "./$archive" \
   --namespace argocd --create-namespace --values argocd-values.yaml --wait --timeout 10m
 kubectl wait --for=condition=Established crd/applications.argoproj.io crd/appprojects.argoproj.io --timeout=90s
 ```

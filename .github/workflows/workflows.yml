@@ -64,6 +64,11 @@ jobs:
                 any(.deps[]; .depName == "moby/buildkit" and .currentDigest != null)) and
               any(.packageFiles.regex[]; .packageFile == "inventory/quality.pins" and
                 any(.deps[]; .depName == "aquasecurity/trivy" and .currentDigest != null)) and
+              any(.packageFiles.regex[]; .packageFile == "hack/lab/gitops/argocd.py" and
+                any(.deps[]; .depName == "argo-cd")) and
+              ([.packageFiles.regex[] | select(any(.deps[];
+                .depName == "argoproj/argo-helm" and .currentDigest != null)) | .packageFile] |
+                sort == ["docs/guides/argocd.md", "hack/lab/charts.sha256"]) and
               any(.packageFiles.regex[].deps[]; .depName == "codecov/codecov-cli") and
               (.packageFiles.gomod | length >= 2) and
               any(.packageFiles.regex[].deps[]; .depName == "ghcr.io/renovatebot/renovate"))'

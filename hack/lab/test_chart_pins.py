@@ -30,11 +30,29 @@ class ChartPins(unittest.TestCase):
     def test_argocd_guide_verifies_the_pinned_archive(self):
         guide = (LAB.parents[1] / 'docs/guides/argocd.md').read_text()
         pin = next(line for line in (LAB / 'charts.sha256').read_text().splitlines() if '  argo-cd-' in line)
-        archive = pin.split()[1]
-        version = archive.removeprefix('argo-cd-').removesuffix('.tgz')
-        self.assertIn(f'helm pull argo/argo-cd --version {version}', guide)
-        self.assertIn(pin, guide)
-        self.assertIn(f'helm upgrade --install argocd ./{archive}', guide)
+        digest, archive = pin.split()
+        snippet = guide.split('helm repo update argo\n', 1)[1].split('kubectl wait', 1)[0]
+        self.assertIn(pin, snippet)
+        fixture = hashlib.sha256(b'verified').hexdigest()
+        mock = """
+helm() {
+    case "$1" in
+        pull) printf '%s' "$payload" > "argo-cd-$4.tgz" ;;
+        upgrade) echo "$4" > installed ;;
+        *) return 1 ;;
+    esac
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            installed = Path(tmp) / 'installed'
+            for payload in ('tampered', 'verified'):
+                result = subprocess.run(
+                    ['bash', '-eu', '-c', mock + snippet.replace(digest, fixture)],
+                    cwd=tmp, env={'PATH': '/usr/bin:/bin', 'payload': payload},
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, payload == 'verified', result.stderr)
+                self.assertEqual(installed.exists(), payload == 'verified')
+            self.assertEqual(installed.read_text().strip(), f'./{archive}')
 
     def test_only_verified_archive_reaches_upgrade(self):
         with tempfile.TemporaryDirectory() as tmp:

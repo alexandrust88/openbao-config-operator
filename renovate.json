@@ -141,6 +141,19 @@
       ]
     },
     {
+      "description": "Update the Argo CD installer, archive checksum and guide together",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchPackageNames": [
+        "argo-cd",
+        "argoproj/argo-helm"
+      ],
+      "groupName": "lab argo cd",
+      "minimumGroupSize": 2,
+      "minimumReleaseAge": "7 days"
+    },
+    {
       "description": "Helm release archives need manual version and platform checksum updates together",
       "matchManagers": [
         "custom.regex"
@@ -289,6 +302,20 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[A-Z_]+\\s*=\\s*['\"]\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})['\"]"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Argo CD chart release archives",
+      "managerFilePatterns": [
+        "/^hack/lab/charts[.]sha256$/",
+        "/^docs/guides/argocd[.]md$/"
+      ],
+      "matchStrings": [
+        "(?<currentDigest>[a-f0-9]{64})  (?<currentValue>argo-cd-[0-9]+[.][0-9]+[.][0-9]+)[.]tgz"
+      ],
+      "datasourceTemplate": "github-release-attachments",
+      "depNameTemplate": "argoproj/argo-helm",
+      "versioningTemplate": "regex:^argo-cd-(?<major>[0-9]+)[.](?<minor>[0-9]+)[.](?<patch>[0-9]+)$"
     },
     {
       "customType": "regex",
