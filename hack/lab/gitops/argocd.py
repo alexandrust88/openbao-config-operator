@@ -7,7 +7,7 @@ import common
 
 NAMESPACE = 'argocd'
 # renovate: datasource=helm depName=argo-cd registryUrl=https://argoproj.github.io/argo-helm
-CHART_VERSION = '10.20.7'
+CHART_VERSION = '10.20.9'
 CHART_REPOSITORY = 'https://argoproj.github.io/argo-helm'
 PUBLIC_REPOSITORY = 'https://github.com/alexandrust88/openbao-config-operator.git'
 EXAMPLES = common.ROOT / 'gitops/argocd'
