@@ -4,8 +4,20 @@ description: Find OpenBao Config Operator custom resources, API fields, Helm val
 
 # Reference
 
-Exact facts about the operator's API, behaviour and packaging, for looking up while you work.
-For the mental model, read the [concepts](../concepts/index.md); for tasks, use the guides.
+Start with the [API reference](api/index.md) to find a kind, inspect its fields or copy an example.
+For a first deployment, follow the [quickstart](../get-started/quickstart.md).
+
+## Read a CRD schema
+
+Write the desired configuration under `spec`. The operator reports what it observed under `status`.
+For example, the [KubernetesAuthConfig schema](api/auth-kubernetesauthconfig.md) lists the available ways to supply a CA certificate.
+
+- `[]` marks a list item and `<key>` stands for a map key. Replace these markers with actual YAML entries.
+- **Required in** means the field is mandatory when you include its parent.
+- Check the validation rules on the parent for constraints that involve several fields.
+- Select a field name to link directly to it. Use the page's `kubectl explain` command to compare the schema installed in your cluster.
+
+## Look up operator behaviour
 
 | page | look here for |
 |------|---------------|
@@ -20,11 +32,11 @@ For the mental model, read the [concepts](../concepts/index.md); for tasks, use 
 | [Compatibility](compatibility.md) | supported OpenBao, Kubernetes and Helm versions, the versions they are verified with, image platforms, kind availability classes |
 | [Known limitations](limitations.md) | what the current release does not do or does not cover, with workarounds |
 
-Related pages outside this section:
+## Operations and design
 
 | page | look here for |
 |------|---------------|
 | [Observability](../operate/observability.md) | metrics, labels, example queries and alert rules, log flags |
 | [Troubleshooting](../operate/troubleshooting.md) | symptoms, checks and fixes |
-| [Architecture](../architecture.md) | the design rules the engine enforces |
+| [Architecture](../architecture.md) | how the operator reconciles resources and which design rules it enforces |
 | [Decisions (ADRs)](../adr/README.md) | why the design is the way it is |

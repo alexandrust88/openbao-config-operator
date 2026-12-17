@@ -5,8 +5,8 @@ description: Use AuthMount, KubernetesAuthConfig and KubernetesAuthRole resource
 
 # Configure Kubernetes authentication
 
-Workloads log in to OpenBao with their ServiceAccount token and get exactly the policies their
-role grants. You declare the auth method, its configuration and the role as Kubernetes resources,
+Workloads log in to OpenBao with their ServiceAccount token and receive a token with the
+policies assigned to their role. You declare the auth method, its configuration and the role as Kubernetes resources,
 and the OpenBao Config Operator writes them to OpenBao.
 
 ## Before you begin
@@ -22,7 +22,7 @@ and the OpenBao Config Operator writes them to OpenBao.
     path "sys/auth/kubernetes"      { capabilities = ["create", "read", "update", "delete", "sudo"] }
     path "sys/auth/kubernetes/tune" { capabilities = ["create", "read", "update", "delete", "sudo"] }
     path "auth/kubernetes/config"   { capabilities = ["create", "read", "update", "delete"] }
-    path "auth/kubernetes/role/*"   { capabilities = ["create", "read", "update", "delete"] }
+    path "auth/kubernetes/role/app" { capabilities = ["create", "read", "update", "delete"] }
     ```
 
     Append these lines to `openbao-configurer.hcl`, the connection's policy from Connect to OpenBao,
@@ -30,7 +30,8 @@ and the OpenBao Config Operator writes them to OpenBao.
 
     If you chose Kubernetes auth in Connect to OpenBao, the mount `kubernetes` and its configuration
     exist already and the operator's own connection logs in through them: append only the
-    `auth/kubernetes/role/*` line and go to step 3.
+    `auth/kubernetes/role/app` line and go to step 3. Keeping that path specific to
+    `app` prevents the connection from modifying its own login role through this grant.
 
 - The `ACLPolicy` named `app-read` from [Manage OpenBao policies with Kubernetes](policies.md) is
   `Ready`.
@@ -105,7 +106,14 @@ kubectl -n openbao-config wait kubernetesauthconfig/kubernetes --for=condition=R
 
 ### Choose the CA source
 
-Both `KubernetesAuthConfig` and `KubernetesSecretsConfig` accept one CA source.
+The CA here lets **OpenBao trust the Kubernetes API**. The CA on
+[`BaoServer`](../get-started/connect.md#1-declare-the-server) lets **the operator
+trust OpenBao**. They authenticate different endpoints.
+
+Both [`KubernetesAuthConfig`](../reference/api/auth.md#kubernetesauthconfig) and
+[`KubernetesSecretsConfig`](../reference/api/secrets.md#kubernetessecretsconfig)
+accept at most one CA source. A reference resolves in the Kubernetes namespace
+of the resource, even when the workload runs in a different namespace.
 
 | Source | When to use it |
 | --- | --- |
@@ -206,11 +214,11 @@ bao read auth/kubernetes/role/app
 Log in as the workload with a token for the role's audience:
 
 ```bash
-bao write auth/kubernetes/login role=app \
-  jwt="$(kubectl -n apps create token app --audience openbao)"
+kubectl -n apps create token app --audience openbao |
+  bao write -field=token_policies auth/kubernetes/login role=app jwt=-
 ```
 
-The response lists `app-read` in the token's policies.
+The output should include `app-read`. The JWT travels on standard input and the CLI prints only policy names.
 
 ## Troubleshooting
 

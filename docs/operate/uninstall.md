@@ -22,6 +22,12 @@ Without a manager, the objects that carry them stay `Terminating`, and so do the
 
 ## Before you begin
 
+!!! warning "Confirm the cluster and scope"
+    This procedure removes resources across all namespaces, including those managed by
+    other installations. Check `kubectl config current-context` and review
+    `kubectl get obco --all-namespaces` before proceeding. If another installation
+    will remain, keep the shared CRDs and scope cleanup to the resources you own.
+
 - The commands need `kubectl` with cluster-admin rights and `jq`. Every kind of the operator is in
   the category `obco`, so `kubectl get obco --all-namespaces` lists all of its objects.
 - If a GitOps tool applies the resources, make the changes in Git and remove the resources from
@@ -135,14 +141,13 @@ No resources found
 [Backup and restore](backup-restore.md#uninstall-and-crd-deletion) explains what deleting the CRDs
 does in OpenBao.
 
-With Helm, to remove everything, delete the release namespace, which holds the hash-key Secret:
+Delete the Helm release namespace only if it is dedicated to this operator and you no longer
+need the hash-key Secret. Deleting the namespace removes every resource in it. Keep the Secret
+for a reinstall. A new hash key makes every resource with write-only inputs write to OpenBao once.
 
 ```bash
 kubectl delete namespace openbao-config-operator
 ```
-
-Keep it if you plan to reinstall: a new hash key makes every resource with write-only inputs
-write to OpenBao once.
 
 ## Related
 

@@ -34,14 +34,29 @@ You manage the server’s deployment, initialisation, unsealing and upgrades sep
 | Deploy configuration from Git | [Argo CD](guides/argocd.md) or [Flux](guides/flux.md) |
 | Diagnose a resource that is not ready | [Status and events](reference/status-and-events.md) and [troubleshooting](operate/troubleshooting.md) |
 
-## Why this operator
+## How a policy reaches OpenBao
 
-A platform team can delegate policy changes without sharing an administrator token. For example,
-a team declares an [`ACLPolicy`](reference/api/sys-aclpolicy.md) in its Kubernetes namespace.
-Its `spec.connectionRef` selects a [`BaoConnection`](reference/api/core-baoconnection.md).
-The operator uses that connection’s permissions to write the policy in OpenBao. The team can
-confirm the policy was applied by checking [the status conditions](reference/status-and-events.md#observedgeneration).
-Both `Ready` and `Synced` must be `True` for the policy’s current generation.
+The [quickstart](get-started/quickstart.md) grants one workload read access to a single
+KV v2 secret. This is the complete [`ACLPolicy`](reference/api/sys-aclpolicy.md) from the demo.
+
+```yaml title="examples/quickstart/policy.yaml"
+--8<-- "examples/quickstart/policy.yaml"
+```
+
+| Manifest field | What happens in the demo |
+| --- | --- |
+| `spec.connectionRef.name` | The operator authenticates through the [`BaoConnection`](reference/api/core-baoconnection.md) called `openbao` in the `quickstart` Kubernetes namespace. |
+| `spec.policy` | The operator writes the policy to OpenBao. The [`KubernetesAuthRole`](reference/api/auth-kubernetesauthrole.md) references it through `spec.policyRefs` so the `app` ServiceAccount receives it at login. |
+| `spec.driftInterval` | The demo checks for changes every 30 seconds, subject to jitter. The [default for policies](reference/constants.md) is 15 minutes. |
+| `spec.deletionPolicy` | The demo uses `Delete` for cleanup. If you omit this field, deleting the Kubernetes resource leaves the policy in OpenBao. |
+
+After an edit, check [both status conditions](reference/status-and-events.md#observedgeneration).
+`Ready` and `Synced` must be `True` for the policy’s current generation. To inspect the fields
+available in your installed CRD, run this command against your cluster.
+
+```bash
+kubectl explain aclpolicies.spec --api-version=sys.obco.dev/v1alpha1
+```
 
 [Follow a reconciliation](architecture.md) · [Compare approaches](concepts/why.md) · [Architecture decisions](adr/README.md)
 
@@ -50,7 +65,7 @@ Both `Ready` and `Synced` must be `True` for the policy’s current generation.
     and the [hardening guide](security/hardening.md). The API is `v1alpha1`. Fields can change
     in a minor release under the [deprecation policy](reference/compatibility.md#deprecation-policy).
 
-## Features
+## Operator behaviour
 
 <div class="grid cards" markdown>
 
@@ -59,7 +74,7 @@ Both `Ready` and `Synced` must be `True` for the policy’s current generation.
     ---
 
     Look up a kind’s required fields, defaults and examples before writing a manifest.
-    For paths without a typed kind, review the security implications of `BaoEndpoint`.
+    For other paths, [`BaoEndpoint`](reference/api/core-baoendpoint.md) accepts custom payloads. Disabling readback also disables drift detection.
 
     [:octicons-arrow-right-24: API reference](reference/api/index.md)
 
@@ -76,8 +91,8 @@ Both `Ready` and `Synced` must be `True` for the policy’s current generation.
 
     ---
 
-    With up to 5,000 objects in steady state, the load test recorded zero OpenBao writes
-    and zero Kubernetes writes.
+    On a single OpenBao node with 5,000 settled objects, the load test recorded zero
+    OpenBao writes and zero Kubernetes writes.
 
     [:octicons-arrow-right-24: Load testing](operate/load-testing.md#steady-state)
 
@@ -94,8 +109,7 @@ Both `Ready` and `Synced` must be `True` for the policy’s current generation.
 
     ---
 
-    `obc-import` reads a running OpenBao and writes custom resources in `Observe` mode, which reports drift and
-    never writes. Switch them to `Manage` one at a time.
+    `obc-import` reads a running OpenBao and writes custom resources in `Observe` mode. Review drift without changing OpenBao, then switch resources to `Manage` one at a time.
 
     [:octicons-arrow-right-24: Import existing OpenBao configuration safely](guides/import.md)
 
@@ -134,12 +148,14 @@ flowchart LR
   delivery --> pods["pods"]
 ```
 
-- **Configuration as code.** Argo CD, Flux or `kubectl apply` put the custom resources in the cluster; the
-  operator converges OpenBao to them. The [Argo CD](guides/argocd.md) and [Flux](guides/flux.md) guides deploy OpenBao, the operator and its configuration from Git end to end.
-- **Secret delivery is a separate job.** Getting secret values into pods is done by tools such as External Secrets
-  Operator or the Secrets Store CSI Driver. A typical split: the operator
-  writes the policy and the Kubernetes auth role, and the delivery tool logs in with that role to read the secret.
-- **Values written to Kubernetes.** Six kinds can write a value to a Kubernetes Secret they own, through
-  `writeSecretRef`: the password a `RandomSecret` generates, and values OpenBao returns only once: an
-  AppRole secret ID (`AppRoleSecretID`), OIDC client credentials (`OIDCClient`), a TOTP key URL and
-  QR code (`TOTPKey`), and an exported private key (`PKIIssuer`, `PKIKey`).
+Use [Argo CD](guides/argocd.md), [Flux](guides/flux.md) or `kubectl apply` to deploy the
+configuration. External Secrets Operator or the Secrets Store CSI Driver can then use the
+configured auth role to retrieve application secrets.
+
+Six kinds can also write generated or one-time values to a Kubernetes Secret they own
+through `spec.writeSecretRef`. These include a generated password
+([`RandomSecret`](reference/api/secrets-randomsecret.md)), an AppRole secret ID
+([`AppRoleSecretID`](reference/api/auth-approlesecretid.md)), OIDC client credentials
+([`OIDCClient`](reference/api/identity-oidcclient.md)), a TOTP key URL and QR code
+([`TOTPKey`](reference/api/secrets-totpkey.md)), and an exported private key
+([`PKIIssuer`](reference/api/secrets-pkiissuer.md), [`PKIKey`](reference/api/secrets-pkikey.md)).

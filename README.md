@@ -2,9 +2,9 @@
 
 # OpenBao Config Operator
 
-Manage OpenBao policies, auth methods, secrets engines and identity with Kubernetes custom
-resources. Apply them with kubectl, Argo CD or Flux. The operator reconciles an existing
-[OpenBao](https://openbao.org) server and reports drift in resource status.
+Declare [OpenBao](https://openbao.org) policies, auth roles, secrets engines and identities as
+Kubernetes custom resources. Apply them with `kubectl`, Argo CD or Flux. The operator uses
+each resource’s connection to reconcile an existing OpenBao server and reports the result in Kubernetes.
 
 [![CI](https://github.com/alexandrust88/openbao-config-operator/actions/workflows/ci.yml/badge.svg)](https://github.com/alexandrust88/openbao-config-operator/actions/workflows/ci.yml)
 [![Conformance](https://github.com/alexandrust88/openbao-config-operator/actions/workflows/conformance.yml/badge.svg)](https://github.com/alexandrust88/openbao-config-operator/actions/workflows/conformance.yml)
@@ -13,11 +13,11 @@ resources. Apply them with kubectl, Argo CD or Flux. The operator reconciles an 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-site-blue)](https://docs.obco.dev/)
 
-[Quickstart](https://docs.obco.dev/get-started/quickstart/) · [Documentation](https://docs.obco.dev/) · [Supported resources](docs/kinds.md) · [Security model](docs/security.md) · [Releases](https://github.com/alexandrust88/openbao-config-operator/releases)
+[Quickstart](https://docs.obco.dev/get-started/quickstart/) · [Install](https://docs.obco.dev/get-started/install/) · [CRD reference](https://docs.obco.dev/reference/api/) · [Examples](https://docs.obco.dev/reference/examples/) · [Security model](docs/security.md)
 
-The operator manages configuration. You deploy, initialise, unseal and upgrade OpenBao
-separately. For synchronising application secrets into Kubernetes, see
-[External Secrets Operator](https://external-secrets.io).
+Platform teams can delegate configuration changes without sharing an administrator token.
+You deploy, initialise, unseal and upgrade OpenBao separately. To deliver existing secrets
+to workloads, pair the operator with [External Secrets Operator](https://external-secrets.io).
 
 > **API stability · `v1alpha1`**
 > Fields can change in a minor release under the [deprecation policy](docs/reference/compatibility.md#deprecation-policy).
@@ -26,22 +26,32 @@ separately. For synchronising application secrets into Kubernetes, see
 
 ## Quick start
 
-- **Try it locally.** Follow the [kind quickstart](https://docs.obco.dev/get-started/quickstart/) to grant a workload
-  access to a generated password, then watch the operator repair a policy change. The demo uses a disposable
-  OpenBao dev server. CI runs the same script with the chart and image built from the checkout.
-- **Use an existing OpenBao server.** [Verify and install the release](https://docs.obco.dev/get-started/install/),
-  then [configure a tenant connection](https://docs.obco.dev/get-started/connect/).
+- **Try it on kind.** The [quickstart](https://docs.obco.dev/get-started/quickstart/) runs a disposable
+  OpenBao dev server. Give a workload read access to a generated password, then change its policy
+  in OpenBao and watch the operator restore the declared permissions.
+- **Connect an existing server.** [Verify and install the release](https://docs.obco.dev/get-started/install/),
+  [configure a tenant connection](https://docs.obco.dev/get-started/connect/) and
+  [declare an ACL policy](docs/guides/policies.md).
+
+These three quickstart manifests show how the operator’s login differs from the workload’s.
+Open a resource name to see its fields, defaults and validation rules.
+
+| Resource | What it controls | Manifest |
+| --- | --- | --- |
+| [`BaoConnection`](https://docs.obco.dev/reference/api/core-baoconnection/) | How the **operator** authenticates to configure OpenBao | [Operator login](examples/quickstart/openbaoconnection.yaml) |
+| [`ACLPolicy`](https://docs.obco.dev/reference/api/sys-aclpolicy/) | Which paths a token can read, here just `quickstart-kv/data/app` | [Read policy](examples/quickstart/policy.yaml) |
+| [`KubernetesAuthRole`](https://docs.obco.dev/reference/api/auth-kubernetesauthrole/) | Which **workload** can log in and receive that policy through `spec.policyRefs` | [Workload login](examples/quickstart/kubernetesauthrole.yaml) |
 
 ## What do you want to configure?
 
 | Task | Start here |
 |------|------------|
-| Learn the workflow from installation to a Ready policy | [Quickstart on kind](https://docs.obco.dev/get-started/quickstart/) |
-| Define and update an ACL policy | [Manage OpenBao policies](docs/guides/policies.md) |
-| Reconcile OpenBao configuration from Git | [Argo CD](docs/guides/argocd.md), [Flux](docs/guides/flux.md) |
-| Give each tenant its own OpenBao namespace and connection | [Namespaces and tenants](docs/guides/namespaces-and-tenants.md); to learn it on kind, [Onboard two tenants](docs/tutorials/tenant-onboarding.md) |
+| Find the resource for an OpenBao API path | [Kind catalogue](docs/kinds.md) and [CRD reference](https://docs.obco.dev/reference/api/) |
+| Reconcile OpenBao configuration from Git | [Argo CD](docs/guides/argocd.md) or [Flux](docs/guides/flux.md) |
+| Give each tenant its own OpenBao namespace and connection | [Namespace boundaries](docs/guides/namespaces-and-tenants.md) and [two-tenant tutorial](docs/tutorials/tenant-onboarding.md) |
 | Configure OIDC login, JWT roles and group mappings | [JWT and OIDC authentication](docs/guides/jwt-oidc-auth.md) |
-| Adopt configuration already present in OpenBao | [Import and observe mode](docs/guides/import.md) |
+| Adopt existing configuration without changing it during review | [Import and observe mode](docs/guides/import.md) |
+| Investigate a failed update | [Status and events](docs/reference/status-and-events.md) and [troubleshooting](docs/operate/troubleshooting.md) |
 
 ## Explore the integration labs
 
@@ -60,49 +70,32 @@ Each profile starts from the source revision under test. Check the job log for t
 
 ```mermaid
 flowchart LR
-  subgraph git["Git"]
-    yaml["custom resources"]
-  end
-  subgraph k8s["Kubernetes"]
-    gitops["Argo CD / Flux"]
-    subgraph tenant["tenant namespace"]
-      crs["ACLPolicy, KubernetesAuthRole, KVSecret, ..."]
-      conn["BaoConnection"]
-      sa["ServiceAccount"]
-      sec["Secrets (inputs and one-time outputs)"]
-    end
-    server["BaoServer (cluster-scoped, platform-owned)"]
-    subgraph op["openbao-config-operator"]
-      engine["generic engine: ownership, drift tiers, write budget, conditions"]
-      adapters["one adapter per kind: path, payload, field rules"]
-      cache["one cached client per connection"]
-    end
-  end
-  bao[("OpenBao")]
-  yaml --> gitops --> crs
-  crs --> engine
-  engine --> adapters
-  crs -- "connectionRef" --> conn
-  engine --> cache
-  conn --> cache
-  server --> cache
-  sa -. "TokenRequest" .-> cache
-  sec -. "by reference" .-> engine
-  cache -- "authenticate and call the OpenBao API" --> bao
+  git["Git"] --> gitops["Argo CD or Flux"]
+  gitops --> policy["ACLPolicy"]
+  policy --> operator["OpenBao Config Operator"]
+  policy -- "connectionRef" --> connection["BaoConnection"]
+  connection -- "serverRef" --> server["BaoServer"]
+  connection -. "identity" .-> operator
+  server -. "address and TLS trust" .-> operator
+  operator -- "read and reconcile" --> bao[("OpenBao")]
+  operator -- "status" --> policy
 ```
 
 The [reconciliation engine](docs/architecture.md) resolves the connection, checks ownership,
 compares the desired configuration with OpenBao and reports the result in Kubernetes.
 [Kind adapters](docs/adr/0002-generic-engine-with-adapters.md) define the API path, payload and comparison rules.
-Check [both conditions](docs/reference/status-and-events.md#observedgeneration) against the current generation
-before treating an update as applied.
+
+After changing a policy, check that [`Ready` and `Synced`](docs/reference/status-and-events.md#observedgeneration)
+are both `True` for the current generation. A previous `Ready=True` can remain visible after a failed update.
 
 ## Security model
 
-The platform team controls server addresses, trust roots and allowed tenant namespaces through `BaoServer`.
-Each tenant connection authenticates with its own identity; OpenBao ACLs limit the configuration it can change.
-Keep Secret references and ServiceAccounts in the tenant’s Kubernetes namespace. Resources default to leaving their OpenBao objects in place on
-Kubernetes deletion, with an additional opt-in for destructive deletes.
+The platform team controls server addresses, trust roots, allowed tenant namespaces and token
+audiences through [`BaoServer`](docs/reference/connections.md#baoserver).
+A namespaced `BaoConnection` uses a local ServiceAccount for Kubernetes or JWT login, or a
+local Secret for token or AppRole login. OpenBao ACLs limit what that identity can change.
+See the [two-tenant isolation test](test/kind/isolation/chainsaw-test.yaml) and
+[verification limits](docs/reference/limitations.md).
 
 The default installation watches the whole cluster and needs access to Secrets.
 For a shared cluster, limit `watchNamespaces` to the tenants the manager serves and
@@ -116,47 +109,26 @@ and [how to enforce signed images](docs/security/release-admission.md).
 
 ## Supported resources and verification
 
-- **75 built-in kinds** (71 typed OpenBao kinds plus the server, two connection kinds and `BaoEndpoint`), with
-  per-kind availability and test evidence in the [kind catalogue](docs/kinds.md). Built-in kinds cover 93.0%
-  of configuration paths on OpenBao 2.7.2 (107 of 115; 30.4% of all 352 writable paths), classified per release in CI ([API coverage](docs/api-coverage.md)).
-  52 further kinds are experimental and disabled by default behind `--enable-plugin-kinds`; check the catalogue
-  for their paths and verification limits.
-- **`BaoEndpoint` escape hatch** for every path without a typed kind, with the same drift, ownership and
-  delete-guard rules ([ADR 0006](docs/adr/0006-endpoint-escape-hatch.md)).
-- **Tenants act as themselves.** The platform team declares a cluster-scoped `BaoServer` (address, CA, allowed
-  namespaces and token audiences). A namespaced [`BaoConnection`](docs/reference/connections.md)
-  uses a local ServiceAccount for Kubernetes or JWT login, or a local Secret for token or AppRole login.
-  The resulting OpenBao policies limit the tenant's access
-  ([ADR 0003](docs/adr/0003-connections-and-tenant-boundary.md),
-  [ADR 0010](docs/adr/0010-openbaoserver-owns-address-and-audiences.md)). The [e2e tests](test/kind) exercise
-  tenant connections and a [two-tenant isolation test](test/kind/isolation/chainsaw-test.yaml); the
-  [known limitations](docs/reference/limitations.md#verification) list what is not proven yet, and the default
-  install is cluster-wide (RR-01 in the [threat model](docs/security/threat-model.md)).
-- **Silent at rest.** A steady-state reconcile reads and never writes; `obco_writes_total` stays flat. The load
-  test shows zero OpenBao and Kubernetes writes over three drift intervals at 5,000 objects
-  ([load testing](docs/operate/load-testing.md#steady-state)).
-- **Drift tiers.** Access-critical kinds (policies, auth) are checked every 15 minutes and everything else hourly,
-  with ±20% jitter and a per-server request budget; per-object overrides ([ADR 0014](docs/adr/0014-drift-tiers-and-request-budget.md)).
-- **Adopt a running server safely.** `obc-import` reads a live OpenBao and writes custom resources in `Observe`
-  mode, which reports drift and never writes. Switch them to `Manage` one at a time ([import](docs/guides/import.md),
-  [ADR 0016](docs/adr/0016-observe-mode-and-import-tool.md)).
-- **Safe by default.** `creationPolicy: Create` and `deletionPolicy: Orphan` by default, one owner per path, a
-  second guard before deleting mounts, namespaces, KV data, audit devices, key material, MFA methods, entities or
-  the target of a `BaoEndpoint`, and a write circuit breaker
-  ([ADR 0013](docs/adr/0013-destructive-delete-guard.md), [ADR 0018](docs/adr/0018-write-circuit-breaker.md)).
-- **No webhooks, no cert-manager.** Validation is OpenAPI and CEL in the CRDs ([ADR 0005](docs/adr/0005-cel-validation-without-webhooks.md)).
-- **Secrets only by reference.** Inputs come from Kubernetes Secrets; write-only values are tracked as an HMAC in
-  status and never appear in status, events, logs or metrics.
-- **Verifiable releases.** Verify the image and chart signatures, the signed checksum
-  manifest and the provenance of each download using the
-  [release verification guide](docs/security/hardening.md#verify-the-release).
-  Each platform image and the Helm chart ship with SPDX and CycloneDX inventories.
-  The [SBOM guide](docs/maintainers/sbom-export.md) covers rescanning and optional export
-  to Dependency-Track or GUAC.
+[Browse the CRD schemas](https://docs.obco.dev/reference/api/) or find an OpenBao path in the
+[kind catalogue](docs/kinds.md). The operator enables **75 built-in kinds** by default.
+Another 52 experimental kinds require `--enable-plugin-kinds` and the corresponding plugins.
+
+In the [OpenBao 2.7.2 API snapshot](docs/api-coverage.md), typed resources cover 107 of 115
+configuration paths (93.0%). Including one-off actions, that is 107 of 352 writable paths
+(30.4%). For the versions tested against a running server, see [compatibility](docs/reference/compatibility.md).
+
+| Behaviour | How to verify it |
+| --- | --- |
+| Kubernetes checks manifests against OpenAPI schemas and CEL rules without an admission webhook. | [Validation design](docs/adr/0005-cel-validation-without-webhooks.md) |
+| Existing objects require explicit adoption by default. Deleting a resource normally leaves its OpenBao object in place. Some deletes also require an annotation. | [Ownership and adoption](docs/concepts/index.md#ownership-and-adoption) and [destructive deletion](docs/adr/0013-destructive-delete-guard.md) |
+| Default drift checks run every 15 minutes or one hour depending on the kind, with ±20% jitter. | [Intervals and request budgets](docs/reference/constants.md) |
+| The single-node load test recorded zero OpenBao and Kubernetes writes with 5,000 settled objects. | [Test conditions](docs/operate/load-testing.md#conditions-of-these-numbers) and [measurements](docs/operate/load-testing.md#steady-state) |
+| [`BaoEndpoint`](https://docs.obco.dev/reference/api/core-baoendpoint/) accepts custom payloads. Drift detection requires readback and only compares the supplied readable keys. | [Comparison limits](docs/reference/limitations.md#drift-detection-and-comparison) |
+| Release assets include signatures, checksums, provenance and software bills of materials. | [Verify a release](docs/security/hardening.md#verify-the-release) and [inspect SBOMs](docs/maintainers/sbom-export.md) |
 
 ## Compatibility
 
-Supported OpenBao, Kubernetes and Helm versions are listed in the [compatibility reference](docs/reference/compatibility.md).
+Check the [OpenBao, Kubernetes and Helm version requirements](docs/reference/compatibility.md) before installation or upgrade.
 
 ## Risks
 
@@ -164,18 +136,16 @@ Supported OpenBao, Kubernetes and Helm versions are listed in the [compatibility
   must not delete and recreate KV metadata while cleanup is running ([TD-008](docs/project/tech-debt.md#td-008-a-kv-history-purge-can-destroy-a-version-written-right-before-it)).
 - **Write-only drift is invisible.** OpenBao never returns passwords and similar fields, so a change made to them
   outside Git is not detected ([known limitations](docs/reference/limitations.md#drift-detection-and-comparison)).
-- **Hash-key rotation triggers writes.** Controlled key replacement is supported, but rewriting-free rotation is not.
-  Replacing the key of `status.writeOnlyHash` rewrites every object with
-  write-only inputs once ([known limitations](docs/reference/limitations.md#ownership-and-restore)).
+- **Hash-key rotation triggers writes.** Replacing the HMAC key used by `status.writeOnlyHash`
+  rewrites each managed object with write-only inputs once ([known limitations](docs/reference/limitations.md#ownership-and-restore)).
 - **Broad platform permissions can escalate.** The self-init identity denies edits to its own bootstrap objects,
-  but policy-authoring and role-binding permissions still permit escalation; split the identity ([RR-02](docs/security/threat-model.md#residual-risks-and-recommendations)).
+  but policy-authoring and role-binding permissions still permit escalation. Split the identity ([RR-02](docs/security/threat-model.md#residual-risks-and-recommendations)).
 - **One maintainer.** The project has a single maintainer today, and the bus-factor risk is stated in the
   governance ([GOVERNANCE.md](GOVERNANCE.md#single-maintainer-phase)).
 
 ## Choosing a configuration tool
 
-Choose a tool around the workflow you want to maintain. The links below point to each project's own documentation;
-[Why this operator exists](docs/concepts/why.md) explains the design trade-offs in more detail.
+Choose a tool around the workflow you want to maintain. [Why this operator exists](docs/concepts/why.md) explains the design trade-offs in more detail.
 
 | Tool | Configuration model | Choose this when… |
 |------|---------------------|-------------------|
@@ -185,29 +155,16 @@ Choose a tool around the workflow you want to maintain. The links below point to
 | [Crossplane provider-vault](https://github.com/upbound/provider-vault) | Crossplane managed resources generated with Upjet for the Vault API | You already use Crossplane and want Vault configuration within that platform model. |
 | [Bank-Vaults configurer](https://bank-vaults.dev/docs/concepts/external-configuration/) | External YAML or JSON configuration applied by the operator or CLI | You use Bank-Vaults and want its configuration workflow alongside its server tooling. |
 
-External Secrets Operator serves a complementary purpose: it delivers secret values to Kubernetes. This operator
-can configure the OpenBao policies and auth roles that ESO uses; the [local lab](docs/tutorials/local-lab.md) tests
-that integration.
+The [local lab](docs/tutorials/local-lab.md) shows how to configure the OpenBao policies and auth roles
+that External Secrets Operator uses to deliver secrets to Kubernetes.
 
 ## Documentation
 
-The full documentation is published at
-[docs.obco.dev](https://docs.obco.dev/).
-
-| | |
-|---|---|
-| [Quickstart on kind](https://docs.obco.dev/get-started/quickstart/) | a local tutorial: OpenBao dev server, the operator and first resources |
-| [Guides](docs/guides/) | auth methods, secrets engines, identity, the access model, tenants, Argo CD |
-| [Install](https://docs.obco.dev/get-started/install/), [install options](https://docs.obco.dev/operate/install-options/) and [connections](docs/reference/connections.md) | install methods, CRDs, scope, tenancy models, HA, server and connection fields |
-| [Kind catalogue](docs/kinds.md) | every kind, its path, availability and test evidence |
-| [Import a running OpenBao](docs/guides/import.md) | `obc-import` and observe mode |
-| [Operations](docs/operate/) | Argo CD health, backup and restore, runbooks, troubleshooting |
-| [Upgrade](https://docs.obco.dev/operate/upgrade/) | API compatibility, CRD upgrades, rollback |
-| [Security](docs/security.md), [threat model](docs/security/threat-model.md), [hardening](docs/security/hardening.md) | controls, residual risks, recommended settings |
-| [Architecture](docs/architecture.md) and [ADRs](docs/adr/) | design rules and decisions |
-| [Load testing](docs/operate/load-testing.md), [API coverage](docs/api-coverage.md), [verification](docs/project/verification.md) | the evidence behind the claims above |
-| [Live kit lab](docs/operate/live-testing.md) | for contributors: a kustomize kit that applies every built-in kind to a running OpenBao, per connection mode |
-| [Roadmap](docs/maintainers/roadmap.md) and [release process](docs/maintainers/release-process.md) | what comes next, versioning, support window, deprecation policy |
+- [CRD reference](https://docs.obco.dev/reference/api/), [manifest gallery](https://docs.obco.dev/reference/examples/) and [Helm values](docs/reference/helm-values.md)
+- [Installation options](https://docs.obco.dev/operate/install-options/), [operations](docs/operate/) and [upgrade guide](https://docs.obco.dev/operate/upgrade/)
+- [Threat model](docs/security/threat-model.md) and [hardening guide](docs/security/hardening.md)
+- [Architecture](docs/architecture.md), [design decisions](docs/adr/), [verification](docs/project/verification.md) and [live testing](docs/operate/live-testing.md)
+- [Roadmap](docs/maintainers/roadmap.md) and [release process](docs/maintainers/release-process.md)
 
 ## Community
 

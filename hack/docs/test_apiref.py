@@ -36,6 +36,52 @@ class ReferencePagesTests(unittest.TestCase):
             self.assertIn('](' + apiref.kind_filename(crd) + ')', self.pages['reference/api/index.md'])
         self.assertEqual(sum(path.endswith('.md') for path in self.pages), len(self.crds) + 7)
 
+    def test_index_and_installed_schema_lookup_cover_every_kind(self):
+        index = self.pages['reference/api/index.md']
+        self.assertIn('class="api-directory"', index)
+        for crd in self.crds:
+            spec = crd['spec']
+            page = self.pages['reference/api/' + apiref.kind_filename(crd)]
+            for version in spec['versions']:
+                if version['served']:
+                    command = (f"kubectl explain {spec['names']['plural']}.spec "
+                               f"--api-version={spec['group']}/{version['name']} --recursive")
+                    self.assertIn(command, page)
+            self.assertIn('class="api-required"', page)
+            self.assertIn('](#spec)', page)
+            self.assertIn('](#status)', page)
+
+    def test_conditional_fields_and_cel_are_readable_without_script(self):
+        page = self.pages['reference/api/auth-jwtauthconfig.md']
+        field = page.split('id="field-spec-oidcClientSecretSecretRef-key"', 1)[1].split('</tr>', 1)[0]
+        self.assertIn('Required in <code>spec.oidcClientSecretSecretRef</code>', field)
+        self.assertIn('<summary>CEL expression</summary>', page)
+        self.assertIn('set exactly one of oidcDiscoveryURL', page)
+        for row in re.findall(r'<tr><td>.*?</tr>', page):
+            self.assertNotIn('<td></td>', row)
+
+    def test_validation_retains_escaped_expression_and_field_path(self):
+        rule = {'rule': 'self.size() < 5', 'message': 'use <5', 'fieldPath': '.items'}
+        rendered, = apiref.cel_rules({'x-kubernetes-validations': [rule]})
+        self.assertIn('use &lt;5', rendered.split('<details')[0])
+        self.assertIn('self.size() &lt; 5', rendered)
+        self.assertIn('<code>.items</code>', rendered)
+
+    def test_plugin_notices_follow_chart_installation_rules(self):
+        plugins = set((apiref.ROOT / 'hack/chart/plugin-crds.txt').read_text().splitlines())
+        self.assertTrue(plugins)
+        actual = set()
+        for source, crd in apiref.load_crd_files(apiref.ROOT / 'config/crd/bases'):
+            page = self.pages['reference/api/' + apiref.kind_filename(crd)]
+            if 'pluginKinds.enabled' in page.split('## Example', 1)[0]:
+                actual.add(source.name)
+        self.assertEqual(plugins, actual)
+
+    def test_long_rule_sets_can_be_expanded(self):
+        page = self.pages['reference/api/secrets-databaseconnection.md']
+        self.assertRegex(page, r'<summary>[0-9]+ validation rules</summary>')
+        self.assertIn('pluginName is immutable', page)
+
     def test_field_permalinks_are_unique_and_resolve_on_every_kind(self):
         for crd in self.crds:
             page = self.pages['reference/api/' + apiref.kind_filename(crd)]

@@ -191,11 +191,18 @@ def cel_rules(schema, prefix=""):
     """CEL rules of one schema node, as escaped HTML fragments."""
     out = []
     for rule in schema.get("x-kubernetes-validations", []):
-        message = rule.get("message") or rule.get("messageExpression")
-        text = (esc(message) + "<br>" if message else "") + "CEL: " + code(rule["rule"])
+        message = rule.get("message")
+        expression = code(rule["rule"])
         if rule.get("fieldPath"):
-            text += " on " + code(rule["fieldPath"])
-        out.append(prefix.capitalize() + text)
+            expression += " on " + code(rule["fieldPath"])
+        if rule.get("messageExpression"):
+            expression += "<br>Message expression " + code(rule["messageExpression"])
+        if message:
+            expression = (esc(message) + '<details class="api-cel"><summary>CEL expression</summary>'
+                          + expression + "</details>")
+        else:
+            expression = "CEL: " + expression
+        out.append(prefix.capitalize() + expression)
     return out
 
 
@@ -283,13 +290,25 @@ def field_table(schema, version=""):
         label = break_after(code(row["path"]), ".")
         path = f'<a id="{anchor}" href="#{anchor}">{label}</a>'
         kind = f"<code>{break_after(esc(row['type']), 'map[string]')}</code>"
-        meta = (["Required"] if row["required"] else []) + (["Default: " + code(row["default"])] if row["default"] else [])
+        meta = []
+        if row["required"]:
+            parent = row["path"].rpartition(".")[0]
+            context = " in " + code(parent) if parent and parent not in ("spec", "status") else ""
+            meta.append(f'<span class="api-required">Required{context}</span>')
+        if row["default"]:
+            meta.append("Default: " + code(row["default"]))
         meta += row["validation"]
         cell = describe(row["description"])
+        if not cell and row["path"].endswith(".<key>"):
+            cell = "Value for each entry in " + code(row["path"].removesuffix(".<key>")) + "."
         if meta:
             cell += '<div class="api-meta">' + " · ".join(meta) + "</div>"
         if row["cel"]:
-            cell += '<ul class="api-rules">' + "".join(f"<li>{r}</li>" for r in row["cel"]) + "</ul>"
+            items = '<ul class="api-rules">' + "".join(f"<li>{r}</li>" for r in row["cel"]) + "</ul>"
+            if len(row["cel"]) > 2:
+                items = (f'<details class="api-cel"><summary>{len(row["cel"])} validation rules</summary>'
+                         + items + "</details>")
+            cell += items
         lines.append(f"<tr><td>{path}</td><td>{kind}</td><td>{cell}</td></tr>")
     lines += ["</tbody>", "</table>", "</div>"]
     return "\n".join(lines)
@@ -299,21 +318,25 @@ def kind_section(crd, root=ROOT, level=2, schema_source=None):
     spec = crd["spec"]
     names = spec["names"]
     facts = [
-        f"**API version:** `{spec['group']}/{', '.join(v['name'] for v in spec['versions'])}`",
+        "**API version:** " + ", ".join(f"`{spec['group']}/{v['name']}`" for v in spec["versions"]),
         f"**Scope:** {spec['scope']}",
         f"**Resource:** `{names['plural']}.{spec['group']}`",
     ]
-    if schema_source is not None:
-        digest = hashlib.sha256(schema_source.read_bytes()).hexdigest()
-        facts += [
-            f"**Schema:** [Download CRD YAML](../schemas/{schema_source.name}) (this documentation build)",
-            f"**Schema SHA-256:** `{digest}`",
-        ]
     if names.get("shortNames"):
         facts.append("**Short names:** " + ", ".join(f"`{n}`" for n in names["shortNames"]))
     if names.get("categories"):
         facts.append("**Categories:** " + ", ".join(f"`{n}`" for n in names["categories"]))
-    out = [f"{'#' * level} {names['kind']}", "", "  \n".join(facts), ""]
+    if schema_source is not None:
+        digest = hashlib.sha256(schema_source.read_bytes()).hexdigest()
+        facts += [
+            f"**Schema:** [Download CRD YAML](../schemas/{schema_source.name}) (this documentation build)",
+        ]
+    out = [f"{'#' * level} {names['kind']}", ""]
+    if len(spec["versions"]) == 1:
+        out += ["[Spec](#spec) · [Status](#status) · [Example](#example)", ""]
+    out += ["  \n".join(facts), ""]
+    if schema_source is not None:
+        out += [f'<details class="api-digest"><summary>Schema SHA-256</summary>{code(digest)}</details>', ""]
     heading = "#" * (level + (1 if len(spec["versions"]) == 1 else 2))
     for version in spec["versions"]:
         schema = version["schema"]["openAPIV3Schema"]
@@ -356,6 +379,11 @@ def kind_section(crd, root=ROOT, level=2, schema_source=None):
             if field == "status":
                 out += ["Read-only information reported by reconciliation. See [status and events](../status-and-events.md) for condition freshness, reason codes and recovery.", ""]
             out += [field_table(section, prefix), ""]
+        if version.get("served"):
+            out += [f"{heading} Inspect the installed schema", "",
+                    "Compare this reference with the fields served by your cluster.", "",
+                    "```sh", f"kubectl explain {names['plural']}.spec --api-version={spec['group']}/{version['name']} --recursive",
+                    "```", ""]
     return "\n".join(out)
 
 
@@ -366,6 +394,7 @@ def kind_filename(crd):
 
 def render(crd_dir, root=ROOT):
     """Return reference pages and the exact CRD files used to generate them."""
+    plugins = set((root / "hack/chart/plugin-crds.txt").read_text().splitlines())
     groups = {}
     sources = {}
     pages = {}
@@ -380,18 +409,20 @@ def render(crd_dir, root=ROOT):
         "",
         "# API reference",
         "",
-        "Generated from the CustomResourceDefinitions in `config/crd/bases`, which `controller-gen` builds from",
-        "the Go types in `api/`. Every field lists its type, default, validation (OpenAPI and CEL) and",
-        "description, after an example manifest. The [kind catalogue](../../kinds.md) has the implementation status of",
-        "each kind; the [example gallery](../examples/index.md) lists every example.",
-        "",
+        f"Browse {len(sources)} custom resources across {len(groups)} API groups. Each page includes an example,",
+        "required inputs, field definitions and the downloadable CRD used for this build.", "",
+        "See the [kind catalogue](../../kinds.md) for OpenBao paths and plugin requirements",
+        "or the [example gallery](../examples/index.md) for complete manifests.", "",
+        '<div class="api-directory" markdown="1">', "",
     ]
     for group in sorted(groups, key=group_key):
         crds = sorted(groups[group], key=lambda c: c["spec"]["names"]["kind"])
         name = short_group(group)
         label = GROUP_LABELS.get(name, name)
-        index += [f"## {label}", "", f"[`{group}`]({name}.md): {GROUP_SUMMARIES.get(name, '')}", "",
-                  " · ".join(f"[{c['spec']['names']['kind']}]({kind_filename(c)})" for c in crds), ""]
+        index += ['<section markdown="1">', "", f"## {label}", "",
+                  f"[`{group}`]({name}.md) · {len(crds)} resources", "", GROUP_SUMMARIES.get(name, ""), ""]
+        index += [f"- [{c['spec']['names']['kind']}]({kind_filename(c)})" for c in crds]
+        index += ["", "</section>", ""]
         page = ["---", f"title: {label} CRD reference",
                 f"description: OpenBao {label.lower()} custom resource fields, defaults, validation rules and YAML examples for the {group} API group.",
                 "---", "", f"# {group}", ""]
@@ -407,7 +438,13 @@ def render(crd_dir, root=ROOT):
             page += [f"## {kind}", "", esc(summary), "",
                      f"[{kind} fields and YAML example]({filename}) · [Example gallery](../examples/{name}.md#{kind.lower()})", ""]
             description = f"{kind} Kubernetes CRD fields, defaults, validation and YAML examples for OpenBao. {summary}"
-            heading, body = kind_section(crd, root, level=1, schema_source=sources[crd["metadata"]["name"]]).split("\n\n", 1)
+            source = sources[crd["metadata"]["name"]]
+            heading, body = kind_section(crd, root, level=1, schema_source=source).split("\n\n", 1)
+            if source.name in plugins:
+                body = ('!!! warning "External plugin required"\n\n'
+                        '    Enable `pluginKinds.enabled` in the [Helm chart](../../get-started/install.md) '
+                        'and install the corresponding plugin in OpenBao. The chart enables the CRD and controller only.\n\n'
+                        + body)
             pages[f"reference/api/{filename}"] = "\n".join([
                 "---", "title: " + json.dumps(f"{kind} CRD reference"),
                 "description: " + json.dumps(description), "---", "", heading, "",
@@ -415,6 +452,7 @@ def render(crd_dir, root=ROOT):
                 body,
             ])
         pages[f"reference/api/{name}.md"] = "\n".join(page)
+    index.append("</div>")
     pages["reference/api/index.md"] = "\n".join(index)
     return pages
 

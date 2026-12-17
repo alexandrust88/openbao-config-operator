@@ -29,7 +29,14 @@ it never receives an OpenBao administrator token or the key material.
   [Manage transit encryption keys](../guides/transit.md) is `Ready`.
 - Kubernetes authentication is configured at the mount `kubernetes` (`AuthMount`,
   `KubernetesAuthConfig`) as in [Configure Kubernetes authentication](../guides/kubernetes-auth.md).
-- The `bao` CLI, with `BAO_ADDR` and a token that can read the paths in the last step.
+- Bash, the `bao` CLI and a Kubernetes identity that can request a token for
+  `apps/app` and patch the example `TransitKey`.
+- Before rotating the test key, point `BAO_ADDR` at the same OpenBao server as the
+  connection and set `BAO_NAMESPACE` to the key's OpenBao namespace. For the root
+  namespace, run `unset BAO_NAMESPACE`. The CLI encrypts and rewraps data using
+  these settings, while the operator rotates the key through its connection.
+  If GitOps manages the key, coordinate the nonce change in Git to avoid a second
+  rotation when the controller restores the previous value.
 
 ## 1. Grant the workload encrypt and decrypt
 
@@ -103,28 +110,51 @@ these calls is in [examples/apps/transit](../../examples/apps/transit/).
 | Rotate a key, then rewrap | Ciphertext moves to a newer version of the same key. | Inside OpenBao; the rewrap response contains ciphertext. |
 | Migrate to a different key | The application decrypts under the source key and encrypts under the destination key. | Inside OpenBao and the trusted application process. |
 
-Changing `rotateNonce` on the `TransitKey` to a new value requests a new key version; it does not
-rewrite application data. In Git, change `rotateNonce` in the `transit-key.yaml` of
-[Manage transit encryption keys](../guides/transit.md); from the command line:
+Run the following block in Bash. It uses a short-lived workload login for OpenBao
+and your existing Kubernetes identity to request rotation. The subshell revokes
+the workload token on exit.
+
+The example starts with `rotateNonce: "initial"`. It stops before patching a key
+that has already been rotated using another nonce. A change to `rotateNonce`
+requests a rotation once. Waiting for `status.rotatedNonce` ensures the controller
+has processed this request, even if `Ready` was already true.
 
 ```bash
-kubectl -n openbao-config patch transitkey app-encryption --type=merge \
-  -p '{"spec":{"rotateNonce":"rotation-2"}}'
-kubectl -n openbao-config wait transitkey/app-encryption --for=condition=Ready --timeout=2m
-bao read transit/keys/app
+(
+  set -euo pipefail
+  session=$(kubectl -n apps create token app --audience openbao |
+    bao write -field=token auth/kubernetes/login role=transit-app jwt=-)
+  test -n "$session"
+  workload() { BAO_TOKEN="$session" bao "$@"; }
+  trap 'workload token revoke -self' EXIT
+
+  original=$(printf 'hello' | base64 |
+    workload write -field=ciphertext transit/encrypt/app plaintext=-)
+  kubectl -n openbao-config patch transitkey app-encryption --type=json -p='[
+    {"op":"test","path":"/spec/rotateNonce","value":"initial"},
+    {"op":"replace","path":"/spec/rotateNonce","value":"rotation-2"}
+  ]'
+  kubectl -n openbao-config wait transitkey/app-encryption \
+    --for=jsonpath='{.status.rotatedNonce}'=rotation-2 --timeout=2m
+  rewrapped=$(workload write -field=ciphertext transit/rewrap/app ciphertext="$original")
+  before=$(printf '%s' "$original" | cut -d: -f2)
+  after=$(printf '%s' "$rewrapped" | cut -d: -f2)
+  test "${after#v}" -gt "${before#v}"
+  test "$(workload write -field=plaintext transit/decrypt/app ciphertext="$rewrapped")" = aGVsbG8=
+  printf 'Verified rewrap from %s to %s and recovered hello\n' "$before" "$after"
+
+  if denial=$(workload write transit/encrypt/other plaintext=aGVsbG8= 2>&1); then
+    echo 'Unexpected access to the other key' >&2
+    exit 1
+  fi
+  grep -q 'Code: 403' <<< "$denial"
+  echo 'Access to the other key was denied'
+)
 ```
 
-OpenBao shows a higher `latest_version`. OpenBao also rotates the key automatically every
-`autoRotatePeriod` (at least one hour). Rewrap each stored ciphertext to the latest version with
-a token that holds the `transit-app` policy (step 3 shows how the workload logs in for one):
-
-```bash
-BAO_TOKEN=<token> bao write transit/rewrap/app ciphertext=<ciphertext>
-```
-
-`<token>` is that token and `<ciphertext>` is a value the application stored. Persist and verify
-the replacement ciphertext before raising `minDecryptionVersion` or retiring a key. Rewrapping
-cannot recover data after the key version required to decrypt it has been destroyed.
+Persist and verify each replacement ciphertext before raising `minDecryptionVersion`
+or retiring a key. Rewrapping cannot recover data after the necessary key version
+has been destroyed.
 
 !!! warning "Key deletion destroys ciphertext"
     Keeping `deletionPolicy: Orphan` protects against accidental deletion of the custom resource. Destroying the
@@ -133,33 +163,21 @@ cannot recover data after the key version required to decrypt it has been destro
 
 ## 3. Check that it worked
 
-The resources are `Ready`:
+For a new key, expect a change from `v1` to `v2`. A key that has already rotated on
+its schedule can start at a higher version. The second line confirms the workload
+received HTTP 403 when it tried to encrypt with another key.
 
-```bash
-kubectl -n openbao-config wait transitkey/app-encryption \
-  aclpolicies.sys.obco.dev/transit-app kubernetesauthrole/transit-app \
-  --for=condition=Ready --timeout=2m
+```text title="Expected output for a new key"
+Verified rewrap from v1 to v2 and recovered hello
+Access to the other key was denied
 ```
 
-Log in as the workload with a token for the role's audience:
+Check the version and the last request the operator processed.
 
 ```bash
-bao write -field=token auth/kubernetes/login role=transit-app \
-  jwt="$(kubectl -n apps create token app --audience openbao)"
+kubectl -n openbao-config get transitkey app-encryption \
+  -o custom-columns=VERSION:.status.latestVersion,NONCE:.status.rotatedNonce
 ```
-
-With the token from that output, encrypt with the key `app`, decrypt the result, and try another
-key name:
-
-```bash
-BAO_TOKEN=<token> bao write transit/encrypt/app plaintext="$(printf 'hello' | base64)"
-BAO_TOKEN=<token> bao write transit/decrypt/app ciphertext=<ciphertext>
-BAO_TOKEN=<token> bao write transit/encrypt/other plaintext="$(printf 'hello' | base64)"
-```
-
-`<token>` is the token from the login and `<ciphertext>` is the `ciphertext` the first command
-returns. The first two commands succeed and the decrypt returns `aGVsbG8=`, the base64 of `hello`;
-the third is refused with `permission denied`.
 
 ## Troubleshooting
 
@@ -168,7 +186,8 @@ the third is refused with `permission denied`.
 | `KubernetesAuthRole` reports `ReferenceNotReady` | the `ACLPolicy` and the Kubernetes auth mount and config are `Ready` |
 | login fails with audience or ServiceAccount errors | `audience` on the role matches the projected token; name and Kubernetes namespace match the bindings |
 | encrypt fails with permission denied | the policy paths use the mount and key name (`transit/encrypt/app`) |
-| `rotateNonce` changed but the version did not | the first value at creation does not rotate; change it again |
+| JSON patch test failed | The example expects `spec.rotateNonce: initial`. Inspect the current nonce before requesting another rotation. |
+| Rotation timed out | Check `Synced` and the operator’s permission to update `transit/keys/app/rotate`. |
 
 ## Related
 

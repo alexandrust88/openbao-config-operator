@@ -134,20 +134,9 @@ OpenBao's `identity/` prefix (`IdentityEntity`, `IdentityGroup` and their aliase
 
 ## Components
 
-```text
-cmd/main.go, cmd/controllers.go  manager wiring, flags, metrics, health; table of kind Setup funcs
-cmd/obc-import, internal/importer  reads a live server into resources with managementPolicy: Observe
-api/common/v1alpha1              shared spec/status types (connectionRef, policies, conditions, secret refs)
-api/<group>/v1alpha1             CRD types per group: schema only, no client code
-internal/openbao                 client construction, auth, token renewal, per-connection pool, rate limit, errors
-internal/connection              resolves a connectionRef into a client (Secrets, files, TokenRequest, allowedNamespaces)
-internal/engine                  generic reconciler, Adapter contract, compare, HMAC key, Secret and reference indexes
-internal/refs                    flexible references between kinds
-internal/controller/<group>      one small Adapter per kind, plus the connection controller
-charts/openbao-config-operator   Helm chart (CRDs as templates)
-```
-
-The API packages import nothing from `internal/`, so other projects can import the types.
+The API packages have no dependencies on `internal/`, so other projects can import the types.
+The [API reference](reference/api/index.md) documents the schema that Kubernetes validates.
+The controllers below reconcile accepted resources against OpenBao.
 
 ### Layers
 
@@ -195,7 +184,7 @@ No status is written by more than one controller. The exact fields and reasons a
 | kind | scope | owner | holds |
 |------|-------|-------|-------|
 | `BaoServer` | cluster | platform | `address`, CA bundle, `allowedNamespaces`, `allowedAudiences`, `rateLimit`, `requestTimeout` |
-| `BaoConnection` | namespaced | tenant | `serverRef`, `openbaoNamespace`, `openbaoAuthNamespace`, `auth` |
+| `BaoConnection` | namespaced | platform, in the tenant namespace | `serverRef`, `openbaoNamespace`, `openbaoAuthNamespace`, `auth` |
 | `ClusterBaoConnection` | cluster | platform | same, plus `allowedNamespaces`; may use the operator's own identity |
 
 Resources reference a connection with `spec.connectionRef: {kind, name}`; `kind` defaults to
@@ -207,23 +196,26 @@ ServiceAccount token from TokenRequest, or a token or AppRole from a Secret in i
 cluster kind may use the operator pod's own projected token (`injectedIdentity`) or a token file, because only
 platform admins create it; that right is as strong as the operator's own OpenBao identity.
 
-What a tenant cannot do:
+The following checks apply to namespaced connections
+([ADR 0003](adr/0003-connections-and-tenant-boundary.md)).
 
-- **choose the address:** connections have no address field; `serverRef` must name an
-  `BaoServer` whose `allowedNamespaces` selects the tenant's namespace (resolver check, reason
-  `ConnectionDenied`);
-- **use the operator identity:** `BaoConnection` has no `injectedIdentity` or `filesystem`
-  field, CEL requires `serviceAccountRef` and `audiences`, and the resolver refuses a namespaced
-  Kubernetes or JWT login without them when validation was bypassed;
-- **mint a general token:** every audience must be in the server's `allowedAudiences`, and the API
-  server audiences (the built-in `https://kubernetes.default.svc[.cluster.local]`,
-  `kubernetes.default.svc`, `rke2` and `k3s`, the discovered service account issuer,
-  `--apiserver-audiences`) are always rejected, before any TokenRequest;
-- **exceed its OpenBao policy:** the policy bound to the tenant's ServiceAccount is the limit of
-  what it can configure ([ADR 0003](adr/0003-connections-and-tenant-boundary.md)).
+- **Destination.** The connection has no address field. Its `serverRef` must name
+  a `BaoServer` whose `allowedNamespaces` selects the tenant's namespace. If the
+  server is missing, the connection reports `ServerNotReady` and dependent
+  resources report `ConnectionNotReady`. If the namespace selector excludes the
+  tenant, the connection reports `ConnectionDenied`.
+- **Identity.** A `BaoConnection` cannot use `injectedIdentity` or `filesystem`.
+  For Kubernetes and JWT logins, both CEL and the resolver require
+  `serviceAccountRef` and `audiences`.
+- **Token audience.** Before a TokenRequest, the operator requires each audience
+  to appear in the server's `allowedAudiences` and rejects known API server
+  audiences. These include the built-in Kubernetes defaults, the discovered
+  ServiceAccount issuer and values configured with `--apiserver-audiences`.
+- **OpenBao access.** OpenBao enforces the policies of the authenticated identity.
+  Grant the connection only the permissions its tenants need. Anyone who can
+  declare resources using that connection can exercise those permissions
+  through the supported resource types.
 
-A tenant cannot write outside its OpenBao namespace and policy, reference another tenant's
-connection, Secret or ServiceAccount, or use a server or cluster connection that excludes it.
 Remaining verification gaps are in the [known limitations](reference/limitations.md#verification). The default install also holds
 cluster-wide Secret and TokenRequest rights ([security model](#security-model), RR-01).
 
@@ -300,10 +292,11 @@ Kinds managed by the generic engine embed `common.ResourceSpec` inline. The serv
 | `driftInterval` | tier default | per-object drift interval, at least 30 s |
 | `managementPolicy` | `Manage` | `Observe`: read and report drift, never write or delete (see [operational safety](#operational-safety)) |
 
-Kinds whose endpoint has no delete reject `Delete` with CEL. Configuration that always exists with defaults
-(adapters implementing `Singleton`, such as `CertAuthConfig`, `KVConfig`, `PKIConfig` and `OIDCConfig`) can never
-be created, so the engine adopts the existing object whatever the `creationPolicy`; `Delete` resets such a
-setting to its default.
+Some kinds only permit `Orphan`. Their CRDs reject `Delete` at admission.
+Settings that already exist with defaults, such as `KVConfig` and `PKIConfig`, implement
+`Singleton`. The engine adopts an existing singleton under any creation policy.
+Where supported, deleting such a setting can reset it to defaults.
+Consult the [kind catalogue](kinds.md) before choosing a deletion policy.
 
 ### Common status
 
@@ -322,14 +315,18 @@ can check its origin.
 The index, create lock and request use a canonical path. Leading and trailing slashes
 are dropped, so `sys/policies/acl/foo/` and `sys/policies/acl/foo` identify the same object.
 
-A resource counts as settled (the drift check may be skipped) only while `Ready` and `Synced` are
-both `True` for its current generation (`engine.Reconciled`); a failed pass leaves an earlier `Ready`
-in place, so the retry applies the spec change. Adapters that report fields OpenBao cannot return
-(`BaoEndpoint` with `disableRead`, a versioned `Plugin`) use the same check and skip the read
-after the write. With `driftDetection: Disabled` the skip also needs the desired payload, values
-rendered from referents (an accessor, an id) included, to equal what the last successful pass of this
-process applied, so a referent change is written; the digest lives in memory, hence one read per
-resource after a restart.
+The engine considers a resource settled when all three checks pass.
+
+- `Ready` and `Synced` are both `True` for the current generation.
+- The resource has acquired the object or is in observe mode.
+- The write-only hash, rotation nonce and server ID match status.
+
+With `driftDetection: Disabled`, a settled resource can skip the remote read only
+if the rendered payload matches the last successful pass in this process.
+Changing the payload or restarting the process forces a read. Editing a label
+on a referenced Secret can leave the payload unchanged. Adapters that
+refresh output Secrets, such as `OIDCClient` and `RandomSecret`, still check their
+outputs on reconcile events.
 
 ### The engine
 
@@ -417,13 +414,12 @@ pass with a condition and a requeue:
 4. **Recovery ramp.** The first pass after `ConnectionNotReady` waits for the server's recovery ramp, so the
    backlog after an outage reaches the server gradually.
 5. **Finalizer.** Add the finalizer when the effective policy is `Delete` (and not `Observe`), or remove it.
-6. **Desired.** Build the payload and the comparison rules, through a resolver that reads Secrets and
-   referents; add the ownership marker.
-7. **Hash.** Compute `writeOnlyHash` and the rotation nonce.
-8. **Settled.** Decide whether this is a drift check of an unchanged, `Ready` spec; with `driftDetection:
-   Disabled` and an unchanged rendered payload the pass ends here.
-9. **Path index.** Resolve and validate the path; an older resource that owns the same absolute path on the same
-   server means `Conflict`.
+6. **Desired.** Build the payload and comparison rules. Resolve Secrets and referents.
+   In manage mode, add an ownership marker where supported.
+7. **Hash.** Compute `writeOnlyHash` in manage mode and check the rotation nonce.
+8. **Settled.** Apply the [settled checks](#common-status) before skipping a read.
+9. **Path index.** Resolve and validate the path. For exclusive managed paths, an
+   older resource that owns the same path on this server causes `Conflict`.
 10. **Read.** A 404 means absent; a 404 "namespace not found" and a missing referent stall with
     `ReferenceNotReady`. A 403 is `PermissionDenied`. The default reader treats HTTP 400 as
     an error. Individual adapters recognise specific absence responses such as
@@ -550,6 +546,10 @@ purpose, release it: clear its status (`kubectl patch <kind> <name> --subresourc
   `IdentityGroupMembership`, `MFALoginEnforcement`, `OIDCAssignment` and `OIDCProvider`.
   Both `AccessGrant` and `AccessLayout` also watch the `AccessLevel` they cite.
   OpenBao names and paths are resolved again during reconciliation.
+- `ACLPolicy.spec.accessorRefs` resolves named auth mounts. In the
+  [templated policy example](guides/templated-policies.md), the adapter substitutes
+  the current mount accessor for `${accessor:kubernetes}`. OpenBao evaluates the
+  remaining identity expression when the workload uses its token.
 - For `KubernetesAuthConfig` and `KubernetesSecretsConfig`, changing a ConfigMap or Secret
   referenced by `kubernetesCACertFrom` queues the dependent resources. The operator reads
   the selected key and validates the PEM certificate bundle before sending it to OpenBao.
@@ -623,7 +623,7 @@ the annotation `obco.dev/allow-disruptive-update: "true"`.
 |--------|---------|
 | tenant makes the operator call any URL | only the platform sets the address, on `BaoServer`; redirects are never followed |
 | tenant borrows the operator identity | no injected or filesystem sources on namespaced connections; resolver backstop |
-| API server token minted for a tenant SA | audiences required and in `allowedAudiences`; the API server audience always rejected |
+| API server token minted for a tenant SA | audiences required and in `allowedAudiences`; known API server audiences rejected |
 | another namespace's Secret read | every `*SecretRef` is same-namespace |
 | unrelated Secret overwritten via `writeSecretRef` | only absent or CR-owned Secrets are written |
 | weak write-only secret guessed from status | HMAC-SHA256 keyed by the operator |
@@ -647,12 +647,17 @@ invisible. Details in [security](security.md) and the [threat model](security/th
 
 ## Scale and drift
 
-Reads per second = objects / interval ([ADR 0014](adr/0014-drift-tiers-and-request-budget.md)).
-Every interval is jittered.
+Estimate scheduled checks per second by dividing the number of enabled resources
+in each tier by its interval in seconds and adding the results. Actual HTTP traffic
+depends on how many requests an adapter makes and which reads it can share
+([ADR 0014](adr/0014-drift-tiers-and-request-budget.md)).
 
-- Two tiers, both operator flags: access-critical (`ACLPolicy`, `AuthMount`, every kind of the `auth` group,
-  `Audit`, `IdentityGroup`, `IdentityGroupMembership`, `AccessGrant`, `AccessLayout`) every 15 minutes and standard (everything else) every
-  hour; `spec.driftDetection: Disabled` and `spec.driftInterval` per object.
+- Access-critical resources default to 15 minutes. These include `ACLPolicy`, `AuthMount`,
+  the `auth` group, `Audit`, `IdentityGroup`, `IdentityGroupMembership`, `AccessGrant`,
+  `AccessLayout` and `SSHZeroAddressConfig`.
+- Other engine-managed resources default to one hour. The engine adds jitter to spread
+  the load. Set `spec.driftInterval` to override the interval for an object or
+  `spec.driftDetection: Disabled` to stop scheduled checks.
 - `BaoServer.spec.rateLimit`: one token bucket shared by every connection to that server; drift
   reads wait, spec-change reconciles go first; `obco_drift_lag_seconds` shows the lag.
 - Mount reads are shared: kinds that look up a mount share one read of `sys/mounts` or `sys/auth` per connection,
@@ -771,7 +776,8 @@ records what evidence exists for each spec field. Neither establishes that an
 application can use the resulting configuration.
 
 The [kind integration labs](project/labs/ldap-pki.md) check behaviour on disposable
-clusters. Each profile tests a different boundary.
+clusters. The lab runner can reuse one kind cluster across profiles and writes
+the combined results to `lab-junit.xml`. Each profile tests a different boundary.
 
 | Profile | What the test checks |
 |---|---|
@@ -780,6 +786,8 @@ clusters. Each profile tests a different boundary.
 | `groups` | Keycloak login resolves 300 external groups per user. Removing an internal membership revokes inherited access while preserving direct grants. |
 | `ldap`, `freeipa` | A directory identity can use its own KV folders, sign permitted CSRs and decrypt authorised Transit ciphertext. Other tenants cannot use those grants. |
 | `pki` | cert-manager obtains certificates in root and two child namespaces. Signed revocation lists distinguish retired certificates from their replacements. |
+| `transit` | An application uses Transit keys. The lab checks key rotation, rewrapping and export restrictions. |
+| `db-postgresql` | The lab checks dynamic credential leases and password rotation for a static database user. |
 | `audit` | Root audit devices record requests with distinct HMACs. The lab checks permissions, retention and guarded deletion. |
 
 For runtime version evidence and remaining gaps, see [compatibility](reference/compatibility.md)
