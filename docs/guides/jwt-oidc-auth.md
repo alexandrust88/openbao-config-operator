@@ -22,11 +22,11 @@ resources, and the OpenBao Config Operator writes them to OpenBao.
     path "sys/auth/oidc"        { capabilities = ["create", "read", "update", "delete", "sudo"] }
     path "sys/auth/oidc/tune"   { capabilities = ["create", "read", "update", "delete", "sudo"] }
     path "auth/oidc/config"     { capabilities = ["create", "read", "update", "delete"] }
-    path "auth/oidc/role/*"     { capabilities = ["create", "read", "update", "delete"] }
+    path "auth/oidc/role/people"     { capabilities = ["create", "read", "update", "delete"] }
     path "sys/auth/jwt-ci"      { capabilities = ["create", "read", "update", "delete", "sudo"] }
     path "sys/auth/jwt-ci/tune" { capabilities = ["create", "read", "update", "delete", "sudo"] }
     path "auth/jwt-ci/config"   { capabilities = ["create", "read", "update", "delete"] }
-    path "auth/jwt-ci/role/*"   { capabilities = ["create", "read", "update", "delete"] }
+    path "auth/jwt-ci/role/ci-deploy"   { capabilities = ["create", "read", "update", "delete"] }
     ```
 
     Append these lines to `openbao-configurer.hcl`, the connection's policy from Connect to OpenBao,
@@ -68,11 +68,13 @@ kubectl -n openbao-config wait authmount/oidc --for=condition=Ready --timeout=2m
 
 A `JWTAuthConfig` tells the mount where the provider is and which client to use. OpenBao never
 returns the client secret, so the operator reads it from a Secret, keeps only a hash of it in
-status and writes it again when the Secret changes. Create the Secret:
+status and writes it again when the value changes. Set `OIDC_CLIENT_SECRET_FILE` to
+a protected file containing only the client secret, without a trailing newline.
+Use your credential manager to supply this file outside the repository.
 
 ```bash
 kubectl -n openbao-config create secret generic oidc-client \
-  --from-literal=client-secret='<client-secret>'
+  --from-file=client-secret="${OIDC_CLIENT_SECRET_FILE:?set OIDC_CLIENT_SECRET_FILE}"
 ```
 
 Save this as `oidc-config.yaml`:
@@ -95,7 +97,7 @@ spec:
   defaultRole: people
 ```
 
-Replace `<client-secret>` and `<client-id>` with the values of the registered client, and
+Replace `<client-id>` with the ID of the registered client and
 `<issuer-url>` with the provider's issuer URL, without the `/.well-known/openid-configuration`
 suffix. OpenBao fetches the discovery document itself; if the provider's certificate is not signed
 by a CA that OpenBao trusts, add `oidcDiscoveryCAPEM`.
@@ -275,17 +277,17 @@ bao read auth/jwt-ci/role/ci-deploy
 Log in through the provider:
 
 ```bash
-bao login -method=oidc -path=oidc role=people
+bao login -no-store -field=token_policies -method=oidc -path=oidc role=people
 ```
 
-Log in as a CI job:
+For the CI role, point `JOB_JWT_FILE` at the short-lived JWT issued to the job.
+Pass its contents on standard input.
 
 ```bash
-bao write auth/jwt-ci/login role=ci-deploy jwt='<job-jwt>'
+bao write -field=token_policies auth/jwt-ci/login role=ci-deploy jwt=- < "${JOB_JWT_FILE:?set JOB_JWT_FILE}"
 ```
 
-Replace `<job-jwt>` with a JWT the CI system issued to a job. Both responses list `app-read`
-in the token's policies.
+Both commands should list `app-read`. They print only the policy names and leave the CLI's stored login unchanged.
 
 ## Troubleshooting
 

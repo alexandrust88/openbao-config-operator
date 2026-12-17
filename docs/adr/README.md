@@ -55,4 +55,4 @@ Earlier records retain the names used when the decisions were made.
 | [0005 · Admission checks](0005-cel-validation-without-webhooks.md) | OpenAPI schemas and CEL rules validate resources without an admission webhook. |
 | [0020 · CRD versions](0020-crd-versioning-without-webhooks.md) | The versioning policy applies when a second version is introduced. All CRDs currently serve `v1alpha1`. |
 | [0023 · Upstream API changes](0023-openbao-api-changes-and-crd-lifecycle.md) | Partly implemented. Snapshot checks classify writable paths. Automated detection of field changes is still pending. |
-| [0008 · Original API domain](0008-provisional-api-group-domain.md) | Superseded by ADR 0025. The old domain appears in historical records only. |
+| [0008 · Original API domain](0008-provisional-api-group-domain.md) | Superseded by ADR 0025. The [leader election Lease](../security/hardening.md#r-rbac-04-isolate-the-operator-namespace) still uses the original domain. |

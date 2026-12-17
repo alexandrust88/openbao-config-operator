@@ -99,7 +99,7 @@ The platform team also creates each tenant's `BaoConnection`, in the tenant's Ku
 names the server and a login from that Kubernetes namespace: a ServiceAccount, or a token or AppRole
 credentials from a Secret there. The tenant creates the resources that use the connection. For a ServiceAccount the operator
 requests a short-lived token through TokenRequest, refuses
-any audience the Kubernetes API server accepts, and never lends its own identity to a namespaced connection. The
+known Kubernetes API server audiences, and never lends its own identity to a namespaced connection. The
 connection names the OpenBao role, and OpenBao decides what that role may do. The
 [connections reference](../reference/connections.md) has the field rules.
 
@@ -120,17 +120,21 @@ is a matter of setting that annotation. Cluster-scoped managed resources default
 namespaced ones default to `managementPolicies: ["*"]`, which includes delete. Crossplane offers two safeguards here:
 observe-only management policies and `Usage` objects that block the deletion of something still in use.
 
-The operator makes the safe outcome the default ([ADR 0015](../adr/0015-create-and-orphan-by-default.md)).
-`creationPolicy: Create` refuses an existing object it does not own; `Adopt` and `CreateOrAdopt` take one over on
-request. An index on server, OpenBao namespace and path gives every path one owner: a second resource gets
-`Conflict` and never writes, and entities, groups and namespaces carry a server-side marker that survives a
-restore ([ADR 0012](../adr/0012-ownership-path-index-and-marker.md)). Ownership is bound to the server's cluster
-id, so a DNS change that points a connection at another cluster stops the resource instead of rewriting the wrong
-server. `deletionPolicy: Orphan` is the default, and kinds whose delete destroys data (mounts, namespaces, KV data,
-audit devices, key material, MFA methods, entities and `BaoEndpoint`) also need an explicit annotation
-([ADR 0013](../adr/0013-destructive-delete-guard.md)). For a server that already has configuration, `obc-import`
-writes resources in `Observe` mode, which reports drift and never writes
-([ADR 0016](../adr/0016-observe-mode-and-import-tool.md), [import guide](../guides/import.md)).
+For a named object such as an ACL policy, the [default](../adr/0015-create-and-orphan-by-default.md)
+is to create it only if absent and to leave it in OpenBao on deletion.
+`Adopt` requires an existing object. `CreateOrAdopt` also permits creating a missing
+one. Neither overrides another resource's claim. To compare configuration before
+taking ownership, [import in observe mode](../guides/import.md).
+
+The operator [checks ownership](../architecture.md#ownership) by server, OpenBao
+namespace and path. A competing claim on an exclusive path reports `Conflict`.
+Entities, groups, namespaces and KV secret metadata can also carry a marker in
+OpenBao that identifies the claiming resource. If the connection starts pointing
+to a different cluster, the recorded server ID helps prevent accidental writes.
+
+With `deletionPolicy: Delete`, removing a resource can remove its remote object.
+Destructive operations such as removing a mount also require an
+[explicit annotation](../adr/0013-destructive-delete-guard.md).
 
 ## Drift, and silence at rest
 
@@ -155,16 +159,16 @@ drift intervals at 5,000 objects ([Load testing](../operate/load-testing.md#stea
 
 ## Write-only fields
 
-OpenBao never returns passwords, private keys and similar inputs, so no tool can detect a change made to them
-outside Git. The tools differ in how they notice a change on the Git side. The operator keeps a hash of the
-write-only inputs of every kind and writes again when it changes. vault-config-operator does that for the database
-secrets engine configuration, where it also handles the root password rotation; other kinds drop the write-only
-field from the comparison (for example the LDAP bind password), so a change made only to that field in Git is not
-noticed. Terraform, and so provider-vault, compares against the value in its
-own state. The operator adds a write-once class for root credentials that OpenBao rotates after the first write,
-re-sent only when the user bumps a rotation nonce
-([ADR 0017](../adr/0017-write-once-fields-for-rotated-root-credentials.md)), and keeps its hash an HMAC keyed per
-resource, so equal inputs of two resources do not hash alike.
+When a read omits a field such as a bind password, comparing the response with
+Git cannot reveal an out-of-band change to that field. The operator keeps a keyed
+hash of the declared write-only inputs to detect changes to the desired value.
+For write-once credentials, a [rotation nonce](../adr/0017-write-once-fields-for-rotated-root-credentials.md)
+controls when to send the value again.
+
+The operator derives a separate HMAC key for each resource. This prevents
+someone who can read status from comparing hashes across resources to find
+matching inputs. The hash cannot establish that the remote credential still
+works. Test the login separately.
 
 ## Validation without webhooks
 

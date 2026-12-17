@@ -59,6 +59,12 @@ tenant's does.
 ```bash
 kubectl create namespace openbao-config
 kubectl label namespace openbao-config obco.dev/tenant=true
+```
+
+For a private CA, create the ConfigMap below. If the manager already trusts the
+server certificate, skip this command and omit `spec.caBundle` from the manifest.
+
+```bash
 kubectl -n openbao-config create configmap openbao-ca --from-file=ca.crt=ca.crt
 ```
 
@@ -83,8 +89,9 @@ spec:
 ```
 
 Replace `<openbao-host>` with the host name of the OpenBao API as the operator pods reach it, for
-example `openbao.openbao.svc`; change the port if yours differs. Leave out `caBundle` when a public
-CA signed the server certificate. `allowedNamespaces` admits the `BaoConnection`s of the
+example `openbao-active.openbao.svc` for an HA deployment with an active-node Service.
+Use a name covered by the server certificate and change the port if yours differs.
+`allowedNamespaces` admits the `BaoConnection`s of the
 Kubernetes namespaces with this label, and `allowedAudiences` lists the token audiences they may
 request. Neither field applies to a `ClusterBaoConnection`, which has its own
 `allowedNamespaces`.
@@ -136,8 +143,10 @@ it later, append the guide's HCL to `openbao-configurer.hcl` and run
 `bao policy write openbao-configurer openbao-configurer.hcl` again; OpenBao applies the new policy to
 tokens already issued from their next request.
 
-Then create the login for the method you chose. Leave out `bao auth enable` when the mount already
-exists.
+Create the login for your chosen method. If an administrator already configured the
+mount, skip both `bao auth enable` and the write to `auth/<mount>/config`. Writing
+that path can replace settings used by other clients. Confirm the mount path and
+issuer or reviewer configuration before creating the role.
 
 === "Kubernetes auth"
 
@@ -160,7 +169,7 @@ exists.
     ```bash
     kubectl create clusterrolebinding openbao-auth-delegator \
       --clusterrole=system:auth-delegator \
-      --serviceaccount=<openbao-namespace>:<openbao-serviceaccount>
+      --serviceaccount='<openbao-namespace>:<openbao-serviceaccount>'
     ```
 
     Replace `<openbao-namespace>` with the Kubernetes namespace OpenBao runs in and
@@ -211,10 +220,16 @@ exists.
     bao policy write openbao-configurer openbao-configurer.hcl
     bao write auth/approle/role/openbao-configurer \
       token_policies=openbao-configurer token_ttl=1h token_max_ttl=4h secret_id_ttl=720h
-    role_id=$(bao read -field=role_id auth/approle/role/openbao-configurer/role-id)
-    secret_id=$(bao write -f -field=secret_id auth/approle/role/openbao-configurer/secret-id)
-    kubectl create secret generic openbao-approle -n openbao-config \
-      --from-literal=role_id="$role_id" --from-literal=secret_id="$secret_id"
+    (
+      set -e
+      umask 077
+      dir=$(mktemp -d)
+      trap 'rm -rf -- "$dir"' EXIT
+      bao read -field=role_id auth/approle/role/openbao-configurer/role-id > "$dir/role_id"
+      bao write -f -field=secret_id auth/approle/role/openbao-configurer/secret-id > "$dir/secret_id"
+      kubectl create secret generic openbao-approle -n openbao-config \
+        --from-file=role_id="$dir/role_id" --from-file=secret_id="$dir/secret_id"
+    )
     ```
 
     Write a new secret ID into the Secret before `secret_id_ttl` ends. The connection reads it at
@@ -404,18 +419,25 @@ The `get` shows `Ready` `True`, the server and its OpenBao version. `Ready=True`
 `auth/token/lookup-self` succeeded. The operator checks again every minute, and when the server or
 the Kubernetes namespace labels change.
 
-Before you create resources, check what the identity may do. With Kubernetes auth, log in as the
-connection's ServiceAccount and ask OpenBao about a path you added to `openbao-configurer.hcl`:
+For the Kubernetes login example, check the permissions of the connection's
+ServiceAccount. This Bash subshell keeps the workload token separate from your
+administrative session. It stops if login fails and revokes the test token on exit.
 
 ```bash
-BAO_TOKEN=$(bao write -field=token auth/kubernetes/login role=openbao-configurer \
-  jwt="$(kubectl -n openbao-config create token openbao-configurer --audience openbao)") \
-  bao token capabilities <path>
+(
+  set -euo pipefail
+  BAO_TOKEN=$(kubectl -n openbao-config create token openbao-configurer --audience openbao |
+    bao write -field=token auth/kubernetes/login role=openbao-configurer jwt=-)
+  test -n "$BAO_TOKEN"
+  export BAO_TOKEN
+  trap 'bao token revoke -self' EXIT
+  bao token capabilities sys/policies/acl/app-read
+)
 ```
 
-Replace `<path>` with a path from a guide's Before you begin, for example
-`sys/policies/acl/app-read`. The output lists the capabilities the policy grants on it; `deny`
-means the policy does not cover the path yet. A resource that hits a missing capability reports
+With only the initial policy from step 2, expect `deny`. After adding the paths from
+[Manage OpenBao policies](../guides/policies.md), repeat the check and look for
+`create`, `read` and `update`. A resource that lacks a required capability reports
 `PermissionDenied`.
 
 ## Troubleshooting

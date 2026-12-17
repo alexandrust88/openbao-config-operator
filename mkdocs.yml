@@ -85,6 +85,9 @@ extra:
       link: !ENV [REPO_URL, "https://github.com/alexandrust88/openbao-config-operator"]
       name: Source code on GitHub
 
+extra_javascript:
+  - assets/api-filter.js
+
 extra_css:
   - stylesheets/extra.css
 
