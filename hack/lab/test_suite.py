@@ -80,6 +80,33 @@ class SuiteTests(unittest.TestCase):
                     suite.run(["audit"])
                 self.assertIn("| audit | failed |", Path(work, "summary").read_text())
 
+    def test_freeipa_preparation_overlaps_pki_and_failure_blocks_only_its_consumer(self):
+        for status in (0, 1):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as work, \
+                    patch.dict(os.environ, GITHUB_ACTIONS="true", LAB_CONTEXT=suite.CONTEXT,
+                               RUNNER_TEMP=work, GITHUB_STEP_SUMMARY=work + "/summary"), \
+                    patch.object(subprocess, "check_output", return_value=""), \
+                    patch.object(subprocess, "Popen") as start, patch.object(subprocess, "run") as run, \
+                    patch.object(suite, "combine_reports"), redirect_stdout(io.StringIO()):
+                process = start.return_value.__enter__.return_value
+                process.wait.return_value = status
+                def execute(command, **kwargs):
+                    if command[-1] == "lab-pki":
+                        start.assert_called_once()
+                        process.wait.assert_not_called()
+                    if command[-1] == "lab-freeipa":
+                        process.wait.assert_called_once()
+                        self.assertEqual(kwargs["env"]["LAB_FREEIPA_READY"], "true")
+                run.side_effect = execute
+                if status:
+                    with self.assertRaisesRegex(SystemExit, "freeipa"):
+                        suite.run(["pki", "freeipa"])
+                else:
+                    suite.run(["pki", "freeipa"])
+                commands = [call.args[0][-1] for call in run.call_args_list]
+                self.assertEqual(commands.count("lab-freeipa"), int(status == 0))
+                self.assertEqual(commands[-1], "hack/lab/freeipa/down.sh")
+
     @patch.object(suite, 'combine_reports', return_value=None)
     def test_build_once_and_keep_failure_after_later_success(self, combine):
         commands = []

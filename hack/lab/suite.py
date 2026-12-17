@@ -1,4 +1,5 @@
 """One disposable kind cluster, one operator build and serial, independently reported profiles."""
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -98,10 +99,20 @@ def run(profiles):
             print('created=true', file=output)
     os.environ['KUBECONFIG'] = str(Path('.tmp/lab', CONTEXT[5:], 'kubeconfig').resolve())
     subprocess.run(['hack/lab/up.sh', 'raft'], check=True)
+    with ExitStack() as processes:
+        run_profiles(profiles, processes)
+
+
+def run_profiles(profiles, processes):
+    freeipa = None
     failed, elapsed = [], {}
     for profile in profiles:
         start = time.monotonic()
         print(f'Running lab profile {profile}', flush=True)
+        # Only the rootless directory server can start early. Plugin rollout mutates shared OpenBao.
+        if profile == 'pki' and 'freeipa' in profiles:
+            freeipa = processes.enter_context(subprocess.Popen(
+                [sys.executable, '-Bu', 'hack/lab/freeipa/server.py', 'up']))
         phase = 'plugin build'
         try:
             if profile == 'applications':
@@ -109,8 +120,15 @@ def run(profiles):
                 phase = 'plugin rollout'
                 subprocess.run([sys.executable, '-B', 'hack/lab/plugins/rollout.py'], check=True)
                 os.environ['LAB_PLUGINS_INSTALLED'] = 'true'
+            env = None
+            if profile == 'freeipa' and freeipa is not None:
+                phase = 'directory setup'
+                status = freeipa.wait()
+                if status:
+                    raise subprocess.CalledProcessError(status, freeipa.args)
+                env = dict(os.environ, LAB_FREEIPA_READY='true')
             phase = 'scenario'
-            subprocess.run(profile_command(profile), check=True)
+            subprocess.run(profile_command(profile), check=True, env=env)
             if profile == 'ldap':
                 os.environ['LAB_LDAP_INSTALLED'] = 'true'
         except subprocess.CalledProcessError as error:

@@ -19,7 +19,9 @@ dispatch the full suite from a pushed branch.
 gh workflow run lab.yml --ref "$(git branch --show-current)" -f profile=all
 ```
 
-The **shared kind lab** job builds once and runs the selected profiles sequentially.
+The **shared kind lab** job builds one cluster. When both PKI and FreeIPA are selected,
+the rootless FreeIPA server starts while the PKI checks run. FreeIPA tests wait for
+setup to succeed. Plugin changes and operator scenarios still run in sequence.
 Check the profile results and the field tables for `ldap`, `groups` and `pki` in the summary.
 Pull requests select affected profiles. The nightly run includes every profile.
 

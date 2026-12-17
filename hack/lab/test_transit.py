@@ -34,7 +34,10 @@ class TransitTests(unittest.TestCase):
             self.assertTrue(role['tokenNoDefaultPolicy'])
 
     def test_application_job_uses_audience_bound_projected_identity_and_no_static_token(self):
-        with patch.dict(os.environ, {'TRANSIT_APP_IMAGE': 'example.com/app:unique'}), patch.object(transit.lab, 'apply') as apply, patch.object(transit.lab, 'kube', return_value='{"ok":true}'):
+        done = json.dumps({'status': {'conditions': [{'type': 'Complete', 'status': 'True'}]}})
+        with patch.dict(os.environ, TRANSIT_APP_IMAGE='example.com/app:unique'), \
+                patch.object(transit.lab, 'apply') as apply, \
+                patch.object(transit.lab, 'kube', side_effect=[done, '{"ok":true}', '']):
             transit.application_job('alpha')
         job = apply.call_args.args[0][0]
         pod = job['spec']['template']['spec']
@@ -49,6 +52,50 @@ class TransitTests(unittest.TestCase):
         self.assertNotIn('BAO_TOKEN', env)
         self.assertTrue(env['BAO_ADDR'].startswith('https://'))
         self.assertNotIn('Secret', json.dumps(job))
+
+    def test_application_failure_stops_before_timeout_and_cleans_up(self):
+        for condition in ('Failed', 'FailureTarget'):
+            failed = json.dumps({'status': {'conditions': [
+                {'type': condition, 'status': 'True', 'message': 'sensitive fixture'},
+                {'type': 'Complete', 'status': 'False'}]}})
+            with self.subTest(condition=condition), patch.dict(os.environ, TRANSIT_APP_IMAGE='fixture'), \
+                    patch.object(transit.lab, 'apply'), patch.object(transit.time, 'sleep') as sleep, \
+                    patch.object(transit.lab, 'kube', side_effect=[failed, 'OpenBao returned HTTP 403', '']) as kube:
+                with self.assertRaisesRegex(RuntimeError, '^root: Transit Job failed: OpenBao returned HTTP 403$'):
+                    transit.application_job('root')
+                sleep.assert_not_called()
+                self.assertEqual(kube.call_args.args[2], 'delete')
+
+    def test_job_diagnostics_do_not_forward_arbitrary_output(self):
+        for logs in ('sensitive fixture', 'OpenBao returned HTTP 403 extra', transit.lab.KubectlError([], 'sensitive')):
+            with patch.object(transit.lab, 'kube', side_effect=[logs, '{}']):
+                self.assertEqual(transit.job_diagnostic('ns', 'job'), 'no recognized application error')
+
+    def test_nonroot_image_can_execute_binary_built_with_private_umask(self):
+        script = Path(transit.__file__).with_name('transit-test.sh').read_text()
+        self.assertIn('COPY --chmod=0555 transit /transit', script.splitlines())
+        self.assertIn('USER 65532:65532', script.splitlines())
+
+    def test_failed_pod_diagnosis_is_limited_to_known_reasons(self):
+        for reason in ('OOMKilled', 'ErrImageNeverPull', 'sensitive fixture'):
+            pod = {'status': {'containerStatuses': [{'state': {'terminated': {'reason': reason}}}]}}
+            with patch.object(transit.lab, 'kube', side_effect=['', json.dumps({'items': [pod]})]):
+                diagnostic = transit.job_diagnostic('ns', 'job')
+                self.assertEqual(diagnostic, reason if reason != 'sensitive fixture' else 'no recognized application error')
+
+    def test_job_timeout_reports_pod_state_without_output(self):
+        pod = {'status': {'containerStatuses': [{'state': {'waiting': {'reason': 'ErrImageNeverPull'}}}]}}
+        with patch.object(transit.time, 'monotonic', side_effect=[0, 151]), \
+                patch.object(transit.lab, 'kube', side_effect=['', json.dumps({'items': [pod]})]):
+            with self.assertRaisesRegex(RuntimeError, 'timed out: ErrImageNeverPull'):
+                transit.wait_job('ns', 'job', 'root')
+
+    def test_job_pending_then_complete(self):
+        statuses = [json.dumps({'status': {'conditions': [{'type': 'Complete', 'status': status}]}})
+                    for status in ('False', 'True')]
+        with patch.object(transit.lab, 'kube', side_effect=statuses), patch.object(transit.time, 'sleep') as sleep:
+            transit.wait_job('ns', 'job', 'root')
+            sleep.assert_called_once()
 
     def test_up_reuses_the_identity_lab_namespace_owner(self):
         ca = json.dumps({'data': {'ca.crt': 'synthetic-ca'}})

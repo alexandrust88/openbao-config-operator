@@ -3,6 +3,7 @@
 import base64
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,20 +20,44 @@ class HarnessError(RuntimeError):
     """A locally generated diagnostic containing no provider response or credentials."""
 
 
+# Never forward raw plugin diagnostics, which may contain key material or credentials.
+PROVIDER_REASON = re.compile(
+    r'\b(?:CKR_(?:DEVICE_ERROR|DEVICE_REMOVED|FUNCTION_FAILED|GENERAL_ERROR|KEY_FUNCTION_NOT_PERMITTED|'
+    r'KEY_HANDLE_INVALID|MECHANISM_INVALID|MECHANISM_PARAM_INVALID|PIN_INCORRECT|TOKEN_NOT_PRESENT|'
+    r'USER_NOT_LOGGED_IN)|Private key not found|Public key not found|Secret key not found|object not found|'
+    r'no objects found|no matching token|private key has no CKA_ID)\b'
+)
+
+
+def provider_reason(text):
+    return ', '.join(sorted(set(PROVIDER_REASON.findall(text))))
+
+
 def check_response(status, result, method, path, expected, error_contains=None):
+    if not isinstance(result, dict):
+        raise HarnessError(f'{method} {path}: malformed HTTP {status} response')
+    messages = result.get('errors', [])
+    if not isinstance(messages, list) or not all(isinstance(m, str) for m in messages):
+        raise HarnessError(f'{method} {path}: malformed HTTP {status} error response')
     if status not in expected:
-        raise HarnessError(f'{method} {path}: unexpected HTTP {status}')
-    if error_contains and not any(error_contains in error for error in result.get('errors', [])):
+        reason = provider_reason('\n'.join(messages))
+        suffix = f' ({reason})' if reason else ''
+        raise HarnessError(f'{method} {path}: unexpected HTTP {status}{suffix}')
+    data = result.get('data')
+    if status < 400 and (messages or (data is not None and not isinstance(data, dict))):
+        raise HarnessError(f'{method} {path}: inconsistent HTTP {status} success response')
+    if status >= 400 and data:
+        raise HarnessError(f'{method} {path}: HTTP {status} returned unexpected data')
+    if error_contains and (len(messages) != 1 or error_contains not in messages[0]):
         raise HarnessError('negative operation failed without the expected API error')
     if status == 500 and expected == (404, 500):
         kind, reference = path.rsplit('/', 2)[-2:]
         missing = f'unable to find PKI {kind} for reference: {reference}'
-        messages = result.get('errors', [])
         # OpenBao wraps routed backend errors with go-multierror before JSON encoding.
         accepted = (missing, '1 error occurred:\n\t* ' + missing)
-        if kind not in ('key', 'issuer') or len(messages) != 1 or not isinstance(messages[0], str) or messages[0].strip() not in accepted:
+        if kind not in ('key', 'issuer') or len(messages) != 1 or messages[0].strip() not in accepted:
             raise HarnessError(f'{method} {path}: HTTP 500 without the expected absent-reference error')
-    return result.get('data', {})
+    return data or {}
 
 
 def check_outage(call, tenant, mount, status, result):
@@ -154,7 +179,11 @@ def run(profile, config, provider_public, restart, provider_check, mappings=None
         keys = [managed(profile, tenant, 'TransitKey', key, {'mountPath': mount, 'name': key, 'type': 'external-key', 'externalKeyRef': config_name + ':' + key, 'deletionAllowed': True}) for key in ('aes', 'signing')]
         key = managed(profile, tenant, 'PKIKey', 'key', {'mountPath': pki, 'name': 'provider-key', 'type': 'kms', 'externalKeyRef': config_name + ':signing'})
         issuer = managed(profile, tenant, 'PKIIssuer', 'issuer', {'mountPath': pki, 'name': 'provider-root', 'type': 'root', 'key': {'source': 'kms', 'externalKeyRef': config_name + ':signing'}, 'certificate': {'commonName': 'HSM ' + tenant, 'ttl': '1h', **pki_signing}})
-        lab.apply(keys + [key, issuer]); lab.wait_ready(keys + [key, issuer])
+        # OpenBao deduplicates by public key. An issuer created first can claim the key without its name.
+        lab.apply(keys + [key])
+        lab.wait_ready(keys + [key])
+        lab.apply([issuer])
+        lab.wait_ready([issuer])
         binding = call(tenant, 'GET', mount + '/keys/aes')
         if binding.get('type') != 'external-key' or binding.get('keys', {}).get('1') != config_name + ':aes':
             raise HarnessError('encryption consumer has the wrong external-key binding')

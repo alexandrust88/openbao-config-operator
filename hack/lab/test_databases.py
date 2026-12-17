@@ -4,14 +4,54 @@ import io
 import json
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from databases import cassandra, common, influxdb, mariadb, mysql, postgresql, sql_common, valkey
+from databases import cassandra, common, influxdb, mariadb, mysql, postgresql, postgresql_lifecycle, sql_common, valkey
 
 
 class DatabaseTests(unittest.TestCase):
+    def test_postgresql_rotations_overlap_with_independent_clients_and_cleanup(self):
+        for failing in ('root', 'alpha'):
+            barrier = threading.Barrier(2, timeout=3)
+            clients, closed = {}, []
+
+            @contextlib.contextmanager
+            def forward(*args):
+                port = object()
+                try:
+                    yield port
+                finally:
+                    closed.append(port)
+
+            def exercise(client, tenant, token):
+                clients[tenant] = client
+                barrier.wait()
+                if tenant == failing:
+                    raise RuntimeError('rotation failed')
+
+            with self.subTest(failing=failing), patch.object(common.lab, 'read_secret', return_value={'token': 'fixture'}), \
+                    patch.object(common.lab, 'forward', forward), patch.object(common.lab, 'Bao', lambda port: port), \
+                    patch.object(postgresql_lifecycle, 'test_tenant', exercise):
+                with self.assertRaisesRegex(RuntimeError, 'rotation failed'):
+                    postgresql_lifecycle.test()
+                self.assertIsNot(clients['root'], clients['alpha'])
+                self.assertCountEqual(closed, clients.values())
+
+    def test_postgresql_rotation_scopes_remain_distinct_even_with_same_suffix(self):
+        with patch.object(postgresql_lifecycle.secrets, 'token_hex', return_value='fixture'):
+            root = postgresql_lifecycle.names('root')
+            child = postgresql_lifecycle.names('alpha')
+        self.assertTrue(set(root).isdisjoint(child))
+        for tenant, names in [('root', root), ('alpha', child)]:
+            config, role, static = postgresql_lifecycle.resources(tenant, *names)
+            self.assertEqual(config['spec']['passwordSecretRef']['name'], names[0])
+            self.assertEqual(config['spec']['postgresql']['username'], names[1])
+            self.assertEqual(static['spec']['username'], names[2])
+            self.assertIn('ON SCHEMA lab_' + tenant + ' ', role['spec']['creationStatements'][0])
+
     def test_influxql_user_management_needs_influxdb_one(self):
         self.assertRegex(influxdb.IMAGE, r'^influxdb:1\.')
 

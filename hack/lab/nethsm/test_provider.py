@@ -12,6 +12,17 @@ spec.loader.exec_module(profile)
 
 
 class ClientTests(unittest.TestCase):
+    key_list = b'[{"id":"hsmsigning"},{"id":"hsmencryption"}]'
+
+    def test_operator_must_see_both_keys(self):
+        for payload in (b'[]', b'[{"id":"hsmsigning"}]', b'[{"id":"hsmencryption"}]', b'{}'):
+            good, bad = Mock(), Mock()
+            good.request.return_value = payload
+            bad.request.side_effect = profile.APIError("GET", "keys", 401)
+            with self.subTest(payload=payload), patch.object(profile, "Client", side_effect=[good, bad]):
+                with self.assertRaisesRegex(profile.exercise.HarnessError, "both provisioned keys"):
+                    profile.check_operator(8443, "certificate", "correct-password")
+
     def test_uses_supplied_trust_and_disables_redirects(self):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         with patch.object(profile.ssl, "create_default_context", return_value=context) as trust, \
@@ -46,6 +57,7 @@ class ClientTests(unittest.TestCase):
 
     def test_operator_password_denial_is_paired_with_success(self):
         good, bad = Mock(), Mock()
+        good.request.return_value = self.key_list
         bad.request.side_effect = profile.APIError("GET", "keys", 401)
         with patch.object(profile, "Client", side_effect=[good, bad]):
             profile.check_operator(8443, "certificate", "correct-password")
@@ -55,12 +67,15 @@ class ClientTests(unittest.TestCase):
         self.assertNotEqual(good.auth, bad.auth)
 
     def test_operator_probe_rejects_wrong_password_success(self):
-        with patch.object(profile, "Client", side_effect=[Mock(), Mock()]):
+        good = Mock()
+        good.request.return_value = self.key_list
+        with patch.object(profile, "Client", side_effect=[good, Mock()]):
             with self.assertRaisesRegex(RuntimeError, "accepted an incorrect operator password"):
                 profile.check_operator(8443, "certificate", "correct-password")
 
     def test_operator_probe_does_not_treat_server_failure_as_auth_denial(self):
         good, bad = Mock(), Mock()
+        good.request.return_value = self.key_list
         bad.request.side_effect = profile.APIError("GET", "keys", 500)
         with patch.object(profile, "Client", side_effect=[good, bad]):
             with self.assertRaises(profile.APIError) as error:

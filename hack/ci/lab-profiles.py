@@ -50,6 +50,10 @@ def for_path(path):
         return DB_FILES.get(path.removeprefix("hack/lab/databases/"), DEFAULT)
     if path.startswith(("api/", "internal/controller/", "config/crd/bases/")):
         name = path.rsplit("/", 1)[-1].split(".obco.dev_")[-1]
+        # Exercise shared resources in the root and child credentials scenarios on PRs.
+        if name.startswith(("authmount", "secretsmount", "baonamespace", "baoserver", "baoconnection")) or (
+                path.startswith("internal/controller/core/") and name.startswith(("connection_", "server_"))):
+            return ["applications"]
         if name.startswith(("approle", "certauth", "ssh", "totp", "mfa", "oidc", "radius", "userpass")):
             return ["applications"]
         if name.startswith("identityentit"):

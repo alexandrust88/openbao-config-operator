@@ -67,6 +67,14 @@ class Profiles(unittest.TestCase):
         self.assertEqual(lab.affected(paths), [])
         self.assertEqual(lab.affected(paths + ["hack/lab/rabbitmq/run.sh"]), ["rabbitmq"])
 
+    def test_shared_resources_run_root_and_child_scenarios(self):
+        for path in ("internal/controller/sys/authmount.go", "api/sys/v1alpha1/secretsmount_types.go",
+                     "config/crd/bases/sys.obco.dev_baonamespaces.yaml", "api/core/v1alpha1/baoconnection_types.go",
+                     "config/crd/bases/core.obco.dev_baoservers.yaml", "internal/controller/core/connection_controller.go",
+                     "internal/controller/core/server_controller.go"):
+            with self.subTest(path=path):
+                self.assertEqual(lab.affected([path]), ["applications"])
+
     def test_workload_authentication(self):
         for path in ("api/auth/v1alpha1/kubernetesauthrole_types.go",
                      "internal/controller/auth/kubernetesauthconfig.go",

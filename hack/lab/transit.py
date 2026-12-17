@@ -4,6 +4,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import secrets
 import time
 
@@ -229,6 +230,49 @@ def lifecycle(bao, tenant, token, admin):
     print(tenant + ': rotation, rewrap, version floor, nonexportability and guarded/orphan deletion passed')
 
 
+def job_diagnostic(namespace, name):
+    try:
+        line = lab.kube('-n', namespace, 'logs', 'job/' + name, '--tail=1', '--pod-running-timeout=5s').strip()
+    except lab.KubectlError:
+        line = ''
+    # Only emit fixed client errors, never arbitrary pod output or a response body.
+    if re.fullmatch(r'OpenBao returned HTTP [1-5][0-9]{2}', line) or line in {
+        'OpenBao request failed', 'cannot revoke application session', 'restricted operation did not return HTTP 403',
+        'cannot read projected ServiceAccount token', 'invalid projected ServiceAccount token',
+        'cannot read mounted OpenBao CA', 'invalid mounted OpenBao CA', 'login returned no token',
+        'rewrap changed the application value', 'migration changed the application value',
+    }:
+        return line
+    try:
+        pods = json.loads(lab.kube('-n', namespace, 'get', 'pods', '-l', 'batch.kubernetes.io/job-name=' + name, '-o', 'json'))
+    except (lab.KubectlError, ValueError):
+        pods = {}
+    for pod in pods.get('items', []):
+        status = pod.get('status', {})
+        if status.get('reason') == 'Evicted':
+            return 'Evicted'
+        for container in status.get('containerStatuses', []):
+            for state in container.get('state', {}).values():
+                reason = state.get('reason')
+                if reason in {'OOMKilled', 'ErrImageNeverPull', 'CreateContainerConfigError', 'ContainerCreating', 'StartError', 'ContainerCannotRun', 'RunContainerError'}:
+                    return reason
+    return 'no recognized application error'
+
+
+def wait_job(namespace, name, tenant):
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        resource = json.loads(lab.kube('-n', namespace, 'get', 'job', name, '-o', 'json'))
+        conditions = resource.get('status', {}).get('conditions', [])
+        active = {item['type'] for item in conditions if item.get('status') == 'True'}
+        if active.intersection({'Failed', 'FailureTarget'}):
+            raise RuntimeError(f'{tenant}: Transit Job failed: {job_diagnostic(namespace, name)}')
+        if 'Complete' in active:
+            return
+        time.sleep(1)
+    raise RuntimeError(f'{tenant}: Transit Job timed out: {job_diagnostic(namespace, name)}')
+
+
 def application_job(tenant):
     image = os.environ['TRANSIT_APP_IMAGE']
     namespace = 'obco-transit-' + tenant
@@ -252,7 +296,7 @@ def application_job(tenant):
                         {'name': 'jwt', 'projected': {'sources': [{'serviceAccountToken': {'path': 'token', 'audience': 'openbao', 'expirationSeconds': 600}}]}}]}}})
     lab.apply([job])
     try:
-        lab.kube('-n', namespace, 'wait', '--for=condition=Complete', 'job/' + name, '--timeout=150s')
+        wait_job(namespace, name, tenant)
         output = json.loads(lab.kube('-n', namespace, 'logs', 'job/' + name))
         if output != {'ok': True}:
             raise RuntimeError('Transit application did not report successful smoke verification')
@@ -269,7 +313,7 @@ def test():
             application_job(tenant)
             jwt = lab.kube('-n', 'obco-transit-' + tenant, 'create', 'token', 'transit-app', '--audience=openbao', '--duration=15m').strip()
             status, response = bao.request(tenant, 'POST', 'auth/' + AUTH + '/login', {'role': 'transit-app', 'jwt': jwt})
-            lab.expect(status, 200, 'Transit workload login')
+            lab.expect(status, 200, tenant + ' Transit workload login')
             token = response['auth']['client_token']
             try:
                 check_crypto(bao, tenant, token)

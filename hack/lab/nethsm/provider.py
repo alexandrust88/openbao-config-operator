@@ -25,6 +25,11 @@ IMAGE = "docker.io/nitrokey/nethsm:testing@sha256:23462d5342346872b3b5a8b09d140d
 NAMESPACE = "obco-lab-nethsm"
 LIBRARY = "/usr/lib/nitrokey/libnethsm_pkcs11.so"
 
+KEY_MECHANISMS = {
+    "hsmencryption": ["RSA_Decryption_OAEP_SHA256"],
+    "hsmsigning": ["RSA_Signature_PKCS1", "RSA_Signature_PSS_SHA256"],
+}
+
 
 def deploy():
     lab.apply([
@@ -92,13 +97,18 @@ def check_operator(port, certificate, pin):
         client = Client(port, certificate, "")
         client.auth = base64.b64encode(("operator:" + password).encode()).decode()
         try:
-            client.request("GET", "keys")
+            payload = client.request("GET", "keys")
         except APIError as error:
             if accepted or error.status not in (401, 403):
                 raise
         else:
             if not accepted:
-                raise RuntimeError("NetHSM accepted an incorrect operator password")
+                raise exercise.HarnessError("NetHSM accepted an incorrect operator password")
+            keys = json.loads(payload)
+            if not isinstance(keys, list) or not KEY_MECHANISMS.keys() <= {
+                key.get("id") for key in keys if isinstance(key, dict)
+            }:
+                raise exercise.HarnessError("NetHSM operator cannot see both provisioned keys")
 
 
 def prepare(client):
@@ -108,10 +118,7 @@ def prepare(client):
         "adminPassphrase": base64.b64decode(client.auth).decode().split(":", 1)[1],
         "systemTime": datetime.datetime.now(datetime.timezone.utc).isoformat()}, authenticated=False)
     client.request("PUT", "users/operator", {"realName": "CI operator", "role": "Operator", "passphrase": pin})
-    for key, mechanisms in {
-        "hsmencryption": ["RSA_Decryption_OAEP_SHA256"],
-        "hsmsigning": ["RSA_Signature_PKCS1", "RSA_Signature_PSS_SHA256"],
-    }.items():
+    for key, mechanisms in KEY_MECHANISMS.items():
         client.request("POST", "keys/generate", {"id": key, "type": "RSA", "length": 2048,
                                                   "mechanisms": mechanisms})
     public = client.request("GET", "keys/hsmsigning/public.pem")
@@ -147,7 +154,7 @@ def main():
                     secret_mount=("nethsm-client", "/etc/nethsm"))
 
         def provider_check():
-            for key in ("hsmencryption", "hsmsigning"):
+            for key in KEY_MECHANISMS:
                 client.request("GET", "keys/" + key)
 
         def restart():
