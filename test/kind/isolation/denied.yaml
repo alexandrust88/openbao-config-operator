@@ -1,0 +1,85 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {namespace: e2e-tenant-b, name: escalate}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  (conditions[?type == 'Synced'].reason | [0]): PermissionDenied
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {namespace: e2e-tenant-b, name: cross-namespace}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  (contains(['PermissionDenied', 'ReferenceNotReady'], conditions[?type == 'Synced'].reason | [0])): true
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {namespace: e2e-tenant-b, name: foreign-connection}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  (conditions[?type == 'Synced'].reason | [0]): ConnectionNotReady
+  (contains(conditions[?type == 'Synced'].message | [0] || '', 'not found')): true
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {namespace: e2e-tenant-b, name: via-platform}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  (conditions[?type == 'Synced'].reason | [0]): ConnectionDenied
+  (contains(conditions[?type == 'Synced'].message | [0] || '', 'not in allowedNamespaces')): true
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: KVSecret
+metadata: {namespace: e2e-tenant-b, name: foreign-secret}
+(spec.dataFrom[0].secretRef == `{"name":"app-a"}`): true
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  (conditions[?type == 'Synced'].reason | [0]): ReferenceNotReady
+  (contains(conditions[?type == 'Synced'].message | [0] || '', 'secret e2e-tenant-b/app-a')): true
+---
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoConnection
+metadata: {namespace: e2e-tenant-b, name: borrowed-sa}
+(spec.auth.kubernetes.serviceAccountRef == `{"name":"obco-a"}`): true
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  authenticated: false
+  (conditions[?type == 'Ready'].reason | [0]): AuthenticationFailed
+  (contains(conditions[?type == 'Ready'].message | [0] || '', 'serviceaccount e2e-tenant-b/obco-a')): true
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {namespace: e2e-tenant-b, name: via-borrowed-sa}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  (conditions[?type == 'Synced'].reason | [0]): ConnectionNotReady
+---
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoConnection
+metadata: {namespace: e2e-tenant-b, name: into-tenant-a}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  authenticated: false
+  (conditions[?type == 'Ready'].reason | [0]): AuthenticationFailed
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {namespace: e2e-tenant-b, name: via-into-tenant-a}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  (conditions[?type == 'Synced'].reason | [0]): ConnectionNotReady
+---
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoConnection
+metadata: {namespace: e2e-tenant-b, name: a-only}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  authenticated: false
+  (conditions[?type == 'Ready'].reason | [0]): ConnectionDenied
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {namespace: e2e-tenant-b, name: via-a-only}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "False"
+  (conditions[?type == 'Synced'].reason | [0]): ConnectionNotReady

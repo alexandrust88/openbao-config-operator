@@ -1,0 +1,60 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: lab-identity
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: deploy-keycloak
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 15m
+            args: ["hack/lab/identity-up.sh"]
+    - name: check-root-jwtauthconfig
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: auth.obco.dev/v1alpha1}
+            - {name: resourceKind, value: JWTAuthConfig}
+            - name: resourceName
+              value: root-oidc
+    - name: check-alpha-jwtauthconfig
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: auth.obco.dev/v1alpha1}
+            - {name: resourceKind, value: JWTAuthConfig}
+            - name: resourceName
+              value: alpha-oidc
+    - name: check-beta-jwtauthconfig
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: auth.obco.dev/v1alpha1}
+            - {name: resourceKind, value: JWTAuthConfig}
+            - name: resourceName
+              value: beta-oidc
+    - name: identity-test
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 20m
+            args: ["hack/lab/identity-test.sh"]
+    - name: identity-browser
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 20m
+            args: ["hack/lab/identity-browser.sh"]
+    - name: keycloak-test
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 20m
+            args: ["hack/lab/keycloak-test.sh"]

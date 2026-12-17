@@ -1,0 +1,23 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: gitops-flux
+spec:
+  concurrent: false
+  namespace: obco-gitops
+  bindings:
+    - name: revision
+      value: (env('GITOPS_REVISION'))
+  steps:
+    - name: verify-initial-revision
+      use: {template: sync.yaml}
+    - name: repair-root-policy
+      use: {template: ../policy.yaml}
+      bindings:
+        - {name: reader, value: root-reader}
+    - name: repair-child-policy
+      use: {template: ../policy.yaml}
+      bindings:
+        - {name: reader, value: child-reader}
+    - name: verify-unchanged-revision
+      use: {template: sync.yaml}

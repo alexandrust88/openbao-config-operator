@@ -1,0 +1,42 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: verify-flux-reconciliation
+spec:
+  try:
+    - assert:
+        resource:
+          apiVersion: source.toolkit.fluxcd.io/v1
+          kind: GitRepository
+          metadata: {namespace: flux-system, name: openbao-config-operator}
+          spec:
+            ref: {commit: ($revision)}
+          status:
+            artifact: {revision: (env('GITOPS_ARTIFACT'))}
+          ((status.conditions[?type == 'Ready' && status == 'True'].observedGeneration | [0]) == metadata.generation): true
+    - assert:
+        resource: &kustomization
+          apiVersion: kustomize.toolkit.fluxcd.io/v1
+          kind: Kustomization
+          metadata: {namespace: flux-system, name: openbao}
+          status:
+            lastAppliedRevision: (env('GITOPS_ARTIFACT'))
+          ((status.conditions[?type == 'Ready' && status == 'True'].observedGeneration | [0]) == metadata.generation): true
+    - assert:
+        resource:
+          <<: *kustomization
+          metadata: {namespace: flux-system, name: operator}
+    - assert:
+        resource:
+          <<: *kustomization
+          metadata: {namespace: flux-system, name: config}
+    - assert:
+        resource: &release
+          apiVersion: helm.toolkit.fluxcd.io/v2
+          kind: HelmRelease
+          metadata: {namespace: flux-system, name: openbao}
+          ((status.conditions[?type == 'Ready' && status == 'True'].observedGeneration | [0]) == metadata.generation): true
+    - assert:
+        resource:
+          <<: *release
+          metadata: {namespace: flux-system, name: openbao-config-operator}

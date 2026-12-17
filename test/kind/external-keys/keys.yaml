@@ -1,0 +1,55 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: TransitKey
+metadata:
+  namespace: e2e-external-keys
+  name: (join('-', [$scope, 'aes']))
+  annotations:
+    obco.dev/allow-destructive-delete: "true"
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-external-keys
+  openbaoNamespace: ($target != '-' && $target || `null`)
+  deletionPolicy: Delete
+  mountPath: e2e-external-transit
+  name: aes
+  type: external-key
+  externalKeyRef: e2e-transit:aes
+  deletionAllowed: true
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: TransitKey
+metadata:
+  namespace: e2e-external-keys
+  name: (join('-', [$scope, 'signing']))
+  annotations:
+    obco.dev/allow-destructive-delete: "true"
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-external-keys
+  openbaoNamespace: ($target != '-' && $target || `null`)
+  deletionPolicy: Delete
+  mountPath: e2e-external-transit
+  name: signing
+  type: external-key
+  externalKeyRef: e2e-transit:signing
+  deletionAllowed: true
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIKey
+metadata:
+  namespace: e2e-external-keys
+  name: (join('-', [$scope, 'key']))
+  annotations:
+    obco.dev/allow-destructive-delete: "true"
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-external-keys
+  openbaoNamespace: ($target != '-' && $target || `null`)
+  deletionPolicy: Delete
+  mountPath: e2e-external-pki
+  name: external
+  type: kms
+  externalKeyRef: e2e-transit:signing

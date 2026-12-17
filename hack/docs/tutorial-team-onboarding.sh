@@ -29,8 +29,7 @@ reach_tenant_b() {
 }
 team_denied() {
   # --8<-- [start:team-denied]
-  kubectl -n openbao exec deploy/openbao -- \
-    env BAO_TOKEN="$DEVTEAM_TOKEN" bao kv get -namespace=tenant-a/payments -mount=secret -field=password app
+  devteam_read tenant-a/payments >/dev/null
   # --8<-- [end:team-denied]
 }
 
@@ -87,20 +86,25 @@ fi
 
 # --8<-- [start:team-login]
 DEVTEAM_JWT=$(kubectl -n tenant-a create token devteam --audience openbao)
-DEVTEAM_TOKEN=$(kubectl -n openbao exec deploy/openbao -- \
-  bao write -namespace=tenant-a -field=token auth/kubernetes/login role=team-devteam jwt="$DEVTEAM_JWT")
-kubectl -n openbao exec deploy/openbao -- \
-  env BAO_TOKEN="$DEVTEAM_TOKEN" bao kv get -namespace=tenant-a/devteam -mount=secret -field=password app
+DEVTEAM_TOKEN=$(printf %s "$DEVTEAM_JWT" | kubectl -n openbao exec -i deploy/openbao -- \
+  bao write -namespace=tenant-a -field=token auth/kubernetes/login role=team-devteam jwt=-)
+unset DEVTEAM_JWT
+devteam_read() {
+  # shellcheck disable=SC2016
+  printf '%s\n' "${DEVTEAM_TOKEN:?login returned no token}" | kubectl -n openbao exec -i deploy/openbao -- \
+    sh -ec 'IFS= read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh \
+    kv get -namespace="$1" -mount=secret -field=password app
+}
+devteam_value=$(devteam_read tenant-a/devteam)
+printf 'Read %d characters from OpenBao\n' "${#devteam_value}"
 # --8<-- [end:team-login]
 
-devteam_value=$(kubectl -n openbao exec deploy/openbao -- \
-  env BAO_TOKEN="$DEVTEAM_TOKEN" bao kv get -namespace=tenant-a/devteam -mount=secret -field=password app)
 [ "${#devteam_value}" -eq 32 ] || fail "devteam did not read a 32-character password from tenant-a/devteam"
 
 if denied=$(team_denied 2>&1); then
   fail "devteam read the secret of payments"
 fi
-grep -qiE 'permission denied|403' <<<"$denied" || fail "devteam's read of payments failed for another reason: $denied"
+grep -q '^Code: 403[.]' <<<"$denied" || fail "devteam's read of payments failed for another reason: $denied"
 
 # --8<-- [start:reach-root]
 kubectl --as tenant-a-admin apply -f examples/tutorials/team-onboarding/reach-root.yaml
@@ -127,16 +131,19 @@ grep -qi forbidden <<<"$denied" || fail "the apply in tenant-b failed for anothe
 
 # The tenant's own OpenBao identity, the one its connection logs in as, is refused outside tenant-a.
 tenant_jwt=$(kubectl -n tenant-a create token openbao-config --audience openbao)
-tenant_token=$(bao_out write -namespace=tenant-a -field=token auth/kubernetes/login role=operator jwt="$tenant_jwt")
+tenant_token=$(printf %s "$tenant_jwt" | kubectl -n openbao exec -i deploy/openbao -- \
+  bao write -namespace=tenant-a -field=token auth/kubernetes/login role=operator jwt=-)
 escape='path "secret/data/*" { capabilities = ["read"] }'
 for target in root tenant-b; do
   flag=()
   [ "$target" = root ] || flag=(-namespace="$target")
-  if out=$(kubectl -n openbao exec -i deploy/openbao -- env BAO_TOKEN="$tenant_token" \
-    bao policy write ${flag[@]+"${flag[@]}"} team-escape - <<<"$escape" 2>&1); then
+  # shellcheck disable=SC2016
+  if out=$(printf '%s\n' "${tenant_token:?login returned no token}" "$escape" | kubectl -n openbao exec -i deploy/openbao -- \
+    sh -ec 'IFS= read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh \
+    policy write ${flag[@]+"${flag[@]}"} team-escape - 2>&1); then
     fail "the tenant-a identity wrote a policy in $target"
   fi
-  grep -qE '403|permission denied' <<<"$out" || fail "the policy write in $target failed for another reason: $out"
+  grep -q '^Code: 403[.]' <<<"$out" || fail "the policy write in $target failed for another reason: $out"
 done
 for ns in root tenant-b; do
   flag=()

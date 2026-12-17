@@ -1,0 +1,38 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: suite-connection
+spec:
+  try:
+    - create:
+        resource:
+          apiVersion: core.obco.dev/v1alpha1
+          kind: BaoServer
+          metadata: {name: ($namespace)}
+          spec:
+            address: (env('E2E_BAO_ADDR'))
+            caBundle:
+              configMapRef: {name: openbao-ca, namespace: (env('E2E_BAO_NAMESPACE')), key: ca.crt}
+            allowedNamespaces: &allowed
+              matchLabels:
+                e2e.obco.dev/suite: ($namespace)
+            allowedAudiences: [openbao]
+    - create:
+        resource:
+          apiVersion: core.obco.dev/v1alpha1
+          kind: ClusterBaoConnection
+          metadata: {name: ($namespace)}
+          spec:
+            serverRef: {name: ($namespace)}
+            auth:
+              kubernetes:
+                role: openbao-config-operator
+                injectedIdentity: {}
+            allowedNamespaces: *allowed
+    - assert:
+        resource:
+          apiVersion: core.obco.dev/v1alpha1
+          kind: ClusterBaoConnection
+          metadata: {name: ($namespace)}
+          status:
+            (conditions[?type == 'Ready'].status | [0]): "True"

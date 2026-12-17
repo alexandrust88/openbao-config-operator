@@ -1,0 +1,24 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: pkcs11-provider
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: exercise-pkcs11-and-provider-survival
+      try:
+        - command:
+            timeout: 45m
+            entrypoint: lab-exec
+            env:
+              - {name: PROFILE, value: (env('PROFILE'))}
+            args: [hack/lab/hsm/run.sh, $PROFILE]
+    - name: verify-topology-and-recreated-consumers
+      use:
+        template: recovered.yaml
+        with:
+          bindings:
+            - name: profile
+              value: (env('PROFILE'))

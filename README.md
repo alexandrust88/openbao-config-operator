@@ -128,8 +128,8 @@ and [how to enforce signed images](docs/security/release-admission.md).
   uses a local ServiceAccount for Kubernetes or JWT login, or a local Secret for token or AppRole login.
   The resulting OpenBao policies limit the tenant's access
   ([ADR 0003](docs/adr/0003-connections-and-tenant-boundary.md),
-  [ADR 0010](docs/adr/0010-openbaoserver-owns-address-and-audiences.md)). The [e2e tests](test/e2e) exercise
-  tenant connections and a [two-tenant isolation test](test/e2e/isolation_test.go); the
+  [ADR 0010](docs/adr/0010-openbaoserver-owns-address-and-audiences.md)). The [e2e tests](test/kind) exercise
+  tenant connections and a [two-tenant isolation test](test/kind/isolation/chainsaw-test.yaml); the
   [known limitations](docs/reference/limitations.md#verification) list what is not proven yet, and the default
   install is cluster-wide (RR-01 in the [threat model](docs/security/threat-model.md)).
 - **Silent at rest.** A steady-state reconcile reads and never writes; `obco_writes_total` stays flat. The load

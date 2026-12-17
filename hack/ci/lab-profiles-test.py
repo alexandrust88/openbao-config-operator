@@ -29,6 +29,26 @@ class Profiles(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(lab.affected([path]), [profile])
 
+    def test_chainsaw_suites(self):
+        for suite, expected in {
+            "database": lab.DATABASES,
+            "provider": ["authentik", "zitadel"],
+            "saas": [],
+            "hsm": [],
+            "nethsm": [],
+            "unknown": lab.DEFAULT,
+            **{name: [name] for name in ("identity", "eso", "pki", "transit", "ldap", "freeipa",
+                                         "groups", "rabbitmq", "ownership", "audit")},
+        }.items():
+            with self.subTest(suite=suite):
+                self.assertEqual(lab.affected([f"test/lab/{suite}/chainsaw-test.yaml"]), expected)
+        for path in ("test/lab/bootstrap.yaml", "test/lab/ready.yaml", "hack/lab/chainsaw.sh",
+                     "hack/lab/bin/lab-exec", "hack/e2e/check-kind.sh", "hack/e2e/check-report.py",
+                     "test/kind/.chainsaw.yaml"):
+            with self.subTest(path=path):
+                self.assertEqual(lab.affected([path]), lab.DEFAULT)
+        self.assertEqual(lab.affected(["test/chainsaw/demo/chainsaw-test.yaml"]), ["applications"])
+
     def test_directory_dependencies(self):
         self.assertEqual(lab.affected(["hack/lab/plugins/build-image.sh"]), ["applications", "ldap", "freeipa"])
         for path in ("examples/kind/combined/transit/workload.yaml",
@@ -78,7 +98,7 @@ class Profiles(unittest.TestCase):
         self.assertEqual(lab.affected(["hack/lab/identity-up.sh"]), ["identity"])
         self.assertEqual(lab.affected(["hack/lab/saas/operator_lab.py"]), ["applications"] + lab.IDENTITY + ["eso"])
         self.assertEqual(lab.affected(["hack/lab/keycloak.yaml", "README.md"]), ["identity", "ldap", "groups"])
-        self.assertEqual(lab.affected(["hack/lab/provider-test.sh"]), ["authentik", "zitadel"])
+        self.assertEqual(lab.affected(["hack/lab/saas/jwt_lab.py"]), ["authentik", "zitadel"])
         self.assertEqual(lab.affected(["hack/lab/saas/okta.py", "hack/lab/hsm/run.sh", "hack/lab/eso.py"]), ["eso"])
         self.assertEqual(lab.affected(["internal/controller/auth/jwtauthconfig.go"]), lab.IDENTITY)
         self.assertEqual(lab.affected(["hack/lab/pki.py", "hack/lab/plugins/up.sh"]), ["ldap", "freeipa", "pki"])
@@ -116,7 +136,7 @@ class Profiles(unittest.TestCase):
 
     def test_tool_inventory(self):
         for pin, expected in (("KIND_NODE_IMAGE", lab.DEFAULT), ("KIND_VERSION", lab.DEFAULT),
-                              ("SYFT_VERSION", []), ("GRYPE_SHA256_linux_amd64", [])):
+                              ("CHAINSAW_VERSION", lab.DEFAULT), ("SYFT_VERSION", []), ("GRYPE_SHA256_linux_amd64", [])):
             with self.subTest(pin=pin), patch.object(lab.subprocess, "check_output",
                     side_effect=[b"inventory/tools.mk\0", f"+{pin} ?= update".encode()]):
                 self.assertEqual(lab.profiles("pull_request", ""), expected)

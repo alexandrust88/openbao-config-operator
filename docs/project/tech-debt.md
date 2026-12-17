@@ -14,10 +14,10 @@ complete with a pointer to the evidence.
 Status: open
 
 Integration tests use `bao server -dev`: in-memory storage, a root token, one
-node, no TLS. The e2e test (`test/e2e`) runs the manager in kind, where a namespaced connection logs
+node, no TLS. The e2e test (`test/kind`) runs the manager in kind, where a namespaced connection logs
 in with Kubernetes auth through TokenRequest as the tenant ServiceAccount, under a non-root tenant
 policy, and reconciles an `ACLPolicy`, a `KVSecret` and a `BaoEndpoint` through create, drift
-repair, steady state and delete; a two-tenant e2e test (`test/e2e/isolation_test.go`) proves that a second tenant's writes outside its OpenBao namespace and policy, its references to another tenant's objects and its use of a server that excludes it are refused, and that none of the objects it tried to create exists in OpenBao.
+repair, steady state and delete; a two-tenant e2e test (`test/kind/isolation/chainsaw-test.yaml`) proves that a second tenant's writes outside its OpenBao namespace and policy, its references to another tenant's objects and its use of a server that excludes it are refused, and that none of the objects it tried to create exists in OpenBao.
 
 In the e2e workflow, `test/livekit/kind.sh` also applies the live kit (the overlay kinds, plus the database kinds
 against PostgreSQL) to a three-node Raft OpenBao with TLS and persistent volumes (`hack/e2e/openbao.yaml`), logged
@@ -26,7 +26,7 @@ in with non-root tokens (Kubernetes auth, AppRole and an orphan token under an `
 has the counts.
 
 Exit criteria: the per-kind tests run against a server with persistent storage, TLS and a
-non-root token. The second-tenant scenario is done (`test/e2e/isolation_test.go`). Storage, HA,
+non-root token. The second-tenant scenario is done (`test/kind/isolation/chainsaw-test.yaml`). Storage, HA,
 TLS and backup behaviour of the server stay out of scope.
 
 ## TD-002: Compatibility with other servers was claimed but not tested

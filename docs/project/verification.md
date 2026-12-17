@@ -34,7 +34,7 @@ The selector never grants exceptions based on the author or pull request title.
 | Change | Selected work |
 | --- | --- |
 | Operator, API or shared build code | Full core regression. Conformance measures affected kinds. Individual labs also watch their own controllers and fixtures. |
-| Go modules or toolchain | Full core regression. An isolated Ginkgo or Gomega pin runs Go tests, lint, Govulncheck, Renovate validation and kind e2e. |
+| Go modules or toolchain | Full core regression. |
 | Database image | The affected lab, lint and manifest examples. A shared database helper selects every database profile. A change to the PostgreSQL fixture used by kind also selects e2e. |
 | Browser dependencies | The browser harness and affected identity profiles. Hosted provider credentials stay off PR runners. |
 | Helm chart | Chart validation, generation checks, compatibility, lifecycle and kind e2e. |
@@ -82,6 +82,46 @@ python3 -B -m unittest discover -s hack/github
 | `make test-livekit` | The live kit in `examples/live` renders with kustomize, built-in examples contain counted spec fields or documented omissions, every rendered object passes server-side validation, and the root and child overlays reach `Ready` against `bao server -dev` | Logins are rewritten to AppRole; CRL URLs point at a controlled local HTTP fixture, and plugin checksums match locally built test binaries. Does not exercise Kubernetes auth; runs on selected pull requests. Explicit prerequisite exceptions are not live passes |
 | `make test-e2e` | In a disposable kind cluster, installs the Helm chart and a three-node self-initialising OpenBao Raft cluster with TLS and PVCs; exercises Kubernetes authentication, configuration writes, drift repair, source Secret rotation, steady state and deletion; verifies Orphan versus Delete in root and child namespaces, nested OpenBao namespace teardown, auth-mount removal and recovery, and Kubernetes namespace cleanup; checks TLS rejection, active-Service routing, OpenBao pod replacement with retained PVC/data, and manager leader failover | Needs Docker, kubectl and Helm on the `PATH`; the Makefile downloads kind. This command runs the focused Go suite, including the two-tenant isolation test; the CI workflow also runs `test/livekit/kind.sh` across connection modes and the quickstart, tutorial and uninstall scripts (`hack/docs/`). A compiled suite is not evidence of a successful cluster run |
 | `go test ./<package> -run '^$' -fuzz '^<FuzzTest>$' -fuzztime 1m` | The fuzz targets hold for generated input: OpenBao paths, login paths and namespaces (`internal/openbao`), JWT audience parsing (`internal/connection`), the ownership path, field comparison and write-only hashing (`internal/engine`), and import names (`internal/importer`) | Seed corpora run in `make test`; the weekly and on-demand fuzz workflow explores new inputs |
+
+## Run the kind regression with Chainsaw
+
+Install Docker, kubectl, jq and Python 3. Make fetches the pinned Chainsaw release. Run `make test-e2e` to build
+the manager once and run the [kind scenarios](https://github.com/alexandrust88/openbao-config-operator/tree/main/test/kind) on a disposable cluster.
+Use `make test-e2e-run` to retain the cluster and `make cleanup-test-e2e` to remove it.
+
+The runner gets a private kubeconfig from kind, applies the three-node TLS OpenBao
+manifests and installs the local chart with the image ID as its tag. Both admitted manager pods must use that image before and after leader replacement. Chainsaw runs
+the suites serially because failover changes the shared cluster. Each scenario
+declares the desired resources, waits for reconciliation and checks OpenBao directly.
+The field suite runs twice, at root and in a child namespace. The report checker
+requires every named step for each scenario, including both field runs.
+
+CI keeps the installation for the live kit, then removes the cluster before the
+quickstart. The GitOps lab separately checks controller-driven sync and drift repair.
+The kind regression deliberately applies its own fixtures so a GitOps controller
+cannot undo a fault injection before the operator sees it.
+
+### Find a scenario and its results
+
+| Scenario | Entry point | What to inspect |
+| --- | --- | --- |
+| Reconciliation, isolation, lifecycle, field changes and failover | `make test-e2e` | `test/kind/` and the step results in `e2e-results` |
+| Live examples and documentation | `e2e` workflow | `test/livekit/chainsaw/` and `test/docs-kind/` |
+| Shared applications and provider integrations | `integration lab` workflow | `test/chainsaw/`, `test/lab/` and `lab-shared-results/lab-junit.xml` |
+| Argo CD and Flux | `make lab-argocd` or `make lab-flux` | `test/gitops-kind/` checks the selected Git revision and drift repair |
+| Helm upgrades and release admission | Chart and release workflows | `test/helm-kind/` and `test/admission-kind/` |
+
+The shared lab builds the operator once. Flux deploys the application fixtures from
+`gitops/scenarios/`. Other profiles still use their own setup clients for dynamic
+configuration. Chainsaw checks the current generation of operator resources and
+calls the clients that perform logins, lease operations and cryptographic checks.
+The runner removes temporary workloads between profiles and tears down the cluster
+after collecting results. A failed profile remains failed even when later ones pass.
+
+Crypto profiles can change the OpenBao topology and run on separate clusters.
+Hosted Okta and Auth0 tests run only on protected main with provider credentials.
+PRs validate their test definitions offline. The Go unit, envtest, API coverage
+and standalone OpenBao integration suites remain independent of kind.
 
 ## Lifecycle regression coverage
 

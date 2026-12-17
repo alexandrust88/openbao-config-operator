@@ -46,7 +46,7 @@ jobs:
           go mod download
           go mod verify
           git diff --exit-code -- go.mod go.sum
-          make kind helm
+          make kind helm yq chainsaw
           echo "$PWD/bin" >> "$GITHUB_PATH"
           npm ci --ignore-scripts --prefix hack/lab/browser
       - name: Check browser image and lockfile before provisioning
@@ -84,18 +84,9 @@ jobs:
             --credentials "$RUNNER_TEMP/saas/credentials.json" \
             --state "$RUNNER_TEMP/saas/state.json" \
             --prefix "obco-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --apply
-      - name: Reconcile operator CRDs
-        id: deploy
-        timeout-minutes: 18
-        run: hack/lab/saas/run.sh apply --state "$RUNNER_TEMP/saas/state.json"
-      - name: Human OIDC and operator access regression
-        if: always() && steps.deploy.outcome == 'success'
-        timeout-minutes: 16
-        run: hack/lab/saas/run.sh showcase --state "$RUNNER_TEMP/saas/state.json"
-      - name: JWT discovery and JWKS access regression
-        if: always() && steps.deploy.outcome == 'success'
-        timeout-minutes: 12
-        run: hack/lab/saas/run.sh jwt --state "$RUNNER_TEMP/saas/state.json"
+      - name: Reconcile operator resources and exercise OIDC and JWT
+        timeout-minutes: 48
+        run: hack/lab/chainsaw.sh saas
       - name: Remove owned provider resources
         id: cleanup
         timeout-minutes: 8
@@ -107,6 +98,12 @@ jobs:
               --state "$RUNNER_TEMP/saas/state.json" \
               --prefix "obco-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --cleanup
           fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: saas-${{ matrix.provider }}-results
+          path: ${{ runner.temp }}/lab-reports/${{ matrix.provider }}.xml
+          retention-days: 7
       - name: Export credential-free recovery IDs after cleanup failure
         id: recovery
         if: always() && steps.cleanup.outcome != 'success'

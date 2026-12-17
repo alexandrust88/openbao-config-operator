@@ -1,0 +1,140 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: nested-namespace-deletion
+spec:
+  try:
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: BaoNamespace
+          metadata:
+            name: e2e-lifecycle-parent
+            annotations: &destructive {obco.dev/allow-destructive-delete: "true"}
+          spec:
+            connectionRef: ($connection)
+            deletionPolicy: Delete
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: BaoNamespace
+          metadata: {name: e2e-lifecycle-parent}
+          status: &ready
+            (conditions[?type == 'Ready'].status | [0]): "True"
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: BaoNamespace
+          metadata: {name: e2e-lifecycle-child, annotations: *destructive}
+          spec:
+            connectionRef: ($connection)
+            deletionPolicy: Delete
+            openbaoNamespace: e2e-lifecycle-parent
+            name: child
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: BaoNamespace
+          metadata: {name: e2e-lifecycle-child}
+          status: *ready
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: e2e-lifecycle-contained}
+          spec:
+            connectionRef: ($connection)
+            deletionPolicy: Orphan
+            openbaoNamespace: e2e-lifecycle-parent
+            policy: &readOnly 'path "secret/data/lifecycle" { capabilities = ["read"] }'
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: e2e-lifecycle-nested}
+          spec:
+            connectionRef: ($connection)
+            deletionPolicy: Orphan
+            openbaoNamespace: e2e-lifecycle-parent/child
+            policy: *readOnly
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: e2e-lifecycle-contained}
+          status: *ready
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: e2e-lifecycle-nested}
+          status: *ready
+    - script:
+        content: kubectl -n "$NAMESPACE" delete baonamespaces.sys.obco.dev e2e-lifecycle-parent --wait=false
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: BaoNamespace
+          metadata:
+            name: e2e-lifecycle-parent
+            (deletionTimestamp != null): true
+          status:
+            (conditions[?type == 'Synced'].reason | [0]): CleanupBlocked
+            (contains(conditions[?type == 'Synced'].message | [0], 'child namespaces')): true
+    - script:
+        content: e2e-bao - read -field=path sys/namespaces/e2e-lifecycle-parent
+        check:
+          ($error == null && trim_space($stdout) == 'e2e-lifecycle-parent/'): true
+    - script:
+        content: e2e-bao e2e-lifecycle-parent/child read -field=policy sys/policies/acl/e2e-lifecycle-nested
+        check:
+          ($error == null && contains($stdout, 'capabilities')): true
+    - delete:
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: BaoNamespace, name: e2e-lifecycle-child}
+    - error:
+        timeout: 180s
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: BaoNamespace
+          metadata: {name: e2e-lifecycle-parent}
+    - script:
+        timeout: 180s
+        content: e2e-eventually e2e-bao-absent - sys/namespaces/e2e-lifecycle-parent
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: e2e-lifecycle-contained}
+          status: &missing
+            (conditions[?type == 'Ready'].status | [0]): "False"
+            (conditions[?type == 'Synced'].reason | [0]): ReferenceNotReady
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: e2e-lifecycle-nested}
+          status: *missing
+    - delete:
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: ACLPolicy, name: e2e-lifecycle-contained}
+    - delete:
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: ACLPolicy, name: e2e-lifecycle-nested}
+    - script:
+        content: |
+          set -eu
+          e2e-bao - namespace create e2e-lifecycle-parent >/dev/null
+          e2e-bao e2e-lifecycle-parent namespace create child >/dev/null
+          e2e-bao-absent e2e-lifecycle-parent sys/policies/acl/e2e-lifecycle-contained
+          e2e-bao-absent e2e-lifecycle-parent/child sys/policies/acl/e2e-lifecycle-nested
+  cleanup:
+    - script:
+        timeout: 360s
+        content: |
+          set -eu
+          if ! e2e-bao-absent - sys/namespaces/e2e-lifecycle-parent; then
+            if ! e2e-bao-absent e2e-lifecycle-parent sys/namespaces/child; then
+              e2e-bao e2e-lifecycle-parent namespace delete child
+              e2e-eventually e2e-bao-absent e2e-lifecycle-parent sys/namespaces/child
+            fi
+            e2e-bao - namespace delete e2e-lifecycle-parent
+            e2e-eventually e2e-bao-absent - sys/namespaces/e2e-lifecycle-parent
+          fi

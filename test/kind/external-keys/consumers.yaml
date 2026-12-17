@@ -1,0 +1,45 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: external-key-consumers
+spec:
+  try:
+    - command:
+        entrypoint: bash
+        env:
+          - name: TARGET
+            value: ($target)
+        args: [configure.sh, $TARGET]
+        skipLogOutput: true
+    - apply:
+        file: keys.yaml
+    - assert:
+        file: keys-ready.yaml
+    - apply:
+        file: issuer.yaml
+    - assert:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: PKIIssuer
+          metadata:
+            namespace: e2e-external-keys
+            name: (join('-', [$scope, 'issuer']))
+          status:
+            (conditions[?type == 'Ready'].status | [0]): "True"
+    - command:
+        entrypoint: bash
+        env:
+          - name: TARGET
+            value: ($target)
+        args: [verify.sh, $TARGET, consumer]
+    - delete:
+        file: issuer.yaml
+    - delete:
+        file: keys.yaml
+    - command:
+        entrypoint: bash
+        env:
+          - name: TARGET
+            value: ($target)
+        args: [verify.sh, $TARGET, provider]
+        timeout: 6m

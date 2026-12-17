@@ -87,8 +87,8 @@ role `team-devteam`, and read the team's password:
 --8<-- "hack/docs/tutorial-team-onboarding.sh:team-login"
 ```
 
-OpenBao prints a random 32-character password. Now try the password of `payments` with the same
-token:
+The command prints the password length, which should be 32. Now use the same token to
+try reading the password of `payments`.
 
 ```bash
 --8<-- "hack/docs/tutorial-team-onboarding.sh:team-denied"

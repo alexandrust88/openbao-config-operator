@@ -1,0 +1,23 @@
+apiVersion: secrets.obco.dev/v1alpha1
+kind: TransitKey
+metadata:
+  namespace: e2e-external-keys
+  name: (join('-', [$scope, 'aes']))
+status:
+  (conditions[?type == 'Ready'].status | [0]): "True"
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: TransitKey
+metadata:
+  namespace: e2e-external-keys
+  name: (join('-', [$scope, 'signing']))
+status:
+  (conditions[?type == 'Ready'].status | [0]): "True"
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: PKIKey
+metadata:
+  namespace: e2e-external-keys
+  name: (join('-', [$scope, 'key']))
+status:
+  (conditions[?type == 'Ready'].status | [0]): "True"

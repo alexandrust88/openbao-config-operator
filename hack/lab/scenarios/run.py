@@ -19,7 +19,6 @@ import radius
 
 ROOT = LAB.parents[1]
 CONFIG = ROOT / 'gitops/scenarios'
-TESTS = ROOT / 'test/chainsaw'
 
 
 def synced(h, name):
@@ -124,9 +123,9 @@ def main():
                 print(f'{name} {phase} failed ({type(error).__name__})', file=sys.stderr)
                 failed.append(name)
         try:
-            subprocess.run(['chainsaw', 'test', '--config', str(TESTS / '.chainsaw.yaml'),
-                            '--kube-context', h.context, '--report-path', os.environ.get('RUNNER_TEMP', str(ROOT / '.tmp')),
-                            str(TESTS)], check=True)
+            out = Path(os.environ.get('RUNNER_TEMP', ROOT / '.tmp')) / 'lab-reports'
+            subprocess.run(['hack/e2e/check-kind.sh', 'test/chainsaw', out, h.context, 'applications'],
+                           env=dict(os.environ, GITOPS_REVISION=h.revision), check=True)
         except subprocess.CalledProcessError:
             failed.append('chainsaw')
     finally:

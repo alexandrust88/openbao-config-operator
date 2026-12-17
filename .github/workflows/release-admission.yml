@@ -18,6 +18,11 @@ on:
       - .github/workflows/release.yml
       - config/admission/**
       - hack/e2e/release-admission.sh
+      - test/admission-kind/**
+      - inventory/tools.mk
+      - hack/e2e/check-kind.sh
+      - hack/e2e/check-report.py
+      - test/kind/.chainsaw.yaml
       - docs/security/release-admission.md
   schedule:
     - cron: '27 6 * * 3'
@@ -56,14 +61,27 @@ jobs:
         with:
           tools-only: "true"
           tool-set: kind-helm
-      - run: shellcheck hack/e2e/release-admission.sh
+      - name: Validate release admission controls
+        run: |
+          make chainsaw
+          bin/chainsaw lint test -f test/admission-kind/chainsaw-test.yaml
+          shellcheck hack/e2e/release-admission.sh test/admission-kind/check.sh
+          python3 -B -m unittest discover -s test/admission-kind
       - run: hack/ci/docker-mirror.sh
       - name: Check release admission
         env:
+          ARTIFACTS_DIR: ${{ runner.temp }}/admission
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
           TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
           EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: hack/e2e/release-admission.sh "$CONTROLLER" "$TAG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: admission-${{ matrix.controller }}
+          path: ${{ runner.temp }}/admission/junit.xml
+          retention-days: 7
+          if-no-files-found: warn
 
   report-failure:
     needs: admission

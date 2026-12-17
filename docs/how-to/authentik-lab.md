@@ -5,7 +5,7 @@ description: "Run the kind Authentik profile that exercises operator-managed Ope
 
 # Run the Authentik lab
 
-For contributors working in a clone, this page runs the in-cluster Authentik profile (`make lab-authentik` / `hack/lab/provider-test.sh authentik`) against a disposable kind OpenBao lab.
+For contributors working in a clone, this page runs the in-cluster Authentik profile (`make lab-authentik`) against a disposable kind OpenBao lab.
 
 ## What it covers
 
@@ -31,7 +31,7 @@ hack/lab/up.sh raft
 make lab-authentik
 ```
 
-`make lab-authentik` runs `npm ci --ignore-scripts --prefix hack/lab/browser` then `hack/lab/provider-test.sh authentik` (`up`, `apply`, `test`). Credentials stay in Kubernetes Secrets in `obco-lab-authentik` and are never printed.
+`make lab-authentik` runs `npm ci --ignore-scripts --prefix hack/lab/browser` then the [provider Chainsaw suite](https://github.com/alexandrust88/openbao-config-operator/blob/main/test/lab/provider/chainsaw-test.yaml) (`up`, `apply`, `test`). Credentials stay in Kubernetes Secrets in `obco-lab-authentik` and are never printed.
 
 Repeat tests on an existing lab:
 

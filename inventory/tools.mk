@@ -15,6 +15,16 @@ ENVTEST_TOOL_SHA256_linux_amd64 ?= 581fc193f1b9d1603956e59be02f3c2fd574748739640
 KIND_VERSION ?= v0.33.0
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/kind version=v0.33.0
 KIND_SHA256_linux_amd64 ?= aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+# renovate: datasource=github-releases depName=kyverno/chainsaw
+CHAINSAW_VERSION ?= v0.2.15
+# renovate: datasource=github-release-attachments depName=kyverno/chainsaw version=v0.2.15
+CHAINSAW_SHA256_linux_amd64 ?= 295d226c89f126c0a97775d364be149f47a810c8a3f9829ee410583d0c1abe3c
+# renovate: datasource=github-release-attachments depName=kyverno/chainsaw version=v0.2.15
+CHAINSAW_SHA256_linux_arm64 ?= fecf5f3ea74d11da2cd5d95a4c016d5d2543cbc4844ce21adf5e727e7ffd9e44
+# renovate: datasource=github-release-attachments depName=kyverno/chainsaw version=v0.2.15
+CHAINSAW_SHA256_darwin_amd64 ?= ddb56002ff8c6265f55ec40c82eb0ef0dddec5127dd12d4fc5e7953453481f4b
+# renovate: datasource=github-release-attachments depName=kyverno/chainsaw version=v0.2.15
+CHAINSAW_SHA256_darwin_arm64 ?= 502bef17dd822217e82590e9ccf01c1e26a56b3fa34a835789b9af73e82a169a
 # renovate: datasource=go depName=golang.org/x/vuln
 GOVULNCHECK_VERSION ?= v1.10.0
 # renovate: datasource=github-releases depName=helm/helm

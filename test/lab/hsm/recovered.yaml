@@ -1,0 +1,56 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: recovered-external-keys
+spec:
+  try:
+    - assert:
+        resource:
+          apiVersion: apps/v1
+          kind: StatefulSet
+          metadata: {namespace: openbao, name: openbao}
+          (status.observedGeneration == metadata.generation): true
+          (status.readyReplicas == spec.replicas): true
+          spec:
+            replicas: ($profile == 'softhsm' && `1` || `3`)
+    - assert:
+        resource: &key
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: TransitKey
+          metadata:
+            namespace: (env('LAB_NAMESPACE'))
+            name: (join('', [$profile, '-root-aes']))
+          spec:
+            type: external-key
+            externalKeyRef: (join('', [$profile, '-root:aes']))
+          (metadata.deletionTimestamp == `null`): true
+          ((status.conditions[?type == 'Ready' && status == 'True'].observedGeneration | [0]) == metadata.generation): true
+    - assert:
+        resource:
+          <<: *key
+          metadata:
+            namespace: (env('LAB_NAMESPACE'))
+            name: (join('', [$profile, '-root-signing']))
+          spec:
+            type: external-key
+            externalKeyRef: (join('', [$profile, '-root:signing']))
+    - assert:
+        resource:
+          <<: *key
+          metadata:
+            namespace: (env('LAB_NAMESPACE'))
+            name: (join('', [$profile, '-alpha-aes']))
+          spec:
+            type: external-key
+            openbaoNamespace: lab-alpha
+            externalKeyRef: (join('', [$profile, '-alpha:aes']))
+    - assert:
+        resource:
+          <<: *key
+          metadata:
+            namespace: (env('LAB_NAMESPACE'))
+            name: (join('', [$profile, '-alpha-signing']))
+          spec:
+            type: external-key
+            openbaoNamespace: lab-alpha
+            externalKeyRef: (join('', [$profile, '-alpha:signing']))

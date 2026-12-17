@@ -122,7 +122,7 @@ test-unit: ## Run unit tests that need no envtest control plane.
 .PHONY: test
 test: setup-envtest ## Run unit and envtest tests; bao-backed ones use bao on PATH, BAO_BIN, or make bao.
 	BAO_BIN="$${BAO_BIN:-$$(command -v bao || echo "$(BAO)")}" \
-	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test $$(go list ./... | grep -v -e /test/e2e -e /test/integration) -race -coverprofile cover.out
+	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test $$(go list ./... | grep -v -e /test/integration) -race -coverprofile cover.out
 
 # CI shards the suite with INTEGRATION_RUN / INTEGRATION_SKIP (go test -run / -skip regexes).
 INTEGRATION_RUN ?= .
@@ -164,29 +164,27 @@ test-livekit: setup-envtest kustomize ## Check the live kit: render, coverage, f
 	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" \
 	go test -tags integration ./test/livekit/... -count=1 -timeout 45m -v
 
-# TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
-# The default setup assumes Kind is pre-installed and builds/loads the Manager Docker image locally.
 KIND_CLUSTER ?= openbao-config-operator-test-e2e
 
 .PHONY: setup-test-e2e
 setup-test-e2e: kind ## Set up a Kind cluster for e2e tests if it does not exist
-	@case "$$("$(KIND)" get clusters)" in \
-		*"$(KIND_CLUSTER)"*) \
-			echo "Kind cluster '$(KIND_CLUSTER)' already exists. Skipping creation." ;; \
-		*) \
-			echo "Creating Kind cluster '$(KIND_CLUSTER)'..."; \
-			"$(KIND)" create cluster --name $(KIND_CLUSTER) --image $(KIND_NODE_IMAGE) && \
-			hack/ci/kind-mirror.sh "$(KIND_CLUSTER)" ;; \
-	esac
+	@clusters=$$("$(KIND)" get clusters); \
+	if ! grep -Fxq -- "$(KIND_CLUSTER)" <<< "$$clusters"; then \
+		"$(KIND)" create cluster --name "$(KIND_CLUSTER)" --image "$(KIND_NODE_IMAGE)" && \
+		hack/ci/kind-mirror.sh "$(KIND_CLUSTER)"; \
+	fi
 
 .PHONY: test-e2e
-test-e2e: setup-test-e2e ## Run the e2e tests, then delete the Kind cluster.
-	$(MAKE) test-e2e-run
-	$(MAKE) cleanup-test-e2e
+test-e2e: kind ## Run Chainsaw on a disposable kind cluster, including cleanup on failure.
+	@clusters=$$("$(KIND)" get clusters); \
+	if grep -Fxq -- "$(KIND_CLUSTER)" <<< "$$clusters"; then \
+		echo "Cluster already exists. Use make test-e2e-run to keep it." >&2; exit 1; \
+	fi; \
+	trap '$(MAKE) cleanup-test-e2e' EXIT; $(MAKE) test-e2e-run
 
 .PHONY: test-e2e-run
-test-e2e-run: setup-test-e2e ## Run the e2e tests and keep the Kind cluster.
-	KIND="$(KIND)" KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -timeout 40m -v -ginkgo.v
+test-e2e-run: setup-test-e2e helm yq chainsaw ## Run Chainsaw and keep the kind cluster.
+	KIND="$(KIND)" KIND_CLUSTER="$(KIND_CLUSTER)" HELM="$(HELM)" hack/e2e/run.sh
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: kind ## Tear down the Kind cluster used for e2e tests
@@ -223,9 +221,9 @@ validate-manifests: kustomize helm kubeconform ## Validate the kustomize and Hel
 	KUSTOMIZE="$(KUSTOMIZE)" HELM="$(HELM)" KUBECONFORM="$(KUBECONFORM)" CHART_DIR="$(CHART_DIR)" hack/chart/validate.sh
 
 # Env: IMAGE (required, repository:tag already loaded into the kind cluster), KIND_CLUSTER (default obco-helm),
-# PREVIOUS_CHART, PREVIOUS_VERSION, NAMESPACE, ARTIFACTS_DIR; see hack/chart/lifecycle.sh.
+# NAMESPACE, ARTIFACTS_DIR; see hack/chart/lifecycle.sh.
 .PHONY: helm-lifecycle
-helm-lifecycle: helm yq ## Package, install, upgrade from the last release, roll back and uninstall the chart on a kind cluster (deletes its CRDs).
+helm-lifecycle: kind helm yq chainsaw ## Package, install, upgrade from the last release, roll back and uninstall the chart on a kind cluster (deletes its CRDs).
 	PATH="$(LOCALBIN):$$PATH" HELM="$(HELM)" YQ="$(YQ)" KUBECTL="$(KUBECTL)" CHART_DIR="$(CHART_DIR)" hack/chart/lifecycle.sh
 
 ##@ Build
@@ -327,6 +325,7 @@ HOST_ARCH = $(shell go env GOHOSTARCH)
 ## Tool Binaries
 KUBECTL ?= kubectl
 KIND ?= $(LOCALBIN)/kind
+CHAINSAW ?= $(LOCALBIN)/chainsaw
 KUSTOMIZE ?= $(LOCALBIN)/kustomize
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
 ENVTEST ?= $(LOCALBIN)/setup-envtest
@@ -345,7 +344,7 @@ CRANE ?= $(LOCALBIN)/crane
 include inventory/tools.mk
 
 # Recheck the requested pin even when a previously linked binary is newer than its directory.
-.PHONY: $(HELM) $(BAO) $(SYFT) $(GRYPE) $(ORAS) $(ACTIONLINT) $(OCM) $(YQ)
+.PHONY: $(CHAINSAW) $(HELM) $(BAO) $(SYFT) $(GRYPE) $(ORAS) $(ACTIONLINT) $(OCM) $(YQ)
 ifeq ($(HOST_OS)-$(HOST_ARCH),linux-amd64)
 .PHONY: $(KUSTOMIZE) $(CONTROLLER_GEN) $(ENVTEST) $(KIND) $(KUBECONFORM) $(CRANE)
 endif
@@ -407,6 +406,11 @@ $(GOLANGCI_LINT): .custom-gcl.yml | $(LOCALBIN)
 	GOBIN="$$tmp" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION); \
 	"$$tmp/golangci-lint" custom --destination "$(LOCALBIN)" --name "$(notdir $(GOLANGCI_LINT))"; \
 	cp .custom-gcl.yml "$@.config"
+
+.PHONY: chainsaw
+chainsaw: $(CHAINSAW) ## Download the pinned Chainsaw CLI for kind regression tests.
+$(CHAINSAW): $(LOCALBIN)
+	$(call download-tool,$(CHAINSAW),$(CHAINSAW_VERSION),https://github.com/kyverno/chainsaw/releases/download/$(CHAINSAW_VERSION),chainsaw_$(HOST_OS)_$(HOST_ARCH).tar.gz,$(CHAINSAW_SHA256_$(HOST_OS)_$(HOST_ARCH)),chainsaw)
 
 .PHONY: kind
 kind: $(KIND) ## Download kind locally if necessary.
@@ -536,66 +540,33 @@ ifneq ($(LAB_BROWSER_READY),true)
 endif
 
 lab-identity: lab-browser ## Exercise Keycloak OIDC, JWT and group access in the local lab.
-	hack/lab/identity-up.sh
-	hack/lab/identity-test.sh
-	hack/lab/identity-browser.sh
-	hack/lab/keycloak-test.sh
-
 lab-authentik: lab-browser ## Exercise Authentik OIDC, JWT and tenant access in the local lab.
-	hack/lab/provider-test.sh authentik
-
 lab-zitadel: lab-browser ## Exercise ZITADEL OIDC, JWT and tenant access in the local lab.
-	hack/lab/provider-test.sh zitadel
+lab-eso: ## Exercise tenant secret delivery and rotation through ESO.
+lab-ldap: lab-browser ## Exercise LDAP login, credentials and Keycloak federation in the kind lab.
+lab-freeipa: ## Exercise FreeIPA groups, tenant PKI and Transit with rootless Podman.
+lab-groups: lab-browser ## Exercise large Keycloak group claims and nested identity policies.
+lab-rabbitmq: ## Verify leased broker credentials, topic permissions and revocation.
+lab-ownership: ## Test conflicting claims and handoff in root and child namespaces.
+lab-audit: ## Verify operator-managed audit devices in the disposable lab.
+lab-pki: ## Issue and verify localhost certificates through cert-manager and operator PKI CRDs.
+lab-identity lab-eso lab-ldap lab-freeipa lab-groups lab-rabbitmq lab-ownership lab-audit lab-pki lab-transit: yq chainsaw
+	hack/lab/chainsaw.sh $(@:lab-%=%)
 
-lab-eso: yq ## Exercise tenant secret delivery and rotation through ESO.
-	hack/lab/eso-up.sh
-	hack/lab/eso-test.sh
+lab-authentik lab-zitadel: yq chainsaw
+	LAB_PROVIDER="$(@:lab-%=%)" hack/lab/chainsaw.sh provider
 
-lab-ldap: lab-browser yq ## Exercise LDAP login, credentials and Keycloak federation in the kind lab.
-	hack/lab/plugins/up.sh
-	hack/lab/plugins/test.sh
-	source hack/lab/common.sh && python3 -B hack/lab/combined/exercise.py
-	hack/lab/federation/test.sh
-	source hack/lab/common.sh && python3 -B hack/lab/kind_coverage.py ldap
-
-lab-freeipa: yq ## Exercise FreeIPA groups, tenant PKI and Transit with rootless Podman.
-	hack/lab/freeipa/up.sh
-ifeq ($(filter true,$(LAB_PLUGINS_INSTALLED) $(LAB_LDAP_INSTALLED)),)
-	hack/lab/plugins/build-image.sh
-	source hack/lab/common.sh && python3 -B hack/lab/plugins/rollout.py
-endif
-	source hack/lab/common.sh && python3 -B hack/lab/freeipa/freeipa_operator.py
-
-lab-groups: lab-browser yq ## Exercise large Keycloak group claims and nested identity policies.
-	source hack/lab/common.sh && python3 -B hack/lab/groups/exercise.py
-	source hack/lab/common.sh && python3 -B hack/lab/kind_coverage.py groups
-
-lab-rabbitmq: yq ## Verify leased broker credentials, topic permissions and revocation.
-	source hack/lab/common.sh && bash hack/lab/rabbitmq/run.sh
-
-lab-ownership: yq ## Test conflicting claims and handoff in root and child namespaces.
-	source hack/lab/common.sh && python3 -B hack/lab/ownership/exercise.py
-
-lab-audit: yq ## Verify operator-managed audit devices in the disposable lab.
-	source hack/lab/common.sh && python3 -B hack/lab/audit/exercise.py
-
-lab-pki: yq ## Issue and verify localhost certificates through cert-manager and operator PKI CRDs.
-	hack/lab/pki-up.sh
-	hack/lab/pki-test.sh
-	source hack/lab/common.sh && python3 -B hack/lab/kind_coverage.py pki
-
-lab-argocd: ## Test Argo CD app-of-apps delivery and OpenBao reconciliation in fresh kind.
+lab-argocd: chainsaw ## Test Argo CD app-of-apps delivery and OpenBao reconciliation in fresh kind.
 	hack/lab/gitops/run.sh argocd
 
-lab-flux: ## Test Flux delivery and OpenBao reconciliation in fresh kind.
+lab-flux: chainsaw ## Test Flux delivery and OpenBao reconciliation in fresh kind.
 	hack/lab/gitops/run.sh flux
 
 lab-transit: ## Exercise application Transit encryption, workload ACLs, rotation and key lifecycle in the lab.
-	hack/lab/transit-test.sh
 
 DATABASE_PROFILE ?= postgresql
-lab-database: helm yq ## Test real dynamic database credentials; set DATABASE_PROFILE to the database provider.
-	hack/lab/database-test.sh "$(DATABASE_PROFILE)"
+lab-database: helm yq chainsaw ## Test real dynamic database credentials; set DATABASE_PROFILE to the database provider.
+	DATABASE_PROFILE="$(DATABASE_PROFILE)" hack/lab/chainsaw.sh database
 
 .PHONY: inventory
 inventory: ## List shared pins, action and image references, and variable locations as JSON.

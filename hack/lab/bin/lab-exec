@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Chainsaw creates a temporary context. The lab clients require the original kind context.
+cd "${OBCO_ROOT:?}"
+export KUBECONFIG=${LAB_KUBECONFIG:?}
+[[ ${LAB_CONTEXT:?} == kind-* && $(kubectl config current-context) == "$LAB_CONTEXT" ]] || exit 1
+exec "$@"

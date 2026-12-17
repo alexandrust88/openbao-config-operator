@@ -134,21 +134,24 @@ grep -q quickstart-app-read <<<"$role_policies" || fail "role quickstart-app doe
 
 # --8<-- [start:app-login]
 APP_JWT=$(kubectl -n quickstart create token app --audience openbao)
-APP_TOKEN=$(kubectl -n openbao exec deploy/openbao -- \
-  bao write -field=token auth/kubernetes/login role=quickstart-app jwt="$APP_JWT")
-kubectl -n openbao exec deploy/openbao -- \
-  env BAO_TOKEN="$APP_TOKEN" bao kv get -field=password quickstart-kv/app
+APP_TOKEN=$(printf %s "$APP_JWT" | kubectl -n openbao exec -i deploy/openbao -- \
+  bao write -field=token auth/kubernetes/login role=quickstart-app jwt=-)
+app_value=$(printf '%s\n' "${APP_TOKEN:?login returned no token}" | kubectl -n openbao exec -i deploy/openbao -- \
+  sh -ec 'IFS= read -r BAO_TOKEN; export BAO_TOKEN; exec bao kv get -field=password quickstart-kv/app')
+unset APP_JWT APP_TOKEN
+printf 'Read %d characters from OpenBao\n' "${#app_value}"
 # --8<-- [end:app-login]
 
 # --8<-- [start:secret]
-kubectl -n quickstart get secret quickstart-app-password -o jsonpath='{.data.password}' | base64 -d
-# --8<-- [end:secret]
-
-app_value=$(kubectl -n openbao exec deploy/openbao -- \
-  env BAO_TOKEN="$APP_TOKEN" bao kv get -field=password quickstart-kv/app)
 secret_value=$(kubectl -n quickstart get secret quickstart-app-password -o jsonpath='{.data.password}' | base64 -d)
-[ "${#app_value}" -eq 32 ] || fail "the application did not read a 32-character password from quickstart-kv/app"
-[ "$app_value" = "$secret_value" ] || fail "Secret quickstart-app-password differs from quickstart-kv/app in OpenBao"
+if [ "${#app_value}" -eq 32 ] && [ "$app_value" = "$secret_value" ]; then
+  echo "The passwords match"
+else
+  echo "Expected the same 32-character password in both places" >&2
+  false
+fi
+unset app_value secret_value
+# --8<-- [end:secret]
 
 # --8<-- [start:drift]
 kubectl -n openbao exec -i deploy/openbao -- bao policy write quickstart-app-read - <<'EOF'

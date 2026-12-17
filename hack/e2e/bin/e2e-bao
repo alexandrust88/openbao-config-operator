@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ns=${1:?expected a namespace or - for root}
+shift
+[[ $ns != - ]] || ns=
+# Keep the token out of command arguments and preserve stdin for "bao write path -".
+{
+  printf '%s\n' "$(<"${E2E_TOKEN_FILE:?}")"
+  if [[ ${!#} == - ]]; then cat; fi
+} | kubectl -n "${E2E_BAO_NAMESPACE:?}" exec -i statefulset/openbao -- env \
+    BAO_ADDR="${E2E_BAO_ADDR:?}" BAO_NAMESPACE="$ns" BAO_CACERT=/openbao/tls/ca.crt BAO_SKIP_VERIFY=false \
+    sh -ec 'IFS= read -r BAO_TOKEN; export BAO_TOKEN; exec bao "$@"' sh "$@"

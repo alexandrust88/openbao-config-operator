@@ -33,11 +33,33 @@ labels=(root-full r2c-full opt-full child-full ccr-full root-min child-min)
 
 err() { printf '%s: %s\n' "${0##*/}" "$*" >&2; }
 
+umask 077
+export LIVEKIT_OUT
+LIVEKIT_OUT=$(cd "$out_dir" && pwd)
+out_dir=$LIVEKIT_OUT
+cd "$repo_root"
+if [[ $# == 0 ]]; then
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  export LIVEKIT_WORK="$work" KUBECONFIG="$work/kubeconfig"
+  "${KIND:-$repo_root/bin/kind}" get kubeconfig --name "$kind_cluster" >"$KUBECONFIG"
+  [[ $(kubectl config current-context) == "kind-$kind_cluster" ]] || exit 1
+  hack/e2e/check-kind.sh test/livekit/chainsaw "$out_dir" "kind-$kind_cluster" livekit-junit
+  exit 0
+fi
+
+work=${LIVEKIT_WORK:?run test/livekit/kind.sh without arguments}
+export KUBECONFIG="$work/kubeconfig"
 if [ "$(kubectl config current-context)" != "kind-$kind_cluster" ]; then
   err "kubectl context is not kind-$kind_cluster"
   exit 1
 fi
-cd "$repo_root"
+
+rendered=$work/rendered.yaml
+observed=$work/observed.yaml
+helm_log=$work/helm.log
+writes_before=$work/before
+writes_after=$work/after
 
 # The kit overlay of a live.obco.dev/overlay label, which the overlay globs of the exceptions match.
 overlay_dir() {
@@ -77,64 +99,6 @@ wait_openbao() {
 
 fixture() { kubectl -n openbao get secret openbao-e2e -o "jsonpath={.data.$1}" | base64 -d; }
 
-rendered=$(mktemp)
-observed=$(mktemp)
-helm_log=$(mktemp)
-writes_before=$(mktemp)
-writes_after=$(mktemp)
-trap 'rm -f -- "$rendered" "$observed" "$helm_log" "$writes_before" "$writes_after"' EXIT
-
-hack/e2e/tls.sh
-KIND_CLUSTER=$kind_cluster test/livekit/kind-plugins.sh "$out_dir/plugins"
-plugin_sha=$(cat "$out_dir/plugins/sha256")
-kubectl apply -f "$out_dir/plugins/openbao.yaml" -f test/e2e/testdata/openbao-auth.yaml
-kubectl -n openbao rollout status statefulset/openbao --timeout=300s
-kubectl create namespace "$operator_ns" --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n "$operator_ns" create secret generic livekit-token-file --from-file=token=<(fixture token) \
-  --dry-run=client -o yaml | kubectl apply -f -
-
-# The chart rolls out while OpenBao starts and the Secrets are created; conn-cluster-token-file reads the token file.
-"$helm" upgrade --install openbao-config-operator charts/openbao-config-operator \
-  --namespace "$operator_ns" --create-namespace \
-  --set "image.repository=${E2E_IMG%:*}" --set-string "image.tag=${E2E_IMG##*:}" --set-string image.digest= --set image.pullPolicy=Never \
-  --set "extraArgs={--drift-interval-critical=1m,--drift-interval-standard=1m}" \
-  --set-json 'extraVolumes=[{"name":"livekit-token-file","secret":{"secretName":"livekit-token-file"}}]' \
-  --set-json 'extraVolumeMounts=[{"name":"livekit-token-file","mountPath":"/var/run/openbao","readOnly":true}]' \
-  --wait --timeout 5m >"$helm_log" 2>&1 &
-helm_pid=$!
-
-wait_openbao
-echo "OpenBao ready, active node ${active[0]}"
-kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
-for sa in "$root_sa" "$tenant_sa" "$child_sa"; do
-  kubectl -n "$namespace" create serviceaccount "$sa" --dry-run=client -o yaml | kubectl apply -f -
-done
-# The AppRole and token logins of the optional overlay use the AppRole and token that OpenBao initializes itself with.
-kubectl -n "$namespace" create secret generic live-connection-auth-approle --from-file=role-id=<(fixture role-id) \
-  --from-file=secret-id=<(fixture secret-id) --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n "$namespace" create secret generic live-connection-auth-token --from-file=token=<(fixture token) \
-  --dry-run=client -o yaml | kubectl apply -f -
-# The kit's servers trust the OpenBao CA through the ConfigMap and Secret that they reference.
-ca=$(kubectl -n openbao get configmap openbao-ca -o 'jsonpath={.data.ca\.crt}')
-kubectl -n "$namespace" create configmap openbao-ca --from-literal=ca.crt="$ca" --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n "$namespace" create secret generic live-connection-auth-ca --from-literal=ca.crt="$ca" \
-  --dry-run=client -o yaml | kubectl apply -f -
-examples/live/create-secrets.sh --namespace "$namespace"
-hack/e2e/postgres.sh "$namespace"
-helm_status=0
-wait "$helm_pid" || helm_status=$?
-cat "$helm_log"
-if [ "$helm_status" -ne 0 ]; then
-  err "helm upgrade --install failed"
-  exit 1
-fi
-
-exceptions=()
-for f in test/livekit/exceptions/*.yaml; do
-  "$yq" -N '.notReady[] | select(.env != "dev") | .kind + "|" + (.name // "*") + "|" + ((.overlays // ["*"]) | join(",")) + "|" + (.reason | sub("\n"; " "))' "$f"
-done >"$out_dir/exceptions.txt"
-while IFS= read -r line; do exceptions+=("$line"); done <"$out_dir/exceptions.txt"
-
 # Prints the reason when an exception excuses an object, given its kind, its name without the overlay prefix and
 # its kit overlay.
 excuse() {
@@ -153,18 +117,6 @@ excuse() {
   return 1
 }
 
-"$kustomize" build test/livekit/kind >"$rendered"
-test/livekit/crl-fixture.sh "$rendered" "$namespace"
-PLUGIN_SHA=$plugin_sha "$yq" -i '(select(.kind == "Plugin") | .spec.sha256) = strenv(PLUGIN_SHA)' "$rendered"
-"$yq" -N 'select(.apiVersion | test("obco\.dev/")) | .kind + "|" + .metadata.name + "|" + .metadata.labels["live.obco.dev/overlay"]' "$rendered" >"$out_dir/inventory.txt"
-[ -s "$out_dir/inventory.txt" ] || { err "empty live kit inventory"; exit 1; }
-
-# Objects that cannot work on kind (the exceptions above) are not applied, so every applied object must get Ready.
-skipped=()
-while IFS='|' read -r kind name label; do
-  if reason=$(excuse "$kind" "${name#"$label"-}" "$(overlay_dir "$label")"); then skipped+=("$label|$kind|$name|$reason"); fi
-done <"$out_dir/inventory.txt"
-
 drop_skipped() {
   local drop kind name e
   drop=$(for e in "${skipped[@]}"; do IFS='|' read -r _ kind name _ <<<"$e"; printf '%s/%s\n' "$kind" "$name"; done)
@@ -172,22 +124,6 @@ drop_skipped() {
   DROP=$drop "$yq" 'select((.kind + "/" + .metadata.name) as $k | (strenv(DROP) | split("\n") | any_c(. == $k)) | not)' "$1" >"$1.apply"
   mv "$1.apply" "$1"
 }
-
-drop_skipped "$rendered"
-# credentialConfig.ca_cert must match the CA key that create-secrets.sh generates into live-db-client-ca.
-db_ca=$(kubectl -n "$namespace" get secret live-db-client-ca -o 'jsonpath={.data.ca\.crt}' | base64 -d)
-DB_CA=$db_ca "$yq" -i '(select(.spec.caPrivateKeySecretRef.name == "live-db-client-ca") | .spec.credentialConfig.ca_cert) = strenv(DB_CA)' "$rendered"
-printf '%s\n' "${skipped[@]}" >"$out_dir/exclusions.txt"
-echo "not applied on kind: ${#skipped[@]} objects"
-"$yq" -N 'select(.apiVersion | test("obco\.dev/")) | .kind + "." + (.apiVersion | split("/") | .[0]) + "/" + .metadata.name' "$rendered" >"$out_dir/applied.txt"
-[ -s "$out_dir/applied.txt" ] || { err "no executable live kit objects"; exit 1; }
-for label in "${labels[@]}"; do
-  grep -q "/$label-" "$out_dir/applied.txt" || { err "no executable objects for $label"; exit 1; }
-done
-kubectl apply -f "$rendered" >/dev/null
-names=()
-while IFS= read -r ref; do names+=("$ref"); done <"$out_dir/applied.txt"
-types=$(cut -d/ -f1 "$out_dir/applied.txt" | sort -u | paste -sd, -)
 
 # Prints the applied objects that are not Ready for their current generation, one kind.group/name per line, from one
 # list call per applied kind (every kit object carries the overlay label).
@@ -201,7 +137,7 @@ not_ready() {
         if (g[1] == g[2] && g[1] == g[3] && ($3 == "" || $4 == "Observe" || ($5 == "True" && $6 == g[1]))) {
           ref = $7; sub(/\/[^\/]*\//, "/", ref); print "ready " ref
         }
-      }' || true
+      }'
   } | awk '$1 == "want" { want[++n] = $2; next } { ok[$2] } END { for (i = 1; i <= n; i++) if (!(want[i] in ok)) print want[i] }'
 }
 
@@ -218,7 +154,8 @@ settle() {
   echo "waiting for ${#names[@]} objects (at most $timeout, or until $stall_polls polls pass without progress)"
   while :; do
     waiting=()
-    while IFS= read -r ref; do waiting+=("$ref"); done < <(not_ready)
+    not_ready >"$work/pending"
+    while IFS= read -r ref; do waiting+=("$ref"); done <"$work/pending"
     pending=${#waiting[@]}
     [ "$pending" -eq 0 ] && break
     now=$(date +%s)
@@ -234,9 +171,9 @@ settle() {
   printf '\n%-26s %-52s %-22s %s\n' KIND NAME REASON NOTE
   for ref in "${waiting[@]}"; do
     kind=${ref%%.*} name=${ref##*/}
-    state=$(kubectl -n "$namespace" get "$ref" -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}|{.status.conditions[?(@.type=="Ready")].reason}|{.status.conditions[?(@.type=="Ready")].message}' 2>/dev/null) || state="False|ReadFailed|object absent or API unavailable"
+    state=$(kubectl -n "$namespace" get "$ref" -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}|{.status.conditions[?(@.type=="Ready")].reason}' 2>/dev/null) || state="False|ReadFailed"
     failed+=("$ref")
-    printf '%-26s %-52s %-22s %.140s\n' "$kind" "$name" "$(cut -d'|' -f2 <<<"$state")" "$(cut -d'|' -f3 <<<"$state")"
+    printf '%-26s %-52s %-22s\n' "$kind" "$name" "$(cut -d'|' -f2 <<<"$state")"
   done
   for ref in "${names[@]}"; do
     state=Ready
@@ -281,93 +218,208 @@ plugin_health() {
   done
 }
 
-settle "after apply" false
-[ "${#failed[@]}" -eq 0 ] || exit 1
-plugin_health
+prepare() {
+  hack/e2e/tls.sh
+  KIND_CLUSTER=$kind_cluster test/livekit/kind-plugins.sh "$out_dir/plugins"
+  plugin_sha=$(cat "$out_dir/plugins/sha256")
+  kubectl apply -f "$out_dir/plugins/openbao.yaml" -f hack/e2e/openbao-auth.yaml
+  kubectl -n openbao rollout status statefulset/openbao --timeout=300s
+  kubectl create namespace "$operator_ns" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl -n "$operator_ns" create secret generic livekit-token-file --from-file=token=<(fixture token) \
+    --dry-run=client -o yaml | kubectl apply -f -
+
+  # The chart rolls out while OpenBao starts and the Secrets are created; conn-cluster-token-file reads the token file.
+  "$helm" upgrade --install openbao-config-operator charts/openbao-config-operator \
+    --namespace "$operator_ns" --create-namespace \
+    --set "image.repository=${E2E_IMG%:*}" --set-string "image.tag=${E2E_IMG##*:}" --set-string image.digest= --set image.pullPolicy=Never \
+    --set "extraArgs={--drift-interval-critical=1m,--drift-interval-standard=1m}" \
+    --set-json 'extraVolumes=[{"name":"livekit-token-file","secret":{"secretName":"livekit-token-file"}}]' \
+    --set-json 'extraVolumeMounts=[{"name":"livekit-token-file","mountPath":"/var/run/openbao","readOnly":true}]' \
+    --wait --timeout 5m >"$helm_log" 2>&1 &
+  helm_pid=$!
+
+  wait_openbao
+  echo "OpenBao ready, active node ${active[0]}"
+  kubectl create namespace "$namespace" --dry-run=client -o yaml | kubectl apply -f -
+  for sa in "$root_sa" "$tenant_sa" "$child_sa"; do
+    kubectl -n "$namespace" create serviceaccount "$sa" --dry-run=client -o yaml | kubectl apply -f -
+  done
+  # The AppRole and token logins of the optional overlay use the AppRole and token that OpenBao initializes itself with.
+  kubectl -n "$namespace" create secret generic live-connection-auth-approle --from-file=role-id=<(fixture role-id) \
+    --from-file=secret-id=<(fixture secret-id) --dry-run=client -o yaml | kubectl apply -f -
+  kubectl -n "$namespace" create secret generic live-connection-auth-token --from-file=token=<(fixture token) \
+    --dry-run=client -o yaml | kubectl apply -f -
+  # The kit's servers trust the OpenBao CA through the ConfigMap and Secret that they reference.
+  ca=$(kubectl -n openbao get configmap openbao-ca -o 'jsonpath={.data.ca\.crt}')
+  kubectl -n "$namespace" create configmap openbao-ca --from-literal=ca.crt="$ca" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl -n "$namespace" create secret generic live-connection-auth-ca --from-literal=ca.crt="$ca" \
+    --dry-run=client -o yaml | kubectl apply -f -
+  examples/live/create-secrets.sh --namespace "$namespace"
+  hack/e2e/postgres.sh "$namespace"
+  helm_status=0
+  wait "$helm_pid" || helm_status=$?
+  cat "$helm_log"
+  if [ "$helm_status" -ne 0 ]; then
+    err "helm upgrade --install failed"
+    exit 1
+  fi
+
+  exceptions=()
+  for f in test/livekit/exceptions/*.yaml; do
+    "$yq" -N '.notReady[] | select(.env != "dev") | .kind + "|" + (.name // "*") + "|" + ((.overlays // ["*"]) | join(",")) + "|" + (.reason | sub("\n"; " "))' "$f"
+  done >"$out_dir/exceptions.txt"
+  while IFS= read -r line; do exceptions+=("$line"); done <"$out_dir/exceptions.txt"
+  "$kustomize" build test/livekit/kind >"$rendered"
+  test/livekit/crl-fixture.sh "$rendered" "$namespace"
+  PLUGIN_SHA=$plugin_sha "$yq" -i '(select(.kind == "Plugin") | .spec.sha256) = strenv(PLUGIN_SHA)' "$rendered"
+  "$yq" -N 'select(.apiVersion | test("obco\.dev/")) | .kind + "|" + .metadata.name + "|" + .metadata.labels["live.obco.dev/overlay"]' "$rendered" >"$out_dir/inventory.txt"
+  [ -s "$out_dir/inventory.txt" ] || { err "empty live kit inventory"; exit 1; }
+
+  # Objects that cannot work on kind (the exceptions above) are not applied, so every applied object must get Ready.
+  skipped=()
+  while IFS='|' read -r kind name label; do
+    if reason=$(excuse "$kind" "${name#"$label"-}" "$(overlay_dir "$label")"); then skipped+=("$label|$kind|$name|$reason"); fi
+  done <"$out_dir/inventory.txt"
+
+  drop_skipped "$rendered"
+  # credentialConfig.ca_cert must match the CA key that create-secrets.sh generates into live-db-client-ca.
+  db_ca=$(kubectl -n "$namespace" get secret live-db-client-ca -o 'jsonpath={.data.ca\.crt}' | base64 -d)
+  DB_CA=$db_ca "$yq" -i '(select(.spec.caPrivateKeySecretRef.name == "live-db-client-ca") | .spec.credentialConfig.ca_cert) = strenv(DB_CA)' "$rendered"
+  printf '%s\n' "${skipped[@]}" >"$out_dir/exclusions.txt"
+  echo "not applied on kind: ${#skipped[@]} objects"
+  "$yq" -N 'select(.apiVersion | test("obco\.dev/")) | .kind + "." + (.apiVersion | split("/") | .[0]) + "/" + .metadata.name' "$rendered" >"$out_dir/applied.txt"
+  [ -s "$out_dir/applied.txt" ] || { err "no executable live kit objects"; exit 1; }
+  for label in "${labels[@]}"; do
+    grep -q "/$label-" "$out_dir/applied.txt" || { err "no executable objects for $label"; exit 1; }
+  done
+  kubectl apply -f "$rendered" >/dev/null
+}
+
+inventory() {
+  names=()
+  while IFS= read -r ref; do names+=("$ref"); done <"$out_dir/applied.txt"
+  types=$(cut -d/ -f1 "$out_dir/applied.txt" | sort -u | paste -sd, -)
+  skipped=()
+  while IFS= read -r line; do
+    if [[ -n $line ]]; then skipped+=("$line"); fi
+  done <"$out_dir/exclusions.txt"
+  [[ -n $types ]] || { err "empty applied inventory"; exit 1; }
+}
 
 # A child login reaches its own OpenBao namespace only: the child role logs in inside it, the tenant role at the root
 # with a policy limited to it. Each must write there and be refused at the root and in a sibling namespace.
-boundary_failed=0
-for login in "$tenant_ns|$child_role|$child_sa" "root|$tenant_role|$tenant_sa"; do
-  IFS='|' read -r login_ns role sa <<<"$login"
-  # shellcheck disable=SC2016 # expanded by the shell in the OpenBao pod
-  got=$(kubectl -n "$namespace" create token "$sa" --audience "$audience" |
-    kubectl -n openbao exec -i openbao-0 -- env BAO_ADDR=https://openbao-active.openbao.svc:8200 \
-      BAO_CACERT=/openbao/tls/ca.crt BAO_SKIP_VERIFY=false sh -c '
-      read -r jwt
-      ns() { if [ "$1" = root ]; then echo ""; else echo "$1"; fi; }
-      BAO_TOKEN=$(bao write -namespace="$(ns "$1")" -field=token auth/kubernetes/login role="$2" jwt="$jwt") || exit 1
-      export BAO_TOKEN
-      shift 2
-      for target in "$@"; do
-        if echo "path \"livekit-boundary\" { capabilities = [\"read\"] }" |
-          bao policy write -namespace="$(ns "$target")" livekit-boundary - >/dev/null 2>&1; then
-          echo "$target=allowed"
-        else
-          echo "$target=denied"
-        fi
-      done' sh "$login_ns" "$role" "$tenant_ns" root "$sibling_ns" | tr '\n' ' ') || got="login failed"
-  echo "login $login_ns/$role: $got"
-  [ "$got" = "$tenant_ns=allowed root=denied $sibling_ns=denied " ] || boundary_failed=1
-done
-
-# Prints the operator leader pod and its obco_writes_total by kind, one "<kind> <count>" line each.
-operator_writes() {
-  local holder pod pf body=""
-  holder=$(kubectl -n "$operator_ns" get lease openbao-config-operator.openbaoconfig.io -o 'jsonpath={.spec.holderIdentity}')
-  pod=${holder%%_*}
-  kubectl -n "$operator_ns" port-forward "pod/$pod" 18443:8443 >/dev/null 2>&1 &
-  pf=$!
-  for _ in $(seq 50); do
-    if body=$(curl -fsSk -H "Authorization: Bearer $metrics_token" https://127.0.0.1:18443/metrics 2>/dev/null); then break; fi
-    sleep 0.2
+boundaries() {
+  for login in "$tenant_ns|$child_role|$child_sa" "root|$tenant_role|$tenant_sa"; do
+    IFS='|' read -r login_ns role sa <<<"$login"
+    # shellcheck disable=SC2016 # expanded by the shell in the OpenBao pod
+    got=$(kubectl -n "$namespace" create token "$sa" --audience "$audience" |
+      kubectl -n openbao exec -i openbao-0 -- env BAO_ADDR=https://openbao-active.openbao.svc:8200 \
+        BAO_CACERT=/openbao/tls/ca.crt BAO_SKIP_VERIFY=false sh -c '
+        read -r jwt
+        ns() { if [ "$1" = root ]; then echo ""; else echo "$1"; fi; }
+        BAO_TOKEN=$(printf %s "$jwt" | bao write -namespace="$(ns "$1")" -field=token auth/kubernetes/login role="$2" jwt=-) || exit 1
+        export BAO_TOKEN
+        shift 2
+        for target in "$@"; do
+          if failure=$(echo "path \"livekit-boundary\" { capabilities = [\"read\"] }" |
+            bao policy write -namespace="$(ns "$target")" livekit-boundary - 2>&1); then
+            echo "$target=allowed"
+          elif echo "$failure" | grep -q "^Code: 403[.]"; then
+            echo "$target=denied"
+          else
+            exit 1
+          fi
+        done' sh "$login_ns" "$role" "$tenant_ns" root "$sibling_ns" | tr '\n' ' ') || got="login failed"
+    echo "login $login_ns/$role: $got"
+    [ "$got" = "$tenant_ns=allowed root=denied $sibling_ns=denied " ] || exit 1
   done
-  kill "$pf" 2>/dev/null || true
-  wait "$pf" 2>/dev/null || true
-  if [ -z "$body" ]; then
-    err "cannot read the metrics of $pod"
-    return 1
-  fi
-  echo "leader $pod"
-  awk -F'"' '/^obco_writes_total\{/ { n = split($3, v, " "); s[$2] += v[n] } END { for (k in s) print k, s[k] }' <<<"$body"
 }
 
-kubectl -n "$operator_ns" create serviceaccount livekit-metrics --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-kubectl create clusterrolebinding livekit-metrics --clusterrole=openbao-config-operator-metrics-reader \
-  --serviceaccount="$operator_ns:livekit-metrics" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-metrics_token=$(kubectl -n "$operator_ns" create token livekit-metrics)
-echo "switching root/full to Observe before the failover write baseline"
-"$kustomize" build examples/live/overlays/observe/full | "$yq" 'select(.spec.managementPolicy == "Observe")' >"$observed"
-test/livekit/crl-fixture.sh "$observed" "$namespace"
-PLUGIN_SHA=$plugin_sha "$yq" -i '(select(.kind == "Plugin") | .spec.sha256) = strenv(PLUGIN_SHA)' "$observed"
-drop_skipped "$observed"
-"$yq" -i '(select(.spec.connectionRef != null) | .spec.driftInterval) = "31s"' "$observed"
-kubectl apply -f "$observed" >/dev/null
-settle "after the Observe transition" true
-[ "${#failed[@]}" -eq 0 ] || exit 1
-operator_writes >"$writes_before"
-wait_openbao
-echo "deleting the active OpenBao node ${active[0]} after root/full entered Observe"
-kubectl -n openbao delete pod "${active[0]}" --wait=false
-# Refresh every generation without briefly reverting the observed objects to Manage.
-"$yq" -i 'select(.metadata.labels["live.obco.dev/overlay"] != "root-full")' "$rendered"
-"$yq" -i '(select(.spec.connectionRef != null) | .spec.driftInterval) = "31s"' "$rendered"
-kubectl apply -f "$rendered" >/dev/null
-"$yq" -i '(select(.spec.connectionRef != null) | .spec.driftInterval) = "32s"' "$observed"
-kubectl apply -f "$observed" >/dev/null
-wait_openbao
-settle "after the failover and Observe" true
-wait_openbao
-echo "OpenBao ready again, active node ${active[0]}"
-plugin_health
+# Prints the operator leader pod and its obco_writes_total by kind, one "<kind> <count>" line each.
+operator_writes() (
+  local holder pod pf port log metrics_token body
+  holder=$(kubectl -n "$operator_ns" get lease openbao-config-operator.openbaoconfig.io -o 'jsonpath={.spec.holderIdentity}')
+  pod=${holder%%_*}
+  [[ -n $pod && $pod != "$holder" ]] || { err "missing manager lease holder"; exit 1; }
+  log=$(mktemp)
+  kubectl -n "$operator_ns" port-forward --address=127.0.0.1 "pod/$pod" :8443 >"$log" 2>&1 &
+  pf=$!
+  trap 'kill "$pf" 2>/dev/null || true; wait "$pf" 2>/dev/null || true; rm -f "$log"' EXIT
+  for _ in $(seq 50); do
+    kill -0 "$pf" 2>/dev/null || { err "metrics port-forward exited"; exit 1; }
+    port=$(sed -nE 's/^Forwarding from 127[.]0[.]0[.]1:([0-9]+) -> 8443$/\1/p' "$log")
+    [[ -z $port ]] || break
+    sleep 0.2
+  done
+  [[ $port =~ ^[0-9]+$ ]] || { err "metrics port-forward not ready"; exit 1; }
+  metrics_token=$(kubectl -n "$operator_ns" create token livekit-metrics --duration=10m)
+  [[ -n $metrics_token ]] && kill -0 "$pf" || exit 1
+  # The manager generates a self-signed certificate. Only use the loopback tunnel above.
+  body=$(printf 'Authorization: Bearer %s\n' "$metrics_token" |
+    curl -q -fsSk --noproxy '*' --max-time 10 -H @- "https://127.0.0.1:$port/metrics") ||
+    { err "cannot read metrics of $pod"; exit 1; }
+  kill -0 "$pf" || exit 1
+  echo "leader $holder"
+  awk -F'"' '
+    /^obco_writes_total\{/ {
+      if ($0 !~ /^obco_writes_total\{kind="[A-Za-z0-9_-]+"\} [0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$/ || seen[$2]++) exit 1
+      split($3, v, " "); print $2, v[2]; count++
+    }
+    END { if (!count) exit 1 }
+  ' <<<"$body" | LC_ALL=C sort
+)
 
-operator_writes >"$writes_after"
-if [ "$(head -n1 "$writes_before")" != "$(head -n1 "$writes_after")" ]; then
-  err "the operator leader changed ($(head -n1 "$writes_before") -> $(head -n1 "$writes_after")), cannot compare its writes"
-  exit 1
-fi
-all_writes=$(awk 'NR == FNR { before[$1] = $2; next } $1 != "leader" && $2 > before[$1] { print $1 "=" $2 - before[$1] }' \
-  "$writes_before" "$writes_after" | sort | tr '\n' ' ')
-echo "OpenBao writes during the failover and Observe: ${all_writes:-none}"
-printf '\nOpenBao writes during the failover and Observe: %s\n' "${all_writes:-none}" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
-[ "${#failed[@]}" -eq 0 ] && [ "$boundary_failed" -eq 0 ] && [ -z "$all_writes" ]
+observe() {
+  plugin_sha=$(cat "$out_dir/plugins/sha256")
+  echo "switching root/full to Observe before the failover write baseline"
+  "$kustomize" build examples/live/overlays/observe/full | "$yq" 'select(.spec.managementPolicy == "Observe")' >"$observed"
+  test/livekit/crl-fixture.sh "$observed" "$namespace"
+  PLUGIN_SHA=$plugin_sha "$yq" -i '(select(.kind == "Plugin") | .spec.sha256) = strenv(PLUGIN_SHA)' "$observed"
+  drop_skipped "$observed"
+  "$yq" -i '(select(.spec.connectionRef != null) | .spec.driftInterval) = "31s"' "$observed"
+  kubectl apply -f "$observed" >/dev/null
+  settle "after the Observe transition" true
+  [ "${#failed[@]}" -eq 0 ] || exit 1
+  operator_writes >"$writes_before"
+}
+
+failover() {
+  wait_openbao
+  echo "deleting the active OpenBao node ${active[0]} after root/full entered Observe"
+  kubectl -n openbao delete pod "${active[0]}" --wait=false
+  # Refresh every generation without briefly reverting the observed objects to Manage.
+  "$yq" -i 'select(.metadata.labels["live.obco.dev/overlay"] != "root-full")' "$rendered"
+  "$yq" -i '(select(.spec.connectionRef != null) | .spec.driftInterval) = "31s"' "$rendered"
+  kubectl apply -f "$rendered" >/dev/null
+  "$yq" -i '(select(.spec.connectionRef != null) | .spec.driftInterval) = "32s"' "$observed"
+  kubectl apply -f "$observed" >/dev/null
+  wait_openbao
+  settle "after the failover and Observe" true
+  wait_openbao
+  echo "OpenBao ready again, active node ${active[0]}"
+  plugin_health
+
+  operator_writes >"$writes_after"
+  if ! cmp -s "$writes_before" "$writes_after"; then
+    err "manager leader or write counters changed during failover"
+    diff -u "$writes_before" "$writes_after" || true
+    exit 1
+  fi
+  echo "OpenBao writes during the failover and Observe: none" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+  [ "${#failed[@]}" -eq 0 ]
+}
+
+
+case $1 in
+  prepare) prepare ;;
+  ready)
+    inventory
+    settle "after apply" false
+    [ "${#failed[@]}" -eq 0 ] || exit 1
+    wait_openbao
+    plugin_health ;;
+  boundaries) boundaries ;;
+  observe) inventory; observe ;;
+  failover) inventory; failover ;;
+  *) exit 2 ;;
+esac

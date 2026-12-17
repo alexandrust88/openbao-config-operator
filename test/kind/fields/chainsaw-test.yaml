@@ -1,0 +1,403 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: runtime-fields
+spec:
+  concurrent: false
+  namespace: e2e-fields
+  namespaceTemplate:
+    metadata:
+      labels:
+        e2e.obco.dev/suite: e2e-fields
+  scenarios:
+    - name: root
+      bindings:
+        - name: scope
+          value: {cli: "-", target: auth/e2e-field-auth}
+    - name: child
+      bindings:
+        - name: scope
+          value: {cli: e2e-field-tenant, remote: e2e-field-tenant, target: e2e-field-tenant/auth/e2e-field-auth}
+  bindings:
+    - name: policy
+      value: (join('_', ['grant', $namespace, 'field-grant']))
+    - name: role
+      value: (join('_', [$policy, '0']))
+  steps:
+    - name: connect
+      use:
+        template: ../connection.yaml
+    - name: prepare-tenancy
+      try:
+        - create:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: BaoNamespace
+              metadata:
+                name: e2e-field-tenant
+                annotations: {obco.dev/allow-destructive-delete: "true"}
+              spec:
+                connectionRef: &connection {kind: ClusterBaoConnection, name: ($namespace)}
+                deletionPolicy: Delete
+        - assert:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: BaoNamespace
+              metadata: {name: e2e-field-tenant}
+              status: &ready
+                (conditions[?type == 'Ready'].status | [0]): "True"
+        - create:
+            file: identity.yaml
+        - script:
+            content: |
+              kubectl -n "$NAMESPACE" wait --for=condition=Ready --timeout=150s \
+                authmounts.sys.obco.dev/field-auth mfamethods.identity.obco.dev/field-totp \
+                identityentities.identity.obco.dev/field-entity identityentities.identity.obco.dev/field-alternate-entity \
+                identitygroups.identity.obco.dev/field-group identitygroups.identity.obco.dev/field-subgroup \
+                identitygroups.identity.obco.dev/field-external identitygroups.identity.obco.dev/field-alternate-external
+    - name: reject-selector-expressions
+      try:
+        - script:
+            env: &scope
+              - &remote {name: REMOTE, value: ($scope.cli)}
+            content: |
+              set -eu
+              manifest=$(jq -n --arg ns "$REMOTE" '{
+                apiVersion:"auth.obco.dev/v1alpha1", kind:"KubernetesAuthRole",
+                metadata:{name:"field-invalid-selector"},
+                spec:({
+                  connectionRef:{kind:"ClusterBaoConnection",name:env.NAMESPACE},
+                  mountPath:"e2e-field-auth", boundServiceAccountNames:["app"],
+                  boundServiceAccountNamespaceSelector:{
+                    matchLabels:{team:"a"}, matchExpressions:[{key:"team",operator:"In",values:["a"]}]
+                  }
+                } + if $ns == "-" then {} else {openbaoNamespace:$ns} end)
+              }')
+              for validation in strict false; do
+                if error=$(printf '%s' "$manifest" | kubectl -n "$NAMESPACE" create --validate="$validation" -f - 2>&1); then
+                  exit 1
+                fi
+                printf '%s' "$error" | grep -F 'matchExpressions is not supported by OpenBao; use matchLabels'
+              done
+              e2e-bao-absent "$REMOTE" auth/e2e-field-auth/role/field-invalid-selector
+        - error:
+            resource:
+              apiVersion: auth.obco.dev/v1alpha1
+              kind: KubernetesAuthRole
+              metadata: {name: field-invalid-selector}
+    - name: move-aliases
+      try:
+        - command: &resolve
+            entrypoint: ./resolve.sh
+            env: *scope
+            skipLogOutput: true
+            outputs:
+              - name: ids
+                value: (json_parse($stdout))
+        - create:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityEntityAlias
+              metadata: &entityAlias {name: field-entity-alias}
+              spec:
+                connectionRef: *connection
+                openbaoNamespace: ($scope.remote)
+                deletionPolicy: Delete
+                entityID: ($ids.entity)
+                mountAccessor: ($ids.accessor)
+                aliasName: field-entity-alias
+        - create:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityGroupAlias
+              metadata: &groupAlias {name: field-group-alias}
+              spec:
+                connectionRef: *connection
+                openbaoNamespace: ($scope.remote)
+                deletionPolicy: Delete
+                groupID: ($ids.external)
+                mountAccessor: ($ids.accessor)
+                aliasName: field-group-alias
+        - assert:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityEntityAlias
+              metadata: *entityAlias
+              status: *ready
+        - assert:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityGroupAlias
+              metadata: *groupAlias
+              status: *ready
+        - script:
+            content: |
+              kubectl -n "$NAMESPACE" get identityentityaliases.identity.obco.dev/field-entity-alias \
+                identitygroupaliases.identity.obco.dev/field-group-alias -o json |
+                jq -e '.items | map({key:.kind,value:.status.id}) | from_entries | select(length == 2 and all(.[]; length > 0))'
+            outputs:
+              - name: aliases
+                value: (json_parse($stdout))
+        - command: &observe
+            entrypoint: e2e-eventually
+            args: [./observe.sh]
+            env:
+              - *remote
+              - &entityPath
+                name: TARGET
+                value: (join('/', ['identity/entity-alias/id', $aliases.IdentityEntityAlias]))
+              - name: EXPECTED
+                value: (to_string({canonical_id:$ids.entity,mount_accessor:$ids.accessor}))
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - &groupPath
+                name: TARGET
+                value: (join('/', ['identity/group-alias/id', $aliases.IdentityGroupAlias]))
+              - name: EXPECTED
+                value: (to_string({canonical_id:$ids.external,mount_accessor:$ids.accessor}))
+        - patch:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityEntityAlias
+              metadata: *entityAlias
+              spec: {entityID: ($ids.alternate)}
+        - patch:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityGroupAlias
+              metadata: *groupAlias
+              spec: {groupID: ($ids.replacement)}
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - *entityPath
+              - name: EXPECTED
+                value: (to_string({canonical_id:$ids.alternate,mount_accessor:$ids.accessor}))
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - *groupPath
+              - name: EXPECTED
+                value: (to_string({canonical_id:$ids.replacement,mount_accessor:$ids.accessor}))
+    - name: remove-selected-memberships
+      try:
+        - command: *resolve
+        - create:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityGroupMembership
+              metadata: {name: field-entity-member}
+              spec:
+                connectionRef: *connection
+                openbaoNamespace: ($scope.remote)
+                deletionPolicy: Delete
+                groupID: ($ids.group)
+                entityID: ($ids.entity)
+        - create:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityGroupMembership
+              metadata: {name: field-group-member}
+              spec:
+                connectionRef: *connection
+                openbaoNamespace: ($scope.remote)
+                deletionPolicy: Delete
+                groupID: ($ids.group)
+                memberGroupID: ($ids.subgroup)
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - &members
+                name: TARGET
+                value: (join('/', ['identity/group/id', $ids.group]))
+              - name: EXPECTED
+                value: (to_string({member_entity_ids:[$ids.entity],member_group_ids:[$ids.subgroup]}))
+        - delete:
+            ref:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityGroupMembership
+              name: field-entity-member
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - *members
+              - name: EXPECTED
+                value: (to_string({member_entity_ids:`[]`,member_group_ids:[$ids.subgroup]}))
+        - delete:
+            ref:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: IdentityGroupMembership
+              name: field-group-member
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - *members
+              - name: EXPECTED
+                value: '{"member_entity_ids":[],"member_group_ids":[]}'
+    - name: clear-oidc-and-mfa-selections
+      try:
+        - command: *resolve
+        - create:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: OIDCAssignment
+              metadata: {name: field-assignment}
+              spec:
+                connectionRef: *connection
+                openbaoNamespace: ($scope.remote)
+                deletionPolicy: Delete
+                entities: [{entityID: ($ids.entity)}]
+                groups: [{groupID: ($ids.group)}]
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - &assignment {name: TARGET, value: identity/oidc/assignment/field-assignment}
+              - name: EXPECTED
+                value: (to_string({entity_ids:[$ids.entity],group_ids:[$ids.group]}))
+        - patch:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: OIDCAssignment
+              metadata: {name: field-assignment}
+              spec:
+                entities: []
+                groups: [{groupID: ($ids.subgroup)}]
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - *assignment
+              - name: EXPECTED
+                value: (to_string({entity_ids:`[]`,group_ids:[$ids.subgroup]}))
+        - create:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: MFALoginEnforcement
+              metadata: {name: field-enforcement}
+              spec:
+                connectionRef: *connection
+                openbaoNamespace: ($scope.remote)
+                deletionPolicy: Delete
+                mfaMethods: [{methodID: ($ids.method)}]
+                authMounts: [{mountAccessor: ($ids.accessor)}]
+                entities: [{entityID: ($ids.entity)}]
+                groups: [{groupID: ($ids.group)}]
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - &enforcement {name: TARGET, value: identity/mfa/login-enforcement/field-enforcement}
+              - name: EXPECTED
+                value: >-
+                  (to_string({mfa_method_ids:[$ids.method],auth_method_accessors:[$ids.accessor],
+                  identity_entity_ids:[$ids.entity],identity_group_ids:[$ids.group]}))
+        - patch:
+            resource:
+              apiVersion: identity.obco.dev/v1alpha1
+              kind: MFALoginEnforcement
+              metadata: {name: field-enforcement}
+              spec: {entities: [], groups: []}
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - *enforcement
+              - name: EXPECTED
+                value: >-
+                  (to_string({identity_entity_ids:`[]`,identity_group_ids:`[]`,
+                  auth_method_accessors:[$ids.accessor],mfa_method_ids:[$ids.method]}))
+    - name: grant-and-repair-role-quota
+      try:
+        - command: *resolve
+        - create:
+            resource:
+              apiVersion: access.obco.dev/v1alpha1
+              kind: AccessLevel
+              metadata: {name: field-reader}
+              spec: {data: [read], metadata: [list]}
+        - create:
+            resource:
+              apiVersion: access.obco.dev/v1alpha1
+              kind: AccessGrant
+              metadata: {name: field-grant}
+              spec:
+                connectionRef: *connection
+                openbaoNamespace: ($scope.remote)
+                deletionPolicy: Delete
+                mountAccessor: ($ids.accessor)
+                subjects: [{name: app, namespace: ($namespace)}]
+                rules: [{mount: secret, path: 'apps/{sa.name}/*', level: field-reader}]
+                tokenTTL: 7m
+        - assert:
+            resource:
+              apiVersion: access.obco.dev/v1alpha1
+              kind: AccessGrant
+              metadata: {name: field-grant}
+              status: *ready
+        - command:
+            <<: *observe
+            env:
+              - *remote
+              - name: TARGET
+                value: (join('/', ['auth/e2e-field-auth/role', $role]))
+              - name: EXPECTED
+                value: >-
+                  (to_string({bound_service_account_names:['app'],bound_service_account_namespaces:[$namespace],
+                  token_policies:[$policy],token_ttl:`420`}))
+        - script:
+            env:
+              - *remote
+              - {name: POLICY, value: ($policy)}
+              - {name: ACCESSOR, value: ($ids.accessor)}
+            content: |
+              e2e-bao "$REMOTE" read -field=policy "sys/policies/acl/$POLICY" |
+                grep -F "identity.entity.aliases.$ACCESSOR.metadata.service_account_name"
+        - create:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: RateLimitQuota
+              metadata: {name: field-quota}
+              spec:
+                connectionRef: *connection
+                deletionPolicy: Delete
+                path: ($scope.target)
+                role: ($role)
+                rate: "7.5"
+                interval: 9s
+                blockInterval: 2s
+                inheritable: false
+        - command:
+            <<: *observe
+            env:
+              - &root {name: REMOTE, value: "-"}
+              - &quota {name: TARGET, value: sys/quotas/rate-limit/field-quota}
+              - name: EXPECTED
+                value: (to_string({path:join('',[$scope.target,'/']),role:$role,rate:`7.5`,interval:`9`,block_interval:`2`}))
+        - patch:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: RateLimitQuota
+              metadata: {name: field-quota}
+              spec: {rate: "13", interval: 12s, blockInterval: null}
+        - command: &checkQuota
+            <<: *observe
+            env:
+              - *root
+              - *quota
+              - name: EXPECTED
+                value: (to_string({path:join('',[$scope.target,'/']),role:$role,rate:`13`,interval:`12`,block_interval:`0`}))
+        - script:
+            env:
+              - *quota
+              - {name: MOUNT, value: ($scope.target)}
+              - {name: ROLE, value: ($role)}
+            content: e2e-bao - write "$TARGET" "path=$MOUNT" "role=$ROLE" rate=99 interval=17
+        - command: *checkQuota

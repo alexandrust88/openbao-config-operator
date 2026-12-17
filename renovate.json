@@ -141,6 +141,12 @@
       ]
     },
     {
+      "description": "Update Chainsaw with its Linux and macOS checksums",
+      "matchPackageNames": ["kyverno/chainsaw"],
+      "groupName": "chainsaw",
+      "minimumReleaseAge": "7 days"
+    },
+    {
       "description": "Update the Argo CD installer, archive checksum and guide together",
       "matchManagers": [
         "custom.regex"

@@ -1,0 +1,14 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: dotdot
+  namespace: e2e-tenant-b
+spec:
+  connectionRef:
+    name: tenant-b
+  openbaoNamespace: ../tenant-a
+  name: app-b-dotdot
+  policy: |
+    path "secret/data/app" {
+      capabilities = ["read"]
+    }

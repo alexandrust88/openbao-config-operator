@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/gitops.yml'
       - 'hack/lab/gitops/**'
+      - 'hack/e2e/check-kind.sh'
+      - 'hack/e2e/check-report.py'
+      - 'test/kind/.chainsaw.yaml'
+      - 'test/gitops-kind/**'
       - 'hack/lab/charts.sha256'
       - 'hack/lab/install-chart.sh'
       - 'hack/lab/databases/common.py'
@@ -44,6 +48,11 @@ jobs:
       GITOPS_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
       GITOPS_REPOSITORY: https://github.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}.git
     steps:
+      - name: Audit runner activity
+        if: github.event.repository.private == false
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -57,20 +66,20 @@ jobs:
       - name: Check Argo CD chart pins and guide before cluster setup
         if: matrix.provider == 'argocd'
         run: python3 -B -m unittest discover -s hack/lab -p test_chart_pins.py
+      - name: Validate GitOps regression
+        run: |
+          make chainsaw
+          bin/chainsaw lint test -f "test/gitops-kind/$PROVIDER/chainsaw-test.yaml"
       - name: Exercise the documented GitOps command
         run: |
           set -o pipefail
           make "lab-$PROVIDER" 2>&1 | tee "$RUNNER_TEMP/gitops.log"
-      - name: Delete the disposable cluster
-        if: always()
-        run: |
-          if [ -x bin/kind ]; then
-            bin/kind delete cluster --name "obco-gitops-$PROVIDER"
-          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: gitops-${{ matrix.provider }}-results
-          path: ${{ runner.temp }}/gitops.log
+          path: |
+            ${{ runner.temp }}/gitops.log
+            ${{ runner.temp }}/gitops.xml
           retention-days: 7
           if-no-files-found: warn

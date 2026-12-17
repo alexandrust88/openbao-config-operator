@@ -1,0 +1,35 @@
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoConnection
+metadata: {namespace: e2e-tenant-a, name: tenant-a}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "True"
+---
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoConnection
+metadata: {namespace: e2e-tenant-a, name: a-only}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "True"
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {namespace: e2e-tenant-a, name: app}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "True"
+---
+apiVersion: secrets.obco.dev/v1alpha1
+kind: KVSecret
+metadata: {namespace: e2e-tenant-a, name: app}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "True"
+---
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoConnection
+metadata: {namespace: e2e-tenant-b, name: tenant-b}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "True"
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata: {namespace: e2e-tenant-b, name: app}
+status:
+  (conditions[?type == 'Ready'].status | [0]): "True"

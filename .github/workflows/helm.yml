@@ -7,6 +7,10 @@ on:
       - config/crd/**
       - config/rbac/**
       - hack/chart/**
+      - test/helm-kind/lifecycle/**
+      - hack/e2e/check-kind.sh
+      - hack/e2e/check-report.py
+      - test/kind/.chainsaw.yaml
       - hack/ci/local-image.sh
       - gitops/flux/operator/source.yaml
       - hack/release/package-chart.sh
@@ -22,6 +26,10 @@ on:
       - config/crd/**
       - config/rbac/**
       - hack/chart/**
+      - test/helm-kind/lifecycle/**
+      - hack/e2e/check-kind.sh
+      - hack/e2e/check-report.py
+      - test/kind/.chainsaw.yaml
       - hack/ci/local-image.sh
       - gitops/flux/operator/source.yaml
       - hack/release/package-chart.sh
@@ -141,6 +149,11 @@ jobs:
           build-profile: manager
           tool-set: kind-helm
 
+      - name: Validate the lifecycle suite
+        run: |
+          make chainsaw
+          bin/chainsaw lint test -f test/helm-kind/lifecycle/chainsaw-test.yaml
+          shellcheck hack/chart/lifecycle.sh test/helm-kind/lifecycle/phase.sh
       - name: Create kind cluster and build the operator image
         env:
           ARTIFACTS_DIR: ${{ runner.temp }}/helm-lifecycle
@@ -157,27 +170,6 @@ jobs:
           [ "$setup_status" -eq 0 ]
           bin/kind load docker-image "$IMAGE" --name "$KIND_CLUSTER"
 
-      - name: Enforce restricted Pod Security during installs and upgrades
-        env:
-          NAMESPACE: openbao-config-operator
-        run: |
-          k=(kubectl --context "kind-$KIND_CLUSTER")
-          "${k[@]}" create namespace "$NAMESPACE"
-          "${k[@]}" label namespace "$NAMESPACE" pod-security.kubernetes.io/enforce=restricted
-          if out=$("${k[@]}" run root-probe -n "$NAMESPACE" --image="$IMAGE" --dry-run=server \
-              --overrides='{"spec":{"securityContext":{"runAsUser":0}}}' 2>&1); then
-            echo "::error::Admission accepted the root probe"
-            exit 1
-          fi
-          grep -F 'violates PodSecurity "restricted' <<<"$out"
-
-      - name: Validate all rendered CRDs with the Kubernetes API server
-        run: |
-          bin/helm template operator charts/openbao-config-operator --set pluginKinds.enabled=true |
-            bin/yq -e 'select(.kind == "CustomResourceDefinition")' |
-            kubectl --context "kind-$KIND_CLUSTER" create --dry-run=server --validate=strict -f -
-
-      # Package, install, upgrade from the pinned released chart, roll back, uninstall; diagnostics land in ARTIFACTS_DIR.
       - name: Run the chart lifecycle
         env:
           ARTIFACTS_DIR: ${{ runner.temp }}/helm-lifecycle
@@ -193,6 +185,7 @@ jobs:
             ${{ runner.temp }}/helm-lifecycle/setup.log
             ${{ runner.temp }}/helm-lifecycle/lifecycle.log
             ${{ runner.temp }}/helm-lifecycle/diagnostics.log
+            ${{ runner.temp }}/helm-lifecycle/junit.xml
           retention-days: 14
           if-no-files-found: warn
 

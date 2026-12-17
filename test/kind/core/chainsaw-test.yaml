@@ -1,0 +1,174 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core
+spec:
+  concurrent: false
+  steps:
+    - name: verify-tls-and-active-routing
+      try:
+        - script:
+            content: python3 -B ha.py tls
+    - name: verify-manager-security
+      try:
+        - assert:
+            resource: &deployment
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: openbao-config-operator
+                namespace: openbao-config-operator
+              status:
+                readyReplicas: 2
+        - assert:
+            resource:
+              apiVersion: v1
+              kind: ServiceAccount
+              metadata:
+                name: openbao-config-operator
+                namespace: openbao-config-operator
+              automountServiceAccountToken: false
+        - assert:
+            resource:
+              apiVersion: coordination.k8s.io/v1
+              kind: Lease
+              metadata:
+                name: openbao-config-operator.openbaoconfig.io
+                namespace: openbao-config-operator
+              spec:
+                (length(holderIdentity) > `0`): true
+        - script:
+            content: |
+              set -eu
+              kubectl -n "$E2E_OPERATOR_NAMESPACE" get secret openbao-config-operator-hash-key -o name
+              python3 -B security.py
+    - name: authenticate-tenant
+      try:
+        - apply:
+            file: tenant.yaml
+        - assert:
+            resource:
+              apiVersion: core.obco.dev/v1alpha1
+              kind: BaoServer
+              metadata:
+                name: openbao-e2e
+              status: &ready
+                (conditions[?type == 'Ready'].status | [0]): "True"
+        - assert:
+            resource:
+              apiVersion: core.obco.dev/v1alpha1
+              kind: BaoConnection
+              metadata: {name: openbao, namespace: e2e-tenant}
+              status:
+                <<: *ready
+                authenticated: true
+    - name: create-and-read-back
+      try:
+        - script:
+            content: |
+              set -eu
+              existing=$(kubectl -n e2e-tenant get kvsecrets.secrets.obco.dev e2e-app --ignore-not-found -o name)
+              test -z "$existing"
+              e2e-bao - kv metadata delete -mount=secret e2e/app
+              e2e-eventually e2e-bao-absent - secret/metadata/e2e/app
+        - apply:
+            file: resources.yaml
+        - assert:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: ACLPolicy
+              metadata: {name: e2e-policy, namespace: e2e-tenant}
+              status: *ready
+        - assert:
+            resource:
+              apiVersion: secrets.obco.dev/v1alpha1
+              kind: KVSecret
+              metadata: {name: e2e-app, namespace: e2e-tenant}
+              status:
+                <<: *ready
+                pathCreated: true
+        - assert:
+            resource:
+              apiVersion: core.obco.dev/v1alpha1
+              kind: BaoEndpoint
+              metadata: {name: e2e-password-policy, namespace: e2e-tenant}
+              status: *ready
+        - script:
+            content: |
+              set -eu
+              e2e-bao - policy read e2e-policy | grep -Fq 'path "secret/data/e2e/app"'
+              e2e-bao - read -field=policy sys/policies/password/e2e-endpoint | grep -Fq 'length = 24'
+              test "$(e2e-bao - kv get -mount=secret -field=username e2e/app)" = app
+              test "$(e2e-bao - kv get -mount=secret -field=password e2e/app)" = e2e-password-not-real
+              test "$(e2e-bao - read -field=current_version secret/metadata/e2e/app)" = 1
+    - name: repair-drift
+      try:
+        - script: &repair
+            content: |
+              set -eu
+              e2e-bao - policy delete e2e-policy
+              e2e-eventually sh -ec 'e2e-bao - policy read e2e-policy | grep -Fq "path \"secret/data/e2e/app\""'
+    - name: rotate-once-and-stay-idle
+      try:
+        - patch:
+            resource:
+              apiVersion: v1
+              kind: Secret
+              metadata: {name: e2e-app, namespace: e2e-tenant}
+              stringData: {password: rotated-not-real}
+        - script:
+            content: |
+              set -eu
+              e2e-eventually sh -ec 'test "$(e2e-bao - kv get -mount=secret -field=password e2e/app)" = rotated-not-real'
+              for i in 0 1 2 3 4 5; do
+                if [ "$i" != 0 ]; then sleep "$((E2E_DRIFT_SECONDS / 2))"; fi
+                test "$(e2e-bao - read -field=current_version secret/metadata/e2e/app)" = 2
+              done
+    - name: replace-raft-leader
+      try:
+        - script:
+            timeout: 7m
+            content: |
+              set -eu
+              python3 -B ha.py raft
+              test "$(e2e-bao - kv get -mount=secret -field=password e2e/app)" = rotated-not-real
+        - script: *repair
+        - patch:
+            resource:
+              apiVersion: v1
+              kind: Secret
+              metadata: {name: e2e-app, namespace: e2e-tenant}
+              stringData: {password: after-failover-not-real}
+        - script:
+            content: |
+              e2e-eventually sh -ec 'test "$(e2e-bao - kv get -mount=secret -field=password e2e/app)" = after-failover-not-real'
+    - name: replace-manager-leader
+      try:
+        - script:
+            timeout: 6m
+            content: python3 -B ha.py manager
+        - script: *repair
+        - assert:
+            resource: *deployment
+        - script:
+            content: python3 -B -c 'from security import check_pods; check_pods()'
+    - name: destroy-history-through-cutoff
+      try:
+        - script:
+            content: |
+              set -eu
+              test "$(kubectl -n e2e-tenant get kvsecrets.secrets.obco.dev e2e-app -o jsonpath='{.status.pathCreated}')" = true
+              cutoff=$(e2e-bao - read -field=current_version secret/metadata/e2e/app)
+              test "$cutoff" = 3
+              kubectl delete -f resources.yaml --timeout=2m
+              e2e-bao-absent - sys/policies/acl/e2e-policy
+              e2e-bao-absent - sys/policies/password/e2e-endpoint
+              last=$((cutoff + 1))
+              e2e-bao - kv metadata get -format=json -mount=secret e2e/app |
+                jq -e --argjson last "$last" '.data.current_version == $last and
+                  all(range(1; $last + 1) as $n | .data.versions[$n|tostring]; .destroyed == true)'
+              for n in $(seq 1 "$last"); do
+                e2e-bao - kv get -format=json -version="$n" -mount=secret e2e/app |
+                  jq -e --argjson n "$n" '.data | has("data") and .data == null and
+                    .metadata.destroyed == true and .metadata.version == $n'
+              done

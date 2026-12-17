@@ -31,7 +31,7 @@ that triggered the build. Weekly runs check the latest stable release. Manual ru
 accept an optional tag. Pull requests use the pinned [v1.0.0](https://github.com/alexandrust88/openbao-config-operator/releases/tag/v1.0.0)
 digest without a GitHub token.
 
-The test submits server-side dry-run Pods. No operator credentials or OpenBao server
+Chainsaw submits server-side dry-run Pods. No operator credentials or OpenBao server
 are needed. Expect a denial for an unrelated image and admission for the published
 operator. Kyverno also rejects a tag-only reference. The test then changes the required
 SBOM type, provenance type and signing workflow separately. Each change must cause a
@@ -40,6 +40,9 @@ Restoring the original policy must admit the same digest again.
 
 A webhook timeout or registry outage fails the test. Check connectivity to GHCR and
 Sigstore before changing the policy. The script deletes its cluster on exit.
+GitHub Actions attaches the step results as the `admission-kyverno` or
+`admission-sigstore` artifact. Local runs write the same JUnit report to
+`.tmp/admission-<controller>/junit.xml`.
 
 ## Adapt the examples
 

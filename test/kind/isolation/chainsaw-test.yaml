@@ -1,0 +1,132 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: tenant-isolation
+spec:
+  concurrent: false
+  skipDelete: true
+  timeouts:
+    assert: 3m
+  steps:
+    - name: provision-tenants
+      try:
+        - apply:
+            file: platform.yaml
+        - script:
+            timeout: 10m
+            content: |
+              set -eu
+              kubectl -n e2e-tenant-a create secret generic app-a --from-literal=username=app-a
+              kubectl wait --for=condition=Ready --timeout=5m \
+                baoservers.core.obco.dev/e2e-isolation baoservers.core.obco.dev/e2e-isolation-tenant-a-only \
+                clusterbaoconnections.core.obco.dev/e2e-isolation-platform
+              kubectl -n e2e-platform wait --all --timeout=5m --for=condition=Ready \
+                baonamespaces.sys.obco.dev,authmounts.sys.obco.dev,secretsmounts.sys.obco.dev,kubernetesauthconfigs.auth.obco.dev,kubernetesauthroles.auth.obco.dev,aclpolicies.sys.obco.dev
+              for ns in tenant-a tenant-b; do
+                e2e-bao "$ns" read -field=policy sys/policies/acl/tenant | grep -F 'path "sys/policies/acl/app-*"'
+                test "$(e2e-bao "$ns" read -field=audience auth/kubernetes/role/operator)" = openbao
+                test "$(e2e-bao "$ns" read -field=kubernetes_host auth/kubernetes/config)" = https://kubernetes.default.svc
+              done
+      cleanup:
+        - command:
+            entrypoint: bash
+            args: [cleanup.sh]
+            timeout: 16m
+    - name: verify-independent-logins-and-writes
+      try:
+        - apply:
+            file: tenants.yaml
+        - assert:
+            file: ready.yaml
+        - script:
+            content: |
+              set -eu
+              for id in a b; do
+                e2e-bao "tenant-$id" read -field=policy "sys/policies/acl/app-$id" | grep -F 'path "secret/data/app"'
+              done
+              test "$(e2e-bao tenant-a kv get -mount=secret -field=username app)" = app-a
+              e2e-bao-absent - sys/policies/acl/app-a
+              e2e-bao-absent tenant-b sys/policies/acl/app-a
+    - name: reject-traversal-and-prune-foreign-references
+      try:
+        - script:
+            content: |
+              set -eu
+              if result=$(kubectl apply -f dotdot.yaml 2>&1); then exit 1; fi
+              echo "$result" | grep -F spec.openbaoNamespace | grep -F 'should match'
+              reject() {
+                if result=$(kubectl create --validate=strict -f "$1" 2>&1); then exit 1; fi
+                echo "$result" | grep -F "unknown field \"$2\""
+                kubectl create --validate=false -f "$1"
+              }
+              reject foreign-secret.yaml 'spec.dataFrom[0].secretRef.namespace'
+              reject borrowed-sa.yaml 'spec.auth.kubernetes.serviceAccountRef.namespace'
+        - error:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: ACLPolicy
+              metadata: {namespace: e2e-tenant-b, name: dotdot}
+        - apply:
+            file: via-borrowed-sa.yaml
+    - name: deny-cross-tenant-access-and-privilege-escalation
+      try:
+        - assert:
+            file: denied.yaml
+        - command:
+            entrypoint: bash
+            args: [check-drift.sh]
+            timeout: 2m
+    - name: revoke-cached-login
+      try:
+        - script:
+            content: |
+              set -eu
+              kubectl label namespace e2e-tenant-b e2e.obco.dev/isolation- >/dev/null
+              e2e-bao tenant-b read -field=policy sys/policies/acl/app-b
+            outputs:
+              - name: previousPolicy
+                value: ($stdout)
+        - assert:
+            resource:
+              apiVersion: core.obco.dev/v1alpha1
+              kind: BaoConnection
+              metadata: {namespace: e2e-tenant-b, name: tenant-b}
+              status:
+                authenticated: false
+                (conditions[?type == 'Ready'].reason | [0]): ConnectionDenied
+        - patch:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: ACLPolicy
+              metadata: {namespace: e2e-tenant-b, name: app}
+              spec:
+                policy: 'path "secret/data/after-regrant" { capabilities = ["read"] }'
+        - assert:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: ACLPolicy
+              metadata: {namespace: e2e-tenant-b, name: app}
+              ((status.conditions[?type == 'Synced'].observedGeneration | [0]) == metadata.generation): true
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "False"
+                (conditions[?type == 'Synced'].reason | [0]): ConnectionNotReady
+        - script:
+            content: e2e-bao tenant-b read -field=policy sys/policies/acl/app-b
+            check:
+              ($error == null): true
+              ($stdout == $previousPolicy): true
+      finally:
+        - script:
+            content: kubectl label namespace e2e-tenant-b e2e.obco.dev/isolation=tenant --overwrite
+    - name: resume-only-after-readmission
+      try:
+        - assert:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: ACLPolicy
+              metadata: {namespace: e2e-tenant-b, name: app}
+              (status.observedGeneration == metadata.generation): true
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+        - script:
+            content: e2e-bao tenant-b read -field=policy sys/policies/acl/app-b | grep -F 'path "secret/data/after-regrant"'

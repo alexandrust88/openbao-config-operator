@@ -1,0 +1,41 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: lab-eso
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: deploy-external-secrets
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 15m
+            args: ["hack/lab/eso-up.sh"]
+    - name: verify-externalsecret-readiness
+      try:
+        - assert:
+            resource:
+              apiVersion: external-secrets.io/v1
+              kind: ExternalSecret
+              metadata:
+                namespace: obco-lab-alpha
+                name: application
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+        - assert:
+            resource:
+              apiVersion: external-secrets.io/v1
+              kind: ExternalSecret
+              metadata:
+                namespace: obco-lab-beta
+                name: application
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+    - name: exercise-rotation-and-isolation
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 15m
+            args: ["hack/lab/eso-test.sh"]

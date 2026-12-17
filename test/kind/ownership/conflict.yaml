@@ -1,0 +1,54 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: reject-competing-owner
+spec:
+  try:
+    - script:
+        content: e2e-bao - policy read e2e-falcon-alpha
+        check:
+          ($error == null && contains($stdout, '"read"')): true
+        outputs:
+          - {name: original, value: (trim_space($stdout))}
+    - create:
+        resource:
+          apiVersion: ($api)
+          kind: ($kind)
+          metadata:
+            name: e2e-policy-contender
+            annotations: {obco.dev/allow-destructive-delete: "true"}
+          spec: ($desired)
+    - assert:
+        resource:
+          apiVersion: ($api)
+          kind: ($kind)
+          metadata: {name: e2e-policy-contender}
+          status:
+            (conditions[?type == 'Synced'].reason | [0]): Conflict
+            (conditions[?type == 'Ready'].status | [0]): "False"
+            (acquired == null && path == null && serverID == null): true
+    - script:
+        env:
+          - {name: ORIGINAL, value: ($original)}
+        content: |
+          set -eu
+          remaining=$((E2E_DRIFT_SECONDS * 5 / 2))
+          while :; do
+            test "$(e2e-bao - policy read e2e-falcon-alpha)" = "$ORIGINAL"
+            [ "$remaining" -gt 0 ] || break
+            sleep 5
+            remaining=$((remaining - 5))
+          done
+    - delete:
+        ref: {apiVersion: ($api), kind: ($kind), name: e2e-policy-contender}
+    - script:
+        content: e2e-bao - policy read e2e-falcon-alpha
+        check:
+          ($error == null && trim_space($stdout) == $original): true
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: e2e-falcon-alpha}
+          status:
+            (conditions[?type == 'Ready'].status | [0]): "True"

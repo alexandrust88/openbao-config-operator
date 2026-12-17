@@ -43,7 +43,7 @@ statefulset=$(lab_kubectl -n openbao get statefulset openbao --ignore-not-found 
 configmap=$(lab_kubectl -n openbao get configmap openbao --ignore-not-found -o name)
 if [[ -z $statefulset && -z $configmap ]]; then
   hack/e2e/tls.sh
-  lab_kubectl apply -f hack/e2e/openbao.yaml -f test/e2e/testdata/openbao-auth.yaml
+  lab_kubectl apply -f hack/e2e/openbao.yaml -f hack/e2e/openbao-auth.yaml
   lab_kubectl -n openbao label statefulset/openbao configmap/openbao "lab.obco.dev/cluster=$cluster"
 elif [[ -n $statefulset && -n $configmap ]]; then
   # Add-ons can extend the config and image; never replace them with the base fixture on reuse.

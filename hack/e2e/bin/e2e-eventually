@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+deadline=$((SECONDS + 150))
+until "$@" 2>/dev/null; do
+  if (( SECONDS >= deadline )); then
+    echo "timed out waiting for $1" >&2
+    exit 1
+  fi
+  sleep 2
+done

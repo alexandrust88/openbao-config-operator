@@ -1,0 +1,138 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: policies
+spec:
+  bindings:
+    - name: orphan
+      value: (join('-', ['e2e-lifecycle', $scope, 'orphan']))
+    - name: removed
+      value: (join('-', ['e2e-lifecycle', $scope, 'delete']))
+    - name: adopt
+      value: (join('-', ['e2e-lifecycle', $scope, 'adopt']))
+    - name: readOnly
+      value: ({policy:'path "secret/data/lifecycle" { capabilities = ["read"] }'})
+    - name: readList
+      value: ({policy:'path "secret/data/lifecycle" { capabilities = ["read", "list"] }'})
+  try:
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($orphan)}
+          spec: &keep (merge($target, $readOnly, {deletionPolicy:'Orphan'}))
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($removed)}
+          spec: (merge($target, $readOnly))
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($adopt)}
+          spec: *keep
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($orphan)}
+          status: &ready
+            (conditions[?type == 'Ready'].status | [0]): "True"
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($removed)}
+          status: *ready
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($adopt)}
+          status: *ready
+    - script:
+        env: &names
+          - {name: REMOTE, value: ($remote)}
+          - {name: ORPHAN, value: ($orphan)}
+          - {name: REMOVED, value: ($removed)}
+          - {name: ADOPT, value: ($adopt)}
+        content: |
+          set -eu
+          e2e-bao "$REMOTE" read -field=policy "sys/policies/acl/$REMOVED" >/dev/null
+          e2e-bao "$REMOTE" read -field=policy "sys/policies/acl/$ORPHAN"
+        outputs:
+          - {name: retained, value: ($stdout)}
+    - script:
+        env: *names
+        content: e2e-bao "$REMOTE" read -field=policy "sys/policies/acl/$ADOPT"
+        outputs:
+          - {name: beforeAdoption, value: ($stdout)}
+    - delete:
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: ACLPolicy, name: ($removed)}
+    - delete:
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: ACLPolicy, name: ($orphan)}
+    - delete:
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: ACLPolicy, name: ($adopt)}
+    - script:
+        timeout: 180s
+        env: *names
+        content: |
+          set -eu
+          e2e-eventually e2e-bao-absent "$REMOTE" "sys/policies/acl/$REMOVED"
+          e2e-bao "$REMOTE" read -field=policy "sys/policies/acl/$ORPHAN"
+        check:
+          ($error == null && $stdout == $retained): true
+    - create:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($adopt)}
+          spec: (merge($target, $readList))
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($adopt)}
+          status:
+            (conditions[?type == 'Synced'].reason | [0]): Conflict
+            (acquired == null): true
+    - script:
+        env: *names
+        content: e2e-bao "$REMOTE" read -field=policy "sys/policies/acl/$ADOPT"
+        check:
+          ($error == null && $stdout == $beforeAdoption): true
+    - patch:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($adopt)}
+          spec: {creationPolicy: Adopt}
+    - assert:
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: ACLPolicy
+          metadata: {name: ($adopt)}
+          status:
+            acquired: Adopted
+            (conditions[?type == 'Ready'].status | [0]): "True"
+    - script:
+        env: *names
+        content: e2e-bao "$REMOTE" read -field=policy "sys/policies/acl/$ADOPT"
+        check:
+          ($error == null && contains($stdout, '"list"')): true
+    - delete:
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: ACLPolicy, name: ($adopt)}
+    - script:
+        env: *names
+        content: e2e-bao-absent "$REMOTE" "sys/policies/acl/$ADOPT"
+  cleanup:
+    - script:
+        env: *names
+        content: |
+          if [ "$REMOTE" = - ]; then
+            set -eu
+            e2e-bao - policy delete "$ORPHAN"
+            e2e-bao - policy delete "$ADOPT"
+          fi

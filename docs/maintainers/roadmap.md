@@ -43,7 +43,7 @@ current engine and are retrofitted to its rules as the engine lands.
 
 | phase | scope | exit test | release | state |
 |-------|-------|-----------|---------|-------|
-| 1 | engine and tenant boundary: `BaoServer`, connections, field classes, ownership and path index, observe mode, write-once fields, write circuit breaker, `ACLPolicy`, `BaoEndpoint`, chart, CI | no-write and default tests for built-in kinds; a namespaced connection cannot reach the operator identity (e2e); the self-init example boots with no root token left | next | conformance done (no-write and default tests on pull requests); operator-identity e2e done (`test/e2e/isolation_test.go`); self-init CI gate open |
+| 1 | engine and tenant boundary: `BaoServer`, connections, field classes, ownership and path index, observe mode, write-once fields, write circuit breaker, `ACLPolicy`, `BaoEndpoint`, chart, CI | no-write and default tests for built-in kinds; a namespaced connection cannot reach the operator identity (e2e); the self-init example boots with no root token left | next | conformance done (no-write and default tests on pull requests); operator-identity e2e done (`test/kind/isolation/chainsaw-test.yaml`); self-init CI gate open |
 | 2 | tenant and cluster onboarding: `BaoNamespace`, mounts, Kubernetes, JWT and AppRole auth, `TokenRole`, `KubernetesSecrets*` | one commit onboards a tenant namespace and a remote cluster, including dynamic tokens | next | kinds done; exit test open |
 | 3 | identity with the ownership marker | wiping status then reconciling makes zero writes for marked kinds | next | kinds and marker done; exit test open |
 | 4 | secrets engines, the rest of sys, OIDC and MFA | 10,000 objects hold a 1 h drift interval inside the request budget | after next | kinds done; scale test open |
@@ -70,7 +70,7 @@ from Git rebuilds ownership.
 
 | item | source | help wanted |
 |------|--------|-------------|
-| phase 1 exit test: the self-init example as a CI gate (the operator-identity e2e test is done: `test/e2e/isolation_test.go`) | [BL-012](../project/backlog.md#bl-012-remaining-v2-rule-gaps) | |
+| phase 1 exit test: the self-init example as a CI gate (the operator-identity e2e test is done: `test/kind/isolation/chainsaw-test.yaml`) | [BL-012](../project/backlog.md#bl-012-remaining-v2-rule-gaps) | |
 | phase 2 exit test: one commit onboards a tenant namespace and a remote cluster, including dynamic tokens | [phases](#phases) | |
 | phase 3 exit test: wiping status then reconciling makes zero writes for marked kinds | [phases](#phases) | |
 | restore without status: ownership of memberships and access children rebuilt from the server-side marker | [BL-011](../project/backlog.md#bl-011-restore-without-status-chart-attestation) | |

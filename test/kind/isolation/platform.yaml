@@ -1,0 +1,272 @@
+# The platform side of the tenant isolation test: two tenant namespaces in Kubernetes and in OpenBao, each with its
+# own kubernetes auth mount, role and policy, configured through the operator with a ClusterBaoConnection that
+# logs in as the operator (admin) and admits only e2e-platform.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: e2e-platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: e2e-tenant-a
+  labels:
+    e2e.obco.dev/isolation: tenant
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: e2e-tenant-b
+  labels:
+    e2e.obco.dev/isolation: tenant
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: obco-a
+  namespace: e2e-tenant-a
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: obco-b
+  namespace: e2e-tenant-b
+---
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoServer
+metadata:
+  name: e2e-isolation
+spec:
+  address: (env('E2E_BAO_ADDR'))
+  caBundle:
+    configMapRef:
+      name: openbao-ca
+      namespace: (env('E2E_BAO_NAMESPACE'))
+      key: ca.crt
+  allowedNamespaces:
+    matchLabels:
+      e2e.obco.dev/isolation: tenant
+  allowedAudiences:
+    - openbao
+---
+apiVersion: core.obco.dev/v1alpha1
+kind: BaoServer
+metadata:
+  name: e2e-isolation-tenant-a-only
+spec:
+  address: (env('E2E_BAO_ADDR'))
+  caBundle:
+    configMapRef:
+      name: openbao-ca
+      namespace: (env('E2E_BAO_NAMESPACE'))
+      key: ca.crt
+  allowedNamespaces:
+    matchLabels:
+      kubernetes.io/metadata.name: e2e-tenant-a
+  allowedAudiences:
+    - openbao
+---
+apiVersion: core.obco.dev/v1alpha1
+kind: ClusterBaoConnection
+metadata:
+  name: e2e-isolation-platform
+spec:
+  serverRef:
+    name: e2e-isolation
+  auth:
+    kubernetes:
+      role: (env('E2E_OPERATOR_NAMESPACE'))
+      injectedIdentity: {}
+  allowedNamespaces:
+    matchLabels:
+      kubernetes.io/metadata.name: e2e-platform
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: BaoNamespace
+metadata:
+  name: tenant-a
+  namespace: e2e-platform
+  annotations:
+    obco.dev/allow-destructive-delete: "true"
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  deletionPolicy: Delete
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: BaoNamespace
+metadata:
+  name: tenant-b
+  namespace: e2e-platform
+  annotations:
+    obco.dev/allow-destructive-delete: "true"
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  deletionPolicy: Delete
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: tenant-a-kubernetes
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-a
+  path: kubernetes
+  type: kubernetes
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: tenant-b-kubernetes
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-b
+  path: kubernetes
+  type: kubernetes
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: tenant-a-secret
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-a
+  path: secret
+  type: kv-v2
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: SecretsMount
+metadata:
+  name: tenant-b-secret
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-b
+  path: secret
+  type: kv-v2
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: KubernetesAuthConfig
+metadata:
+  name: tenant-a-kubernetes
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-a
+  mountPath: kubernetes
+  kubernetesHost: https://kubernetes.default.svc
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: KubernetesAuthConfig
+metadata:
+  name: tenant-b-kubernetes
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-b
+  mountPath: kubernetes
+  kubernetesHost: https://kubernetes.default.svc
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: tenant-a-tenant
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-a
+  name: tenant
+  policy: |
+    path "sys/policies/acl/app-*" {
+      capabilities = ["create", "read", "update", "delete"]
+    }
+    path "secret/data/*" {
+      capabilities = ["create", "read", "update", "delete"]
+    }
+    path "secret/metadata/*" {
+      capabilities = ["read", "delete"]
+    }
+---
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: tenant-b-tenant
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-b
+  name: tenant
+  policy: |
+    path "sys/policies/acl/app-*" {
+      capabilities = ["create", "read", "update", "delete"]
+    }
+    path "secret/data/*" {
+      capabilities = ["create", "read", "update", "delete"]
+    }
+    path "secret/metadata/*" {
+      capabilities = ["read", "delete"]
+    }
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: KubernetesAuthRole
+metadata:
+  name: tenant-a-operator
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-a
+  mountPath: kubernetes
+  name: operator
+  boundServiceAccountNames:
+    - obco-a
+  boundServiceAccountNamespaces:
+    - e2e-tenant-a
+  audience: openbao
+  tokenPolicies:
+    - tenant
+  tokenTTL: 10m
+---
+apiVersion: auth.obco.dev/v1alpha1
+kind: KubernetesAuthRole
+metadata:
+  name: tenant-b-operator
+  namespace: e2e-platform
+spec:
+  connectionRef:
+    kind: ClusterBaoConnection
+    name: e2e-isolation-platform
+  openbaoNamespace: tenant-b
+  mountPath: kubernetes
+  name: operator
+  boundServiceAccountNames:
+    - obco-b
+  boundServiceAccountNamespaces:
+    - e2e-tenant-b
+  audience: openbao
+  tokenPolicies:
+    - tenant
+  tokenTTL: 10m

@@ -190,6 +190,24 @@ def assert_role_access(bao, tenant):
             raise RuntimeError('Unable to revoke the fixture login token')
 
 
+def check_delivery(h, provider, drift):
+    name = provider.__name__
+    if name not in ('argocd', 'flux') or drift == policy():
+        raise ValueError('Expected a supported provider and a distinct drift policy')
+    env = dict(os.environ, GITOPS_REVISION=h.revision, GITOPS_POLICY=policy(), GITOPS_DRIFT=drift)
+    if name == 'flux':
+        source = h.get('gitrepositories.source.toolkit.fluxcd.io', provider.SOURCE, provider.NAMESPACE)
+        artifact = source['status']['artifact']['revision']
+        if not provider.matches_revision(artifact, h.revision):
+            raise RuntimeError('Flux artifact no longer matches the tested commit')
+        env['GITOPS_ARTIFACT'] = artifact
+    out = os.environ.get('RUNNER_TEMP') or Path(os.environ['KUBECONFIG']).parent
+    result = subprocess.run(['hack/e2e/check-kind.sh', 'test/gitops-kind/' + name,
+                             str(out), h.context, 'gitops'], cwd=ROOT, env=env)
+    if result.returncode:
+        raise RuntimeError('Chainsaw GitOps delivery checks failed')
+
+
 def regression(h, provider, bao):
     h.wait_resources()
     assert_live(bao)
@@ -197,9 +215,7 @@ def regression(h, provider, bao):
         assert_role_access(bao, tenant)
     print('Public Git configuration: root/tenant auth, ACL denials and transit round trips passed', flush=True)
     drift = 'path "gitops-kv/data/app/*" { capabilities = ["read"] }'
-    for tenant in ('root', 'child'):
-        h.kubectl('-n', NAMESPACE, 'patch', 'aclpolicies.sys.obco.dev', tenant + '-reader', '--type=merge', '-p', json.dumps({'spec': {'policy': drift}}))
-    eventually(lambda: all(h.get('aclpolicies.sys.obco.dev', t + '-reader', NAMESPACE)['spec']['policy'] == policy() for t in ('root', 'child')), 'GitOps Kubernetes drift repair')
+    check_delivery(h, provider, drift)
     for tenant in ('root', 'child'):
         if bao.request(tenant, 'PUT', 'sys/policies/acl/gitops-reader', {'policy': drift})[0] != 204:
             raise RuntimeError('Unable to introduce OpenBao policy drift')

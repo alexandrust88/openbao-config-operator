@@ -1,0 +1,13 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: ACLPolicy
+metadata:
+  name: via-borrowed-sa
+  namespace: e2e-tenant-b
+spec:
+  connectionRef:
+    name: borrowed-sa
+  name: app-b-borrowed
+  policy: |
+    path "secret/data/app" {
+      capabilities = ["read"]
+    }

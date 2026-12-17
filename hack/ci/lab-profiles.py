@@ -22,11 +22,21 @@ DB_FILES = {
 def for_path(path):
     if path in ("hack/ci/lab-profiles-test.py", "hack/lab/test_kubectl.py"):
         return []
+    if path.startswith("test/lab/"):
+        suite = path.split("/", 3)[2]
+        if suite in ("hsm", "nethsm", "saas"):
+            return []  # Dedicated crypto and protected SaaS workflows.
+        if suite == "database":
+            return DATABASES
+        if suite == "provider":
+            return ["authentik", "zitadel"]
+        return [suite] if suite in DEFAULT else DEFAULT
     if path.startswith(("gitops/scenarios/", "hack/lab/scenarios/", "test/chainsaw/")) or path in (
             "hack/ci/docker-mirror.sh", "hack/ci/kind-mirror.sh",
             "gitops/flux/flux-instance.yaml", "gitops/flux/bootstrap/source.yaml", "hack/lab/gitops/flux.py", "hack/lab/gitops/common.py"):
         return ["applications"]
-    if path in ("Makefile", "hack/e2e/openbao.yaml"):
+    if path in ("Makefile", "hack/e2e/openbao.yaml", "hack/e2e/openbao-auth.yaml",
+                "hack/e2e/check-kind.sh", "hack/e2e/check-report.py", "test/kind/.chainsaw.yaml"):
         return DEFAULT
     if path.startswith(("internal/engine/", "hack/lab/ownership/", "examples/kind/ownership/")):
         return ["ownership"]
@@ -54,7 +64,7 @@ def for_path(path):
     for patterns, profiles in (
         (("hack/lab/authentik.py", "hack/lab/authentik/*", "hack/lab/test_authentik.py"), ["authentik"]),
         (("hack/lab/zitadel.py", "hack/lab/zitadel/*", "hack/lab/test_zitadel.py"), ["zitadel"]),
-        (("hack/lab/provider-test.sh", "hack/lab/saas/jwt_*.py"), ["authentik", "zitadel"]),
+        (("hack/lab/saas/jwt_*.py",), ["authentik", "zitadel"]),
         (("hack/lab/saas/operator_lab.py",), ["applications"] + IDENTITY + ["eso"]),
         (("hack/lab/saas/browser.mjs",), ["authentik", "zitadel", "ldap", "groups"]),
         (("hack/lab/saas/*",), []),
@@ -98,7 +108,8 @@ def profiles(event, requested):
         paths = changed.decode(errors="surrogateescape").split("\0")[:-1]
         if "inventory/tools.mk" in paths:
             diff = subprocess.check_output(["git", "diff", "-U0", "HEAD^1", "HEAD", "--", "inventory/tools.mk"])
-            if not diff or any(line.startswith((b"+KIND_", b"-KIND_")) for line in diff.splitlines()):
+            if not diff or any(line.startswith((b"+KIND_", b"-KIND_", b"+CHAINSAW_", b"-CHAINSAW_"))
+                               for line in diff.splitlines()):
                 return DEFAULT
         if "Makefile" in paths:
             diff = subprocess.check_output(["git", "diff", "-U0", "HEAD^1", "HEAD", "--", "Makefile"])

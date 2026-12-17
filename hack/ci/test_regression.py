@@ -39,12 +39,17 @@ class Regression(unittest.TestCase):
                      ".github/workflows/ci.yml", "hack/ci/regression.py", "x\ndocs/example.md"]:
             self.assertTrue(CORE <= select(["renovate.json", path]))
 
-    def test_framework_only(self):
-        diff = "-\tgithub.com/onsi/gomega v1.38.1\n+\tgithub.com/onsi/gomega v1.38.2"
-        self.assertTrue(pin_jobs(diff))
-        for extra in ("+go 1.27", "+golang.org/x/net v0.64.0", "+replace bad", "-toolchain go1.26.12"):
-            self.assertFalse(pin_jobs(diff + "\n" + extra))
-        self.assertFalse(pin_jobs(""))
+    def test_chainsaw(self):
+        for path in ('test/kind/core/chainsaw-test.yaml', 'test/docs-kind/run.sh', 'hack/e2e/run.sh'):
+            self.assertIn('e2e', select([path]))
+        for suite in ("test/lab/pki", "test/chainsaw/approle", "test/gitops-kind/flux"):
+            self.assertEqual(select([suite + "/chainsaw-test.yaml"]), {"lint", "docs-examples"})
+        self.assertEqual(select(["test/lab/saas/chainsaw-test.yaml"]), {"lint", "saas-browser-harness"})
+        self.assertEqual(select(["test/admission-kind/check.sh"]), CHECKS | {"manifests"})
+        for path in ("hack/e2e/check-kind.sh", "hack/e2e/check-report.py", "test/kind/.chainsaw.yaml"):
+            self.assertTrue({"e2e", "manifests"} <= select([path]))
+        self.assertEqual(pin_jobs("+CHAINSAW_VERSION ?= v0.2.15"), CHECKS | {"e2e", "manifests"})
+        self.assertIsNone(pin_jobs(""))
 
     def test_build_tool_pins(self):
         diff = "-SYFT_VERSION ?= v1.57.1\n+SYFT_VERSION ?= v1.57.2"

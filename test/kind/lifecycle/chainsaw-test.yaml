@@ -1,0 +1,82 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: deletion-lifecycle
+spec:
+  namespace: e2e-lifecycle
+  namespaceTemplate:
+    metadata:
+      labels: {e2e.obco.dev/suite: e2e-lifecycle}
+  concurrent: false
+  bindings:
+    - name: connection
+      value: ({kind:'ClusterBaoConnection', name:$namespace})
+  steps:
+    - name: connect
+      use: {template: ../connection.yaml}
+    - name: prepare the child namespace
+      try:
+        - create:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: BaoNamespace
+              metadata: {name: e2e-lifecycle-retained}
+              spec:
+                connectionRef: ($connection)
+                deletionPolicy: Orphan
+        - assert:
+            resource:
+              apiVersion: sys.obco.dev/v1alpha1
+              kind: BaoNamespace
+              metadata: {name: e2e-lifecycle-retained}
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+      cleanup:
+        - script:
+            timeout: 180s
+            content: |
+              set -eu
+              if ! e2e-bao-absent - sys/namespaces/e2e-lifecycle-retained; then
+                e2e-bao - namespace delete e2e-lifecycle-retained
+                e2e-eventually e2e-bao-absent - sys/namespaces/e2e-lifecycle-retained
+              fi
+    - name: root policies and explicit adoption
+      use: {template: policies.yaml}
+      bindings: &root
+        - {name: scope, value: root}
+        - name: target
+          value: ({connectionRef:$connection, deletionPolicy:'Delete'})
+        - {name: remote, value: "-"}
+    - name: child policies and explicit adoption
+      use: {template: policies.yaml}
+      bindings: &child
+        - {name: scope, value: child}
+        - name: target
+          value: ({connectionRef:$connection, deletionPolicy:'Delete', openbaoNamespace:'e2e-lifecycle-retained'})
+        - {name: remote, value: e2e-lifecycle-retained}
+    - name: root key deletion guard
+      use: {template: transit.yaml}
+      bindings: *root
+    - name: child key deletion guard
+      use: {template: transit.yaml}
+      bindings: *child
+    - name: root metadata after mount replacement
+      use: {template: kv.yaml}
+      bindings: *root
+    - name: child metadata after mount replacement
+      use: {template: kv.yaml}
+      bindings: *child
+    - name: orphaning the namespace retains the child policy
+      try:
+        - delete:
+            ref: {apiVersion: sys.obco.dev/v1alpha1, kind: BaoNamespace, name: e2e-lifecycle-retained}
+        - script:
+            content: e2e-bao e2e-lifecycle-retained read -field=policy sys/policies/acl/e2e-lifecycle-child-orphan
+            check:
+              ($error == null && contains($stdout, 'capabilities')): true
+    - name: delete a nested namespace tree
+      use: {template: nested.yaml}
+    - name: delete and restore an auth mount before its roles
+      use: {template: auth.yaml}
+    - name: delete the Kubernetes namespace with guarded and orphaned resources
+      use: {template: disposable.yaml}

@@ -1,0 +1,64 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: lab-saas
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: apply
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 18m
+            env:
+              - {name: RUNNER_TEMP, value: (env('RUNNER_TEMP'))}
+            args: ["hack/lab/saas/run.sh", "apply", "--state", "$RUNNER_TEMP/saas/state.json"]
+            skipLogOutput: true
+    - name: check-root-jwtauthconfig
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: auth.obco.dev/v1alpha1}
+            - {name: resourceKind, value: JWTAuthConfig}
+            - name: resourceName
+              value: (join('', ['saas-',env('SAAS_PROVIDER'),'-root-oidc']))
+    - name: check-alpha-jwtauthconfig
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: auth.obco.dev/v1alpha1}
+            - {name: resourceKind, value: JWTAuthConfig}
+            - name: resourceName
+              value: (join('', ['saas-',env('SAAS_PROVIDER'),'-alpha-oidc']))
+    - name: check-beta-jwtauthconfig
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: auth.obco.dev/v1alpha1}
+            - {name: resourceKind, value: JWTAuthConfig}
+            - name: resourceName
+              value: (join('', ['saas-',env('SAAS_PROVIDER'),'-beta-oidc']))
+    - name: showcase
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 16m
+            env:
+              - {name: RUNNER_TEMP, value: (env('RUNNER_TEMP'))}
+            args: ["hack/lab/saas/run.sh", "showcase", "--state", "$RUNNER_TEMP/saas/state.json"]
+            skipLogOutput: true
+          continueOnError: true
+    - name: jwt
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 12m
+            env:
+              - {name: RUNNER_TEMP, value: (env('RUNNER_TEMP'))}
+            args: ["hack/lab/saas/run.sh", "jwt", "--state", "$RUNNER_TEMP/saas/state.json"]
+            skipLogOutput: true

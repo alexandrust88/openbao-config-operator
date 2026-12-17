@@ -4,7 +4,12 @@ metadata:
   name: flux-repairs-approle
 spec:
   concurrent: false
+  bindings:
+    - name: revision
+      value: (env('GITOPS_REVISION'))
   steps:
+    - name: verify the source and application revision before drift
+      use: {template: revision.yaml}
     - name: verify the installed CRD
       try:
         - assert:
@@ -40,3 +45,5 @@ spec:
               status:
                 (conditions[?type == 'Ready'].status | [0]): "True"
                 (conditions[?type == 'Synced'].status | [0]): "True"
+    - name: verify the repair came from the same commit
+      use: {template: revision.yaml}

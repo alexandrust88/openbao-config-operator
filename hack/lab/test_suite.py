@@ -49,7 +49,23 @@ class SuiteTests(unittest.TestCase):
                 suite.run(["audit"])
             call.assert_not_called()
 
-    def test_build_once_and_keep_failure_after_later_success(self):
+    def test_reports_distinguish_repeated_suites_and_missing_results(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work, 'lab-reports')
+            folder.mkdir()
+            for name in ['db-mysql', 'db-postgresql']:
+                (folder / (name + '.xml')).write_text(
+                    '<testsuites><testsuite name="database"><testcase name="lease"/></testsuite></testsuites>')
+            failed = ['identity']
+            suite.combine_reports(Path(work), ['db-mysql', 'db-postgresql', 'identity', 'ldap'], failed)
+            self.assertEqual(failed, ['identity', 'ldap'])
+            report = suite.ET.parse(Path(work, 'lab-junit.xml')).getroot()
+            self.assertEqual(report.get('tests'), '4')
+            self.assertEqual(report.get('failures'), '2')
+            self.assertEqual([item.get('name') for item in report][:2], ['db-mysql/database', 'db-postgresql/database'])
+
+    @patch.object(suite, 'combine_reports', return_value=None)
+    def test_build_once_and_keep_failure_after_later_success(self, combine):
         commands = []
         output = io.StringIO()
 
@@ -64,7 +80,7 @@ class SuiteTests(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, command)
 
         with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, GITHUB_ACTIONS="true",
-                LAB_CONTEXT=suite.CONTEXT, GITHUB_OUTPUT=work + "/output", GITHUB_STEP_SUMMARY=work + "/summary"), \
+                LAB_CONTEXT=suite.CONTEXT, RUNNER_TEMP=work, GITHUB_OUTPUT=work + "/output", GITHUB_STEP_SUMMARY=work + "/summary"), \
                 patch.object(subprocess, "check_output", return_value=""), \
                 patch.object(subprocess, "run", side_effect=execute), redirect_stdout(output):
             with self.assertRaisesRegex(SystemExit, "identity"):

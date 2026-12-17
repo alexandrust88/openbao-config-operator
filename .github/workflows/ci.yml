@@ -49,7 +49,7 @@ jobs:
       - run: make lint-config lint
       - name: Validate local lab scripts
         run: |
-          git ls-files -z 'hack/lab/*.sh' | xargs -0 shellcheck -x
+          git ls-files -z 'hack/lab/*.sh' 'hack/lab/bin/*' | xargs -0 shellcheck -x
           git ls-files -z 'hack/lab/*.mjs' | xargs -0 -n1 node --check
           python3 - <<'PYTHON'
           import ast
@@ -58,7 +58,10 @@ jobs:
               if "node_modules" not in path.parts:
                   ast.parse(path.read_text(), filename=str(path))
           PYTHON
-          make yq helm
+          make yq helm chainsaw
+          for suite in test/lab/*/chainsaw-test.yaml; do
+            bin/chainsaw lint test -f "$suite"
+          done
           python3 -m unittest discover -s hack/lab -p 'test_*.py' -v
           python3 -m unittest discover -s hack/lab/saas -p 'test_*.py' -v
           command -v lua >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends lua5.4; }

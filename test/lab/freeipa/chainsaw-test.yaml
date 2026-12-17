@@ -1,0 +1,48 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: lab-freeipa
+spec:
+  concurrent: false
+  steps:
+    - name: check-bootstrap
+      use: {template: ../bootstrap.yaml}
+    - name: deploy-freeipa-and-plugins
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 30m
+            args: ["hack/lab/freeipa/up.sh"]
+    - name: exercise-freeipa
+      try:
+        - command:
+            entrypoint: lab-exec
+            timeout: 15m
+            args: ["python3", "-B", "hack/lab/freeipa/freeipa_operator.py"]
+    - name: check-root-ldapauthconfig
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: auth.obco.dev/v1alpha1}
+            - {name: resourceKind, value: LDAPAuthConfig}
+            - name: resourceName
+              value: root-lab-freeipa-login
+    - name: check-alpha-ldapauthconfig
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: auth.obco.dev/v1alpha1}
+            - {name: resourceKind, value: LDAPAuthConfig}
+            - name: resourceName
+              value: alpha-lab-freeipa-login
+    - name: check-beta-ldapauthconfig
+      use:
+        template: ../ready.yaml
+        with:
+          bindings:
+            - {name: api, value: auth.obco.dev/v1alpha1}
+            - {name: resourceKind, value: LDAPAuthConfig}
+            - name: resourceName
+              value: beta-lab-freeipa-login

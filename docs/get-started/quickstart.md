@@ -269,13 +269,13 @@ and read the generated password with the OpenBao token you get back:
 --8<-- "hack/docs/quickstart.sh:app-login"
 ```
 
-OpenBao prints a random 32-character password. Read the copy in the Kubernetes Secret:
+The command prints the password length. Compare the value with the Kubernetes Secret without displaying either copy.
 
 ```bash
 --8<-- "hack/docs/quickstart.sh:secret"
 ```
 
-You should see the same password. The application's token can read `quickstart-kv/app` and
+You should see `The passwords match`. The application's token can read `quickstart-kv/app` and
 nothing else, because its only policy besides `default` is `quickstart-app-read`.
 
 ## 9. Watch the operator repair drift

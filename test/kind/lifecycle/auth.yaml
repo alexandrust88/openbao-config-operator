@@ -1,0 +1,88 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: role-after-auth-remount
+spec:
+  try:
+    - create: &mount
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: AuthMount
+          metadata:
+            name: e2e-lifecycle-auth
+            annotations: {obco.dev/allow-destructive-delete: "true"}
+          spec:
+            connectionRef: ($connection)
+            deletionPolicy: Delete
+            path: e2e-lifecycle-auth
+            type: approle
+    - assert: &mounted
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: AuthMount
+          metadata: {name: e2e-lifecycle-auth}
+          status: &ready
+            (conditions[?type == 'Ready'].status | [0]): "True"
+    - create:
+        resource:
+          apiVersion: auth.obco.dev/v1alpha1
+          kind: AppRole
+          metadata: {name: e2e-lifecycle-role}
+          spec:
+            connectionRef: ($connection)
+            deletionPolicy: Delete
+            mountPath: e2e-lifecycle-auth
+            tokenTTL: 5m
+    - create:
+        resource:
+          apiVersion: auth.obco.dev/v1alpha1
+          kind: AppRole
+          metadata: {name: e2e-lifecycle-delete-without-mount}
+          spec:
+            connectionRef: ($connection)
+            deletionPolicy: Delete
+            mountPath: e2e-lifecycle-auth
+    - assert: &synced
+        resource:
+          apiVersion: auth.obco.dev/v1alpha1
+          kind: AppRole
+          metadata: {name: e2e-lifecycle-role}
+          status:
+            (conditions[?type == 'Ready'].status | [0]): "True"
+            (conditions[?type == 'Synced'].status | [0]): "True"
+    - assert:
+        resource:
+          apiVersion: auth.obco.dev/v1alpha1
+          kind: AppRole
+          metadata: {name: e2e-lifecycle-delete-without-mount}
+          status: *ready
+    - script: &ttl
+        content: e2e-bao - read -field=token_ttl auth/e2e-lifecycle-auth/role/e2e-lifecycle-role
+        check:
+          ($error == null && trim_space($stdout) == '300'): true
+    - delete: &unmount
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: AuthMount, name: e2e-lifecycle-auth}
+    - script:
+        content: e2e-bao - auth list -format=json
+        check:
+          ($error == null && !contains(keys(json_parse($stdout)), 'e2e-lifecycle-auth/')): true
+    - script: &absent
+        content: e2e-bao-absent - auth/e2e-lifecycle-auth/role/e2e-lifecycle-role
+    - assert:
+        resource:
+          apiVersion: auth.obco.dev/v1alpha1
+          kind: AppRole
+          metadata: {name: e2e-lifecycle-role}
+          status:
+            (conditions[?type == 'Ready'].status | [0]): "False"
+            (conditions[?type == 'Synced'].reason | [0]): ReferenceNotReady
+    - delete:
+        ref: {apiVersion: auth.obco.dev/v1alpha1, kind: AppRole, name: e2e-lifecycle-delete-without-mount}
+    - create: *mount
+    - assert: *mounted
+    - assert: *synced
+    - script: *ttl
+    - delete:
+        ref: {apiVersion: auth.obco.dev/v1alpha1, kind: AppRole, name: e2e-lifecycle-role}
+    - script: *absent
+    - delete: *unmount

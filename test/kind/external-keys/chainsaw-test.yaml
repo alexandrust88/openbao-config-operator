@@ -1,0 +1,53 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: external-key-provider
+spec:
+  concurrent: false
+  skipDelete: true
+  timeouts:
+    assert: 3m
+    delete: 3m
+  steps:
+    - name: provision-separate-transit-provider
+      try:
+        - apply:
+            file: platform.yaml
+        - assert:
+            resource:
+              apiVersion: core.obco.dev/v1alpha1
+              kind: ClusterBaoConnection
+              metadata:
+                name: e2e-external-keys
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+        - script:
+            content: |
+              set -eu
+              e2e-bao - namespace create e2e-external-child
+              e2e-bao - secrets enable -path=e2e-external-backend transit
+              e2e-bao - write e2e-external-backend/keys/aes type=aes256-gcm96
+              e2e-bao - write e2e-external-backend/keys/signing type=ecdsa-p256
+      cleanup:
+        - command:
+            entrypoint: bash
+            args: [cleanup.sh]
+            timeout: 12m
+    - name: verify-root-consumers
+      use:
+        template: consumers.yaml
+        with:
+          bindings:
+            - name: scope
+              value: root
+            - name: target
+              value: "-"
+    - name: verify-child-consumers
+      use:
+        template: consumers.yaml
+        with:
+          bindings:
+            - name: scope
+              value: child
+            - name: target
+              value: e2e-external-child

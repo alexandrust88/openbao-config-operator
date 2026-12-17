@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 ORDER = ('applications', 'ownership', 'audit', 'transit', 'rabbitmq', 'eso', 'identity', 'authentik',
          'zitadel', 'pki', 'groups', 'ldap', 'freeipa', 'db-postgresql', 'db-mysql', 'db-mariadb',
@@ -21,12 +22,15 @@ def selected(raw):
 
 
 def validate(profiles):
+    tests = {'database' if p.startswith('db-') else 'provider' if p in ('authentik', 'zitadel') else p
+             for p in profiles}
+    for name in sorted(tests - {'applications'}):
+        subprocess.run(['chainsaw', 'lint', 'test', '-f', f'test/lab/{name}/chainsaw-test.yaml'], check=True)
     suites = {p for p in profiles if p in ('pki', 'audit', 'groups', 'ownership', 'rabbitmq', 'freeipa', 'eso')}
     if 'applications' in profiles:
         suites.update(('scenarios', 'plugins'))
         for test in sorted(Path('test/chainsaw').glob('*/chainsaw-test.yaml')):
             subprocess.run(['chainsaw', 'lint', 'test', '-f', test], check=True)
-        subprocess.run(['chainsaw', 'lint', 'configuration', '-f', 'test/chainsaw/.chainsaw.yaml'], check=True)
     if 'ldap' in profiles:
         suites.add('federation')
     if {'ldap', 'freeipa'}.intersection(profiles):
@@ -63,6 +67,25 @@ def retire(profile):
     else:
         return
     subprocess.run(['kubectl', '--context', CONTEXT, 'delete', *targets, '--ignore-not-found', '--timeout=120s'], check=True)
+
+
+def combine_reports(directory, profiles, failed):
+    report = ET.Element('testsuites', name='shared-kind-lab')
+    for profile in profiles:
+        source = directory / 'lab-reports' / (profile + '.xml')
+        if source.exists():
+            for suite in ET.parse(source).iter('testsuite'):
+                suite.set('name', profile + '/' + suite.get('name'))
+                report.append(suite)
+        elif profile not in failed:
+            failed.append(profile)
+        if profile in failed:
+            suite = ET.SubElement(report, 'testsuite', name=profile, tests='1', failures='1')
+            case = ET.SubElement(suite, 'testcase', name='profile-lifecycle')
+            ET.SubElement(case, 'failure', message='See profile log for setup, execution or cleanup failure')
+    for attr, tag in [('tests', 'testcase'), ('failures', 'failure'), ('errors', 'error'), ('skipped', 'skipped')]:
+        report.set(attr, str(len(report.findall('.//' + tag))))
+    ET.ElementTree(report).write(directory / 'lab-junit.xml', encoding='utf-8', xml_declaration=True)
 
 
 def run(profiles):
@@ -102,6 +125,7 @@ def run(profiles):
                     failed.append(profile)
             result = 'failed' if profile in failed else 'passed'
             rows.append(f'| {profile} | {result} | {time.monotonic() - start:.0f} |')
+    combine_reports(Path(os.environ['RUNNER_TEMP']), profiles, failed)
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
         print('\n| Profile | Result | Seconds |\n|---|---|---:|', file=summary)
         print('\n'.join(rows), file=summary)

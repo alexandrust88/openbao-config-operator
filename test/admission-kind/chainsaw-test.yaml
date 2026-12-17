@@ -1,0 +1,53 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: release-admission
+spec:
+  namespace: obco-system
+  concurrent: false
+  timeouts:
+    exec: 6m
+  steps:
+    - name: select-admission-namespace
+      try:
+        - script:
+            content: |
+              if [ "$controller" = sigstore ]; then
+                kubectl label namespace "$NAMESPACE" policy.sigstore.dev/include=true
+              fi
+        - assert:
+            resource:
+              apiVersion: v1
+              kind: Namespace
+              metadata:
+                name: obco-system
+                (env('controller') != 'sigstore' || labels."policy.sigstore.dev/include" == 'true'): true
+    - name: admit-signed-release
+      try:
+        - command: &allow
+            entrypoint: bash
+            args: [check.sh, allow]
+    - name: reject-unmatched-references
+      try:
+        - command:
+            entrypoint: bash
+            args: [check.sh, unmatched]
+        - command: *allow
+    - name: require-signed-sbom
+      try:
+        - command:
+            entrypoint: bash
+            args: [check.sh, sbom]
+        - command: *allow
+    - name: require-signed-provenance
+      try:
+        - command:
+            entrypoint: bash
+            args: [check.sh, provenance]
+        - command: *allow
+    - name: require-release-identity
+      try:
+        - command:
+            entrypoint: bash
+            args: [check.sh, identity]
+        - command: *allow

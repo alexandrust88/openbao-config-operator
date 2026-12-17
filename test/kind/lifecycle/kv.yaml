@@ -1,0 +1,86 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: restore-only-metadata
+spec:
+  bindings:
+    - {name: mount, value: "(join('-', ['e2e-lifecycle-kv', $scope]))"}
+    - {name: recover, value: "(join('-', ['e2e-lifecycle-metadata', $scope, 'recover']))"}
+    - {name: remove, value: "(join('-', ['e2e-lifecycle-metadata', $scope, 'delete']))"}
+    - name: metadataSpec
+      value: ({mountPath:'e2e-lifecycle-kv', maxVersions:`3`})
+  try:
+    - create: &createMount
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: SecretsMount
+          metadata:
+            name: ($mount)
+            annotations: &destructive {obco.dev/allow-destructive-delete: "true"}
+          spec: (merge($target, {path:'e2e-lifecycle-kv', type:'kv-v2'}))
+    - assert: &mountReady
+        resource:
+          apiVersion: sys.obco.dev/v1alpha1
+          kind: SecretsMount
+          metadata: {name: ($mount)}
+          status: &ready
+            (conditions[?type == 'Ready'].status | [0]): "True"
+    - create:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: KVSecretMetadata
+          metadata: {name: ($recover), annotations: *destructive}
+          spec: (merge($target, $metadataSpec, {path:'recover'}))
+    - create:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: KVSecretMetadata
+          metadata: {name: ($remove), annotations: *destructive}
+          spec: (merge($target, $metadataSpec, {path:'delete'}))
+    - assert: &metadataReady
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: KVSecretMetadata
+          metadata: {name: ($recover)}
+          status: *ready
+    - assert:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: KVSecretMetadata
+          metadata: {name: ($remove)}
+          status: *ready
+    - script:
+        env: &target
+          - {name: REMOTE, value: ($remote)}
+        content: |
+          set -eu
+          e2e-bao "$REMOTE" kv put -mount=e2e-lifecycle-kv recover value=lifecycle-fixture >/dev/null
+          test "$(e2e-bao "$REMOTE" kv get -mount=e2e-lifecycle-kv -field=value recover)" = lifecycle-fixture
+    - delete: &deleteMount
+        ref: {apiVersion: sys.obco.dev/v1alpha1, kind: SecretsMount, name: ($mount)}
+    - script: &absent
+        env: *target
+        content: e2e-bao-absent "$REMOTE" e2e-lifecycle-kv/metadata/recover
+    - assert:
+        resource:
+          apiVersion: secrets.obco.dev/v1alpha1
+          kind: KVSecretMetadata
+          metadata: {name: ($recover)}
+          status:
+            (conditions[?type == 'Ready'].status | [0]): "False"
+    - delete:
+        ref: {apiVersion: secrets.obco.dev/v1alpha1, kind: KVSecretMetadata, name: ($remove)}
+    - create: *createMount
+    - assert: *mountReady
+    - assert: *metadataReady
+    - script:
+        env: *target
+        content: |
+          set -eu
+          test "$(e2e-bao "$REMOTE" read -field=max_versions e2e-lifecycle-kv/metadata/recover)" = 3
+          e2e-bao-absent "$REMOTE" e2e-lifecycle-kv/metadata/delete
+          e2e-bao-absent "$REMOTE" e2e-lifecycle-kv/data/recover
+    - delete:
+        ref: {apiVersion: secrets.obco.dev/v1alpha1, kind: KVSecretMetadata, name: ($recover)}
+    - script: *absent
+    - delete: *deleteMount

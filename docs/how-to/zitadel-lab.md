@@ -5,7 +5,7 @@ description: "Run the kind ZITADEL profile that exercises operator-managed OpenB
 
 # Run the ZITADEL lab
 
-For contributors working in a clone, this page runs the in-cluster ZITADEL profile (`make lab-zitadel` / `hack/lab/provider-test.sh zitadel`) against a disposable kind OpenBao lab.
+For contributors working in a clone, this page runs the in-cluster ZITADEL profile (`make lab-zitadel`) against a disposable kind OpenBao lab.
 
 ## What it covers
 
@@ -31,12 +31,7 @@ hack/lab/up.sh raft
 make lab-zitadel
 ```
 
-`make lab-zitadel` installs the browser package and runs `hack/lab/provider-test.sh zitadel` (`python3 hack/lab/zitadel.py` `up`, `apply`, `test`). Equivalent direct call:
-
-```bash
-npm ci --ignore-scripts --prefix hack/lab/browser
-hack/lab/provider-test.sh zitadel
-```
+`make lab-zitadel` installs the browser package and runs the [provider Chainsaw suite](https://github.com/alexandrust88/openbao-config-operator/blob/main/test/lab/provider/chainsaw-test.yaml) (`python3 hack/lab/zitadel.py` `up`, `apply`, `test`).
 
 To repeat only the tests, use the same disposable lab within the bootstrap token’s one-day lifetime.
 Recreate older fixtures that lack the user grant IDs required to restore permissions.

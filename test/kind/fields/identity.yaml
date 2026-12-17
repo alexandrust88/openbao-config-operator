@@ -1,0 +1,78 @@
+apiVersion: sys.obco.dev/v1alpha1
+kind: AuthMount
+metadata:
+  name: field-auth
+  annotations: {obco.dev/allow-destructive-delete: "true"}
+spec:
+  connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+  openbaoNamespace: ($scope.remote)
+  deletionPolicy: Delete
+  path: e2e-field-auth
+  type: kubernetes
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntity
+metadata:
+  name: field-entity
+  annotations: {obco.dev/allow-destructive-delete: "true"}
+spec:
+  connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+  openbaoNamespace: ($scope.remote)
+  deletionPolicy: Delete
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityEntity
+metadata:
+  name: field-alternate-entity
+  annotations: {obco.dev/allow-destructive-delete: "true"}
+spec:
+  connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+  openbaoNamespace: ($scope.remote)
+  deletionPolicy: Delete
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroup
+metadata: {name: field-group}
+spec:
+  connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+  openbaoNamespace: ($scope.remote)
+  deletionPolicy: Delete
+  type: internal
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroup
+metadata: {name: field-subgroup}
+spec:
+  connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+  openbaoNamespace: ($scope.remote)
+  deletionPolicy: Delete
+  type: internal
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroup
+metadata: {name: field-external}
+spec:
+  connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+  openbaoNamespace: ($scope.remote)
+  deletionPolicy: Delete
+  type: external
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: IdentityGroup
+metadata: {name: field-alternate-external}
+spec:
+  connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+  openbaoNamespace: ($scope.remote)
+  deletionPolicy: Delete
+  type: external
+---
+apiVersion: identity.obco.dev/v1alpha1
+kind: MFAMethod
+metadata:
+  name: field-totp
+  annotations: {obco.dev/allow-destructive-delete: "true"}
+spec:
+  connectionRef: {kind: ClusterBaoConnection, name: ($namespace)}
+  openbaoNamespace: ($scope.remote)
+  deletionPolicy: Delete
+  totp: {issuer: E2E Fields}

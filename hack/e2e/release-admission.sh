@@ -45,18 +45,18 @@ else
     exit 1
   }
 fi
+unset GH_TOKEN GITHUB_TOKEN
 policy="$work/policy.yaml"
 sed "s|@refs/tags/v[0-9][0-9.]*$|@refs/tags/$tag|" "config/admission/$controller.yaml" > "$policy"
 grep -qF "subject: https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag" "$policy"
 echo "Checking $tag ($release)"
 other=ghcr.io/sigstore/policy-controller/policy-controller@sha256:0492bb264fb1d9bdc8e3f343ef542cc85b7dd7c7fd8d9524b453c2bd31a1d128
-make kind helm
+make kind helm chainsaw yq
 cluster=obco-$controller-$(tr '[:upper:]' '[:lower:]' <<<"${work##*.}")
 export KUBECONFIG="$work/kubeconfig"
 trap 'bin/kind delete cluster --name "$cluster"; rm -rf -- "$work"' EXIT
 make setup-test-e2e KIND_CLUSTER="$cluster"
 test "$(kubectl config current-context)" = "kind-$cluster"
-kubectl create namespace obco-system
 
 fetch() {
   curl -fsSL --retry 3 "$1" -o "$work/$2"
@@ -84,65 +84,11 @@ else
     --set-string "webhook.image.version=${other##*@}" --set-string webhook.configData.no-match-policy=deny \
     --set cosign.webhookTimeoutSeconds.mutating=30,cosign.webhookTimeoutSeconds.validating=30 \
     --no-hooks --wait --timeout 4m
-  kubectl label namespace obco-system policy.sigstore.dev/include=true
   unmatched='no matching policies'
   sbom='no matching attestations with type https://example.invalid/missing-sbom'
   provenance='no matching attestations with type https://example.invalid/missing-provenance'
   identity='no matching attestations|attestation keyless validation failed'
 fi
 
-# Webhook registration and policy changes propagate asynchronously.
-check_admission() {
-  local ref=$1 expected=$2 result deadline=$((SECONDS + 120))
-  while (( SECONDS < deadline )); do
-    if result=$(kubectl -n obco-system run manager --image="$ref" --restart=Never --dry-run=server -o json 2>&1); then
-      if [[ $expected == allow ]] && jq -e --arg ref "$ref" '
-        .kind == "Pod" and .metadata.namespace == "obco-system" and
-        (.spec.containers | length == 1 and .[0].image == $ref)' <<<"$result" >/dev/null; then
-        echo "allowed $ref"
-        return
-      fi
-      result="unexpected admission or mutated image"
-    elif [[ $expected != allow && $result == *"denied the request"* && $result =~ $expected &&
-            ! $result =~ timeout|timed.out|connection.refused|Too.Many.Requests|rate.limit|context.deadline ]]; then
-      echo "denied $ref ($expected)"
-      return
-    fi
-    sleep 3
-  done
-  echo "expected $expected for $ref, received $result" >&2
-  exit 1
-}
-
-# A completed rollout can precede API server connectivity to the policy webhook.
-install_policy() {
-  local result deadline=$((SECONDS + 120)) webhook_suffix=.clusterimagepolicy.sigstore.dev
-  if [[ $controller == kyverno ]]; then webhook_suffix=-policy.kyverno.svc; fi
-  until result=$(kubectl apply --request-timeout=30s -f "$policy" 2>&1); do
-    echo "$result" >&2
-    if [[ $result != *'failed calling webhook "'*"$webhook_suffix\""* ||
-          ! $result =~ connection.refused|no.endpoints.available|context.deadline.exceeded|i/o.timeout ]] ||
-        (( SECONDS >= deadline )); then
-      return 1
-    fi
-    sleep 3
-  done
-  echo "$result"
-}
-
-install_policy
-check_admission "$other" "$unmatched"
-if [[ $controller == kyverno ]]; then
-  check_admission "$image:$tag" "$unmatched"
-fi
-check_admission "$release" allow
-sed 's|https://spdx.dev/Document|https://example.invalid/missing-sbom|' "$policy" | kubectl apply -f -
-check_admission "$release" "$sbom"
-sed 's|https://slsa.dev/provenance/v1|https://example.invalid/missing-provenance|' "$policy" | kubectl apply -f -
-check_admission "$release" "$provenance"
-kubectl apply -f "$policy"
-check_admission "$release" allow
-sed 's|/release.yml@|/other.yml@|' "$policy" | kubectl apply -f -
-check_admission "$release" "$identity"
-kubectl apply -f "$policy"
-check_admission "$release" allow
+export controller policy image tag other release unmatched sbom provenance identity
+hack/e2e/check-kind.sh test/admission-kind "${ARTIFACTS_DIR:-.tmp/admission-$controller}" "kind-$cluster"

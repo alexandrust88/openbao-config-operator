@@ -1,0 +1,40 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: verify-applications
+spec:
+  try:
+    - assert:
+        resource: &application
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
+          metadata: {namespace: argocd, name: gitops-root}
+          status:
+            health: &healthy {status: Healthy}
+            sync: {status: Synced, revision: ($revision)}
+    - assert:
+        resource:
+          <<: *application
+          metadata: {namespace: argocd, name: gitops-config}
+    - assert:
+        resource: &helm
+          <<: *application
+          metadata: {namespace: argocd, name: gitops-openbao}
+          (status.sync.revisions[0] == spec.sources[0].targetRevision): true
+          status:
+            health: *healthy
+            sync:
+              status: Synced
+              (length(revisions)): 3
+              (revisions[1]): ($revision)
+              (revisions[2]): ($revision)
+    - assert:
+        resource:
+          <<: *helm
+          metadata: {namespace: argocd, name: gitops-operator}
+          status:
+            health: *healthy
+            sync:
+              status: Synced
+              (length(revisions)): 2
+              (revisions[1]): ($revision)

@@ -68,7 +68,7 @@ certificate for HTTPS and a pinned certificate fingerprint for the PKCS#11 clien
 On pull requests, [the workflow](../../../.github/workflows/crypto-lab.yml)
 selects `bouncyhsm` and `softhsm` for changes to its own file, the shared HSM
 harness, `hack/lab/gitops/diagnostics.py`, or the external key tests in
-`test/e2e` and `test/integration`. It also watches the type and controller files
+`test/kind` and `test/integration`. It also watches the type and controller files
 for `PKIKey`, `PKIIssuer` and `TransitKey`. Changes confined to `hack/lab/nethsm/` run only
 `nethsm`. Changes to that directory alongside other files run all three HSM profiles.
 For a chart-only change, dispatch a manual run. Changes to PKI code and

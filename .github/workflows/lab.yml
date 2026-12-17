@@ -86,17 +86,10 @@ jobs:
           tool-set: kind-helm
       - name: Install shared lab tools
         run: |
-          make kind helm yq kustomize
+          make kind helm yq kustomize chainsaw
           echo "$PWD/bin" >> "$GITHUB_PATH"
       - if: needs.select.outputs.browser == 'true'
         uses: ./.github/actions/browser-deps # zizmor: ignore[self-repository]
-      - name: Install checksum-verified Chainsaw
-        if: contains(fromJSON(needs.select.outputs.profiles), 'applications')
-        run: |
-          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$RUNNER_TEMP/chainsaw.tgz" \
-            https://github.com/kyverno/chainsaw/releases/download/v0.2.15/chainsaw_linux_amd64.tar.gz
-          echo "295d226c89f126c0a97775d364be149f47a810c8a3f9829ee410583d0c1abe3c  $RUNNER_TEMP/chainsaw.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/chainsaw.tgz" -C bin chainsaw
       - name: Validate selected harnesses
         run: python3 -B hack/lab/suite.py validate
       - name: Build once and run the selected scenarios
@@ -124,7 +117,7 @@ jobs:
           name: lab-shared-results
           path: |
             ${{ runner.temp }}/lab.log
-            ${{ runner.temp }}/chainsaw-junit.xml
+            ${{ runner.temp }}/lab-junit.xml
             ${{ runner.temp }}/lab-pods.txt
             ${{ runner.temp }}/lab-conditions.txt
           retention-days: 7

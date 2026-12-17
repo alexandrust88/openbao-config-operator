@@ -27,6 +27,16 @@ class ChartSmoke(unittest.TestCase):
         self.root = Path(tmp.name)
         (self.root / "hack/release").mkdir(parents=True)
         (self.root / "hack/release/check-version.sh").symlink_to(RELEASE / "check-version.sh")
+        (self.root / "hack/e2e").mkdir()
+        checker = self.root / "hack/e2e/check-kind.sh"
+        checker.write_text("""#!/bin/sh
+set -eu
+test "$1" = test/helm-kind/smoke
+test "$3" = kind-obco-release-42-1
+NAMESPACE=openbao-config-operator exec bash "$1/pods.sh"
+""")
+        checker.chmod(0o700)
+        (self.root / "test").symlink_to(RELEASE.parents[1] / "test")
         (self.root / "bin").mkdir()
         for name in ("make", "kubectl", "helm", "kind", "yq"):
             stub = self.root / "bin" / name
@@ -37,7 +47,6 @@ case "${0##*/} $*" in
     "yq "*) echo "$INSTALL_IMAGE" ;;
     "make setup-test-e2e "*) echo "$KUBECONFIG" >config-path; touch "$KUBECONFIG" ;;
     "kubectl config current-context") echo "kind-obco-release-42-1" ;;
-    "kubectl -n openbao-config-operator rollout status "*) exit 0 ;;
     "kubectl -n openbao-config-operator get pods "*) echo "$PODS" ;;
     "helm install "*) exit 0 ;;
     "kind delete cluster "*) exit 0 ;;
