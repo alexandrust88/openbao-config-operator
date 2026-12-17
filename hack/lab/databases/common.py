@@ -3,6 +3,7 @@ import json
 import re
 import secrets
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -15,6 +16,19 @@ LABEL = {'lab.obco.dev/profile': 'database'}
 
 def mount(provider):
     return 'lab-db-' + provider.NAME
+
+
+def wait_probe(namespace, name, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        job = json.loads(lab.kube('-n', namespace, 'get', 'job', name, '-o', 'json'))
+        active = {c['type'] for c in job.get('status', {}).get('conditions', []) if c.get('status') == 'True'}
+        if active.intersection({'Failed', 'FailureTarget'}):
+            raise RuntimeError('Database probe job failed')
+        if 'Complete' in active:
+            return
+        time.sleep(1)
+    raise RuntimeError('Database probe job timed out')
 
 
 def run_probe(image, command, namespace, secret_name, env=None, volumes=None, mounts=None, timeout=120):
@@ -36,7 +50,7 @@ def run_probe(image, command, namespace, secret_name, env=None, volumes=None, mo
             'volumes': [{'name': 'tmp', 'emptyDir': {}}, *(volumes or [])]}}})
     lab.apply([job])
     try:
-        lab.kube('-n', namespace, 'wait', '--for=condition=Complete', 'job/' + name, '--timeout=' + str(timeout + 15) + 's')
+        wait_probe(namespace, name, timeout + 15)
         # Probes only emit this fixed success marker; database output stays inside the ephemeral pod.
         if json.loads(lab.kube('-n', namespace, 'logs', 'job/' + name)) != {'ok': True}:
             raise RuntimeError('Database probe did not return its fixed success marker')
@@ -50,6 +64,8 @@ def run_probe(image, command, namespace, secret_name, env=None, volumes=None, mo
                     if re.fullmatch(r'SQL_FAILURE code=(?:[0-9]{4}|unknown)(?: tls=(?:certificate|hostname|server-disabled|ca-file|protocol|unclassified))?', message):
                         print(message, flush=True)
                     if re.fullmatch(r'POSTGRES_FAILURE code=(?:[0-9A-Z]{5}|unknown) category=(?:assertion|client|dns|auth|tls|connection|query)', message):
+                        print(message, flush=True)
+                    if re.fullmatch(r'VALKEY_FAILURE stage=(?:connect|tls|auth|seed|read|write-denial|tenant-denial)', message):
                         print(message, flush=True)
                     exit_code = terminated.get('exitCode')
                     if type(exit_code) is int:

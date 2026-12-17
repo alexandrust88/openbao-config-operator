@@ -58,6 +58,20 @@ class BuiltinProviderTests(unittest.TestCase):
             exec(compile(provider.PROBE, provider.NAME, 'exec'), {})
         self.assertEqual(json.loads(output.getvalue()), {'ok': True})
 
+    def test_valkey_bootstrap_retries_only_the_connection(self):
+        sock = Mock()
+        sock.makefile.return_value = io.BytesIO(b'+OK\r\n+OK\r\n+OK\r\n')
+        tls = Mock()
+        tls.wrap_socket.return_value = sock
+        raw = Mock()
+        connect = Mock(side_effect=[ConnectionRefusedError(), raw])
+        with patch('time.sleep'):
+            self.run_probe(valkey, 'bootstrap', **{'ssl.create_default_context': Mock(return_value=tls),
+                                                    'socket.create_connection': connect})
+        self.assertEqual(connect.call_count, 2)
+        self.assertEqual(sock.sendall.call_count, 3)
+        tls.wrap_socket.assert_called_once_with(raw, server_hostname='valkey.obco-db-valkey.svc')
+
     def test_valkey_real_resp_read_write_and_cross_key_denials(self):
         sock = Mock()
         sock.makefile.return_value = io.BytesIO(b'+OK\r\n$17\r\nnonsecret-fixture\r\n-NOPERM cannot write\r\n-NOPERM cannot read key\r\n')
