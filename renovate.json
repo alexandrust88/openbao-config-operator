@@ -127,6 +127,8 @@
     {
       "description": "Keep the browser package and matching browser image together",
       "groupName": "lab playwright",
+      "minimumGroupSize": 2,
+      "matchUpdateTypes": ["major", "minor", "patch"],
       "matchPackageNames": [
         "playwright",
         "mcr.microsoft.com/playwright"
