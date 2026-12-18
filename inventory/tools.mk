@@ -26,7 +26,7 @@ CHAINSAW_SHA256_darwin_amd64 ?= ddb56002ff8c6265f55ec40c82eb0ef0dddec5127dd12d4f
 # renovate: datasource=github-release-attachments depName=kyverno/chainsaw version=v0.2.15
 CHAINSAW_SHA256_darwin_arm64 ?= 502bef17dd822217e82590e9ccf01c1e26a56b3fa34a835789b9af73e82a169a
 # renovate: datasource=go depName=golang.org/x/vuln
-GOVULNCHECK_VERSION ?= v1.10.0
+GOVULNCHECK_VERSION ?= v1.11.0
 # renovate: datasource=github-releases depName=helm/helm
 HELM_VERSION ?= v4.3.1
 # helm publishes its archives on get.helm.sh; refresh these from helm-<version>-<os>-<arch>.tar.gz.sha256sum with the bump.
