@@ -127,7 +127,7 @@ jobs:
       - name: Scan default and namespace-scoped releases
         env:
           # renovate: datasource=docker depName=docker.io/bridgecrew/checkov
-          CHECKOV_IMAGE: docker.io/bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511
+          CHECKOV_IMAGE: docker.io/bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
         run: hack/chart/checkov.sh
 
   lifecycle:
