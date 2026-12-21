@@ -15,7 +15,7 @@ import pki as lab
 
 NAMESPACE = 'obco-lab-pki-root'
 # renovate: datasource=docker depName=goacme/lego
-LEGO_IMAGE = 'goacme/lego:v5.10.2@sha256:d8c8e7e1aa065077f9f8dedbf205219c637d29b727de25baf907eb2d112040f4'
+LEGO_IMAGE = 'goacme/lego:v5.10.3@sha256:0fa29493509862be957ae838f71b1694dc62f57bd39deedad339b9d62d43bbf3'
 # renovate: datasource=docker depName=smallstep/step-ca
 STEP_IMAGE = 'smallstep/step-ca:0.30.2@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270'
 
