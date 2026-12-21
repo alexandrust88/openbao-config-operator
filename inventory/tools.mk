@@ -38,13 +38,13 @@ KUBECONFORM_VERSION ?= v0.8.0
 # renovate: datasource=github-release-attachments depName=yannh/kubeconform version=v0.8.0
 KUBECONFORM_SHA256_linux_amd64 ?= 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
 # renovate: datasource=github-releases depName=mikefarah/yq
-YQ_VERSION ?= v4.54.3
-# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
-YQ_SHA256_linux_amd64 ?= 09a25baa0e136b8633949e03117fc82cb9e50d10910f988ef17a1305539ebce4
-# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
-YQ_SHA256_linux_arm64 ?= 980de87c439acb5172707560dd137e9fe4a1628af5aaf6f33b293f04c71d4e9d
-# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.54.3
-YQ_SHA256_darwin_arm64 ?= 153069933ca07d6a3a2212641a4393f198aea0c7bfc7418a4a9d11445792cd6d
+YQ_VERSION ?= v4.55.1
+# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.55.1
+YQ_SHA256_linux_amd64 ?= 9712220c831772cd6f82598900dafb30542ba525d0345d8b0b7eda5fe7bd12ee
+# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.55.1
+YQ_SHA256_linux_arm64 ?= 8c6ab9c3986a59dc25ae18ae26218e06f8195539879057cc1455acaaf197e9c0
+# renovate: datasource=github-release-attachments depName=mikefarah/yq version=v4.55.1
+YQ_SHA256_darwin_arm64 ?= b8c0e95c66cded646e0134db292be83b7b2f065478d19247eedc7352aaa20b0a
 # renovate: datasource=github-releases depName=openbao/openbao
 BAO_VERSION ?= v2.7.3
 # The *_SHA256_<os>_<arch> pins come from each release's published checksums; renovate moves them with the version.
