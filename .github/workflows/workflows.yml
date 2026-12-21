@@ -191,8 +191,8 @@ jobs:
       - name: Install poutine
         env:
           # renovate: datasource=github-release-attachments depName=boostsecurityio/poutine
-          POUTINE_VERSION: v1.1.6
-          POUTINE_SHA256: abde716599a65608b023a69ed9316e5f083a7bca48612151c2720835883757ea
+          POUTINE_VERSION: v1.1.7
+          POUTINE_SHA256: 039f7d03cbb51932a7d36b9234e9f07705723a22899fc047602702921ac11757
         run: |
           archive="$RUNNER_TEMP/poutine.tgz"
           curl -fsSLo "$archive" "https://github.com/boostsecurityio/poutine/releases/download/${POUTINE_VERSION}/poutine_Linux_x86_64.tar.gz"
