@@ -7,8 +7,8 @@ spec:
   interval: 1h
   url: oci://ghcr.io/alexandrust88/charts/openbao-config-operator
   ref:
-    tag: 1.0.0
-    digest: sha256:d2d6b7a0a0c2ac5f45f38ba15fabaa5e1d8caa30de122874e3a1fa98448f1442
+    tag: 1.1.0
+    digest: sha256:60a4ee0c4624bf4495207e2d6d9f8d5c2e39ed7db1dc6efa971d685d627a9bec
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
