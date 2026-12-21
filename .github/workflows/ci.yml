@@ -482,6 +482,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/browser-deps # zizmor: ignore[self-repository]
+      - name: Pull pinned Chromium image before the browser test timeout starts
+        working-directory: hack/lab
+        run: docker pull "$(python3 -B -c 'from identity import PLAYWRIGHT_IMAGE; print(PLAYWRIGHT_IMAGE)')"
       - name: Exercise real Chromium against isolated login fixtures
         run: |
           python3 - <<'PY'
