@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import identity as lab
 
 # renovate: datasource=docker depName=quay.io/freeipa/freeipa-server
-IMAGE = "quay.io/freeipa/freeipa-server:rocky-9@sha256:52060bfb25cb813271553aeb9e360f7aab113a8533197b672509a0748ebc6a14"
+IMAGE = "quay.io/freeipa/freeipa-server:rocky-9@sha256:1fa26896eecbff14983749fbf70222917a11241cb8450fdf93b04a95f6fd54ef"
 HOST = "ipa.demo.svc"
 ROLES = ("admin", "subadmin", "namespace-admin", "developer")
 PORT = 1636
