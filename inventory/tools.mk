@@ -87,13 +87,13 @@ ACTIONLINT_SHA256_linux_arm64 ?= 325e971b6ba9bfa504672e29be93c24981eeb1c07576d73
 # renovate: datasource=github-release-attachments depName=rhysd/actionlint version=v1.7.12
 ACTIONLINT_SHA256_darwin_arm64 ?= aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
 # renovate: datasource=github-releases depName=open-component-model/ocm
-OCM_VERSION ?= v0.56.0
-# renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.56.0
-OCM_SHA256_linux_amd64 ?= 7a37e18666843a8f62f98d9f10ecf2990f7e88aa0718d2de03dea722277c34b0
-# renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.56.0
-OCM_SHA256_linux_arm64 ?= 3b76fe202d0c45b6b416e6c477c9b6f16efb8ee4d7886963b58900f7796f1ad7
-# renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.56.0
-OCM_SHA256_darwin_arm64 ?= 570969852c6832b8c3777cc0d749a939564885889c8443636606925ce1dddb59
+OCM_VERSION ?= v0.57.0
+# renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.57.0
+OCM_SHA256_linux_amd64 ?= 6529cb1b0a10613e753faaefbaf3db1f2fdefa2ae29fb6836b70bb9b1410da90
+# renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.57.0
+OCM_SHA256_linux_arm64 ?= 8808a2b8359f8b88700a218753233bb5928e8334a087a02603c07041b445855a
+# renovate: datasource=github-release-attachments depName=open-component-model/ocm version=v0.57.0
+OCM_SHA256_darwin_arm64 ?= 33f0c84427b2fc0f91b91b49825e6e5761f24f7218fb2b6483dedb77bdd0ee8a
 # renovate: datasource=go depName=github.com/google/go-containerregistry
 CRANE_VERSION ?= v0.22.1
 # renovate: datasource=github-release-attachments depName=google/go-containerregistry version=v0.22.1
