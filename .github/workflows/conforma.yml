@@ -44,8 +44,8 @@ jobs:
       - name: Install Conforma
         env:
           # renovate: datasource=github-release-attachments depName=conforma/cli
-          CONFORMA_VERSION: v0.10.91
-          CONFORMA_SHA256: cdac4de2d0d0fbe5a75c008c9b063eaa67f2b0a6d88f1b2cde7cba658a4eec63
+          CONFORMA_VERSION: v0.10.97
+          CONFORMA_SHA256: a42ad6fba765a6e5566a0fd8e2e24f94d6c9e716596572d0b814a1b17558ca27
         run: |
           curl -fsSL --retry 3 "https://github.com/conforma/cli/releases/download/$CONFORMA_VERSION/ec_linux_amd64" -o ec
           echo "$CONFORMA_SHA256  ec" | sha256sum --check
