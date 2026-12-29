@@ -174,7 +174,7 @@ jobs:
       contents: read
     env:
       # renovate: datasource=docker depName=postgres
-      POSTGRES_IMAGE: postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+      POSTGRES_IMAGE: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     strategy:
       fail-fast: false
       max-parallel: 3
