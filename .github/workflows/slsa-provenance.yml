@@ -19,8 +19,8 @@ jobs:
           GH_WORKFLOW: ${{ github.workflow_ref }}
           GITHUB_TOKEN: ${{ github.token }}
           # renovate: datasource=github-release-attachments depName=slsa-framework/attester
-          ATTESTER_VERSION: v0.1.2
-          ATTESTER_SHA256: 4b931854d4062039293473aad5db3bd28ed7da3a14542ddc0d29a468f3533809
+          ATTESTER_VERSION: v0.1.4
+          ATTESTER_SHA256: fce49c0fd05277f938dc0bfd9c95360f9f4904aed6db51ef5e8c07c20f7224ce
         run: |
           [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_PROTECTED" == true ]]
           jq -e '.created == true' "$GITHUB_EVENT_PATH" >/dev/null
