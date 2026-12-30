@@ -5,7 +5,7 @@ from . import provider_utils as util
 NAME = 'valkey'
 NAMESPACE = 'obco-db-valkey'
 # renovate: datasource=docker depName=valkey/valkey
-IMAGE = 'valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91'
+IMAGE = 'valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d'
 PROBE = r'''
 import os
 import socket
