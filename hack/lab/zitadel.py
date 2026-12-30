@@ -30,7 +30,7 @@ LOGIN_POLICY = '/admin/v1/policies/login'
 CHART_VERSION = '10.5.0'
 CHART_SHA256 = 'e216ca1a9b19e9e2982e76a2cf49c446eeb3a02cdf167834977978acb880f019'
 # renovate: datasource=docker depName=docker.io/library/postgres
-POSTGRES_IMAGE = 'docker.io/library/postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b'
+POSTGRES_IMAGE = 'docker.io/library/postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8'
 
 
 def password():
