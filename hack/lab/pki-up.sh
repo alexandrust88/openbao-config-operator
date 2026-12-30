@@ -5,15 +5,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 "$repo_root/hack/lab/bootstrap.sh"
 helm=${HELM:-$repo_root/bin/helm}
 # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
-CERT_MANAGER_CHART_VERSION=v1.21.3
+CERT_MANAGER_CHART_VERSION=v1.22.0
 # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-controller
-CERT_MANAGER_CONTROLLER_IMAGE=quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc
+CERT_MANAGER_CONTROLLER_IMAGE=quay.io/jetstack/cert-manager-controller:v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802
 # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-webhook
-CERT_MANAGER_WEBHOOK_IMAGE=quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458
+CERT_MANAGER_WEBHOOK_IMAGE=quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b
 # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-cainjector
-CERT_MANAGER_CAINJECTOR_IMAGE=quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f
+CERT_MANAGER_CAINJECTOR_IMAGE=quay.io/jetstack/cert-manager-cainjector:v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca
 # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-startupapicheck
-CERT_MANAGER_STARTUPAPICHECK_IMAGE=quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1
+CERT_MANAGER_STARTUPAPICHECK_IMAGE=quay.io/jetstack/cert-manager-startupapicheck:v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b
 for image in "$CERT_MANAGER_CONTROLLER_IMAGE" "$CERT_MANAGER_WEBHOOK_IMAGE" "$CERT_MANAGER_CAINJECTOR_IMAGE" \
   "$CERT_MANAGER_STARTUPAPICHECK_IMAGE"; do
   if [[ "$image" != *":${CERT_MANAGER_CHART_VERSION}@"* ]]; then
