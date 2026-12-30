@@ -55,13 +55,13 @@ BAO_SHA256_linux_arm64 ?= 983ce6e4c9bc431d2f8767f72286bb4989859c3526ecc30c529d2c
 # renovate: datasource=github-release-attachments depName=openbao/openbao version=v2.7.4
 BAO_SHA256_darwin_arm64 ?= b6eeaff4e61f884b497ce7eaf5324e9689747b93f5138dac9f53fdc915859791
 # renovate: datasource=github-releases depName=anchore/syft
-SYFT_VERSION ?= v1.57.2
-# renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.2
-SYFT_SHA256_linux_amd64 ?= ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
-# renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.2
-SYFT_SHA256_linux_arm64 ?= 8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
-# renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.2
-SYFT_SHA256_darwin_arm64 ?= 38afbcc03a9d9afac2d7572432fd2c435e051e03930582ea90f4710ffb515224
+SYFT_VERSION ?= v1.58.0
+# renovate: datasource=github-release-attachments depName=anchore/syft version=v1.58.0
+SYFT_SHA256_linux_amd64 ?= 8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
+# renovate: datasource=github-release-attachments depName=anchore/syft version=v1.58.0
+SYFT_SHA256_linux_arm64 ?= 3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2
+# renovate: datasource=github-release-attachments depName=anchore/syft version=v1.58.0
+SYFT_SHA256_darwin_arm64 ?= 24818be31c9473ad791e80802412e0942da8a2747facb53432b0c3053a699053
 # renovate: datasource=github-releases depName=anchore/grype
 GRYPE_VERSION ?= v0.124.0
 # renovate: datasource=github-release-attachments depName=anchore/grype version=v0.124.0
