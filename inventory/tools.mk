@@ -63,13 +63,13 @@ SYFT_SHA256_linux_arm64 ?= 8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f
 # renovate: datasource=github-release-attachments depName=anchore/syft version=v1.57.2
 SYFT_SHA256_darwin_arm64 ?= 38afbcc03a9d9afac2d7572432fd2c435e051e03930582ea90f4710ffb515224
 # renovate: datasource=github-releases depName=anchore/grype
-GRYPE_VERSION ?= v0.122.1
-# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
-GRYPE_SHA256_linux_amd64 ?= f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
-# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
-GRYPE_SHA256_linux_arm64 ?= 819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da
-# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.122.1
-GRYPE_SHA256_darwin_arm64 ?= 8bbb3c01695d1e954875cf9f7403c5d3cdb652caf763867955fad520e3cd6c00
+GRYPE_VERSION ?= v0.124.0
+# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.124.0
+GRYPE_SHA256_linux_amd64 ?= eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe
+# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.124.0
+GRYPE_SHA256_linux_arm64 ?= aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145
+# renovate: datasource=github-release-attachments depName=anchore/grype version=v0.124.0
+GRYPE_SHA256_darwin_arm64 ?= 0b7a3ebc5060c8b5d45c3f888c8d51c7d07b722326618c4bd3b1cfcffc5ed2e8
 # renovate: datasource=github-releases depName=oras-project/oras
 ORAS_VERSION ?= v1.4.0
 # renovate: datasource=github-release-attachments depName=oras-project/oras version=v1.4.0
