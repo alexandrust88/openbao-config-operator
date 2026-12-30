@@ -126,7 +126,7 @@ jobs:
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           # renovate: datasource=github-releases depName=codecov/codecov-cli
-          version: v11.3.2
+          version: v11.4.0
           files: ${{ runner.temp }}/coverage/cover.out
           disable_search: true
           disable_telem: true
@@ -154,7 +154,7 @@ jobs:
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           # renovate: datasource=github-releases depName=codecov/codecov-cli
-          version: v11.3.2
+          version: v11.4.0
           files: ${{ runner.temp }}/coverage/cover.out
           disable_search: true
           disable_telem: true
