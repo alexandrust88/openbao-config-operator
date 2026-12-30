@@ -5,7 +5,7 @@ import secrets
 import identity as lab
 
 # renovate: datasource=docker depName=python
-PYTHON_IMAGE = 'python:3.15.2-alpine@sha256:5958ff510401d845cd39ae2c4a56503425026b4a9b344d86df5454918adbee79'
+PYTHON_IMAGE = 'python:3.15.3-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b'
 
 
 def admin_secret(name, namespace, username):
