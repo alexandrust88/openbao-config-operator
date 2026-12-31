@@ -133,7 +133,7 @@ Download the tested Argo CD chart and verify its SHA-256 before installing the l
 ```bash
 helm repo add argo https://argoproj.github.io/argo-helm
 helm repo update argo
-pin='189bfb67c3868610b188177e3d0d3849ffcf0241c390aef504a2609f4f3e9c9c  argo-cd-10.20.13.tgz'
+pin='7968492da54e6185dfcdb87d51b15cea29b8a07025e263111d20bc77a2e5fb43  argo-cd-10.20.14.tgz'
 archive=${pin##* }
 version=${archive#argo-cd-}
 helm pull argo/argo-cd --version "${version%.tgz}" &&
